@@ -54,5 +54,6 @@ The autonomous labor provider receives the worker's active and upcoming shifts i
 - Breaks are explicit unpaid actions; the system does not force a break automatically. The continuous-work rule rejects further work until a qualifying break is taken.
 - Overtime is bounded and tracked but has no premium multiplier.
 - Payroll is transferred after each work action, not in a periodic payroll cycle. Taxes, benefits, leave, labor law, collective bargaining, and disputes are not implemented.
+- Overlapping contracts and conflicting shifts for the same worker are not proactively prohibited. A worker still cannot execute two work actions at the same simulation time, but schedule conflicts are not negotiated or automatically resolved.
 - The world scheduler remains sequential. It does not resolve simultaneous staffing competition or concurrent shifts through a global labor-market clearing algorithm.
 - Work intensity and fatigue are coarse experimental abstractions; no task-specific injury, ergonomic, skill-learning, or productivity model exists yet.
