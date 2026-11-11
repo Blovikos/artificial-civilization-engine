@@ -40,8 +40,6 @@ class PerceptionEngine:
         if not isinstance(exits, list):
             raise PerceptionError("Location exits must be a list.")
 
-        # Only expose exits that point to known locations. Do not expose
-        # descriptions or contents of destinations before the character arrives.
         visible_exit_ids = [
             destination_id for destination_id in exits
             if destination_id in world.locations
@@ -96,6 +94,14 @@ class SimpleDecisionPolicy:
         )
 
 
+@dataclass
+class ActionExecution:
+    """One consistent executor return shape for every action type."""
+
+    result: ActionResult
+    event: WorldEvent | None = None
+
+
 class ActionExecutor:
     """Validates proposals against authoritative world state before mutation."""
 
@@ -104,56 +110,56 @@ class ActionExecutor:
         world: WorldState,
         character: CharacterState,
         proposal: ActionProposal,
-    ) -> ActionResult | tuple[ActionResult, WorldEvent]:
+    ) -> ActionExecution:
         if proposal.world_id != world.world_id:
-            return ActionResult(
+            return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
                 reason="Action belongs to a different world.",
-            )
+            ))
         if proposal.actor_character_id != character.character_id:
-            return ActionResult(
+            return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
                 reason="Action actor does not match the character.",
-            )
+            ))
 
         if proposal.action_type == "wait":
-            return ActionResult(
+            return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=True,
                 reason="Character waits; no world position changed.",
-            )
+            ))
 
         if proposal.action_type != "move":
-            return ActionResult(
+            return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
                 reason=f"Unsupported action type: {proposal.action_type}",
-            )
+            ))
 
         destination_id = proposal.parameters.get("destination_id")
         current_location = world.locations.get(character.body.location_id)
         if current_location is None:
-            return ActionResult(
+            return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
                 reason="Character's current location does not exist.",
-            )
+            ))
         if destination_id not in world.locations:
-            return ActionResult(
+            return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
                 reason="Destination does not exist.",
-            )
+            ))
 
         allowed_exits = current_location.properties.get("exits", [])
-        if destination_id not in allowed_exits:
-            return ActionResult(
+        if not isinstance(allowed_exits, list) or destination_id not in allowed_exits:
+            return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
                 reason="Destination is not reachable from the current location.",
-            )
+            ))
 
         previous_location_id = character.body.location_id
         character.body.location_id = destination_id
@@ -169,12 +175,13 @@ class ActionExecutor:
                 "to_location_id": destination_id,
             },
         )
-        return ActionResult(
+        result = ActionResult(
             action_id=proposal.action_id,
             accepted=True,
             reason="Movement completed.",
             resulting_event_ids=[event.event_id],
-        ), event
+        )
+        return ActionExecution(result=result, event=event)
 
 
 @dataclass
@@ -199,26 +206,48 @@ class SimulationEngine:
         self.decision_policy = decision_policy or SimpleDecisionPolicy()
         self.executor = executor or ActionExecutor()
 
-    def _record_event(self, event: WorldEvent, events: list[WorldEvent]) -> None:
-        self.store.append_event(event)
-        events.append(event)
+    def step(
+        self,
+        world: WorldState,
+        character: CharacterState,
+        proposal: ActionProposal | None = None,
+    ) -> SimulationStep:
+        # Work on private copies. The caller's live objects are updated only
+        # after SQLite commits the complete step successfully.
+        working_world = world.model_copy(deep=True)
+        working_character = character.model_copy(deep=True)
 
-    def step(self, world: WorldState, character: CharacterState) -> SimulationStep:
+        observation = self.perception.observe(working_world, working_character)
+        selected_proposal = proposal or self.decision_policy.decide(
+            working_world, working_character, observation
+        )
+
+        # A replayed action ID returns its original result without applying it
+        # again or writing duplicate events and memories.
+        previous_result = self.store.get_action_result(selected_proposal.action_id)
+        if previous_result is not None:
+            return SimulationStep(
+                observation=observation,
+                proposal=selected_proposal,
+                result=previous_result,
+                events=[],
+                memories=[],
+            )
+
         events: list[WorldEvent] = []
         memories: list[MemoryEntry] = []
 
-        observation = self.perception.observe(world, character)
         observation_event = WorldEvent(
-            world_id=world.world_id,
+            world_id=working_world.world_id,
             event_type=EventType.OBSERVATION_RECORDED,
-            actor_character_id=character.character_id,
+            actor_character_id=working_character.character_id,
             location_id=observation.location_id,
             payload=observation.model_dump(mode="json"),
         )
-        self._record_event(observation_event, events)
+        events.append(observation_event)
 
-        memory = MemoryEntry(
-            character_id=character.character_id,
+        observed_memory = MemoryEntry(
+            character_id=working_character.character_id,
             source=MemorySource.OBSERVED,
             content=(
                 f"I am at {observation.location_name}. "
@@ -227,63 +256,74 @@ class SimulationEngine:
             ),
             event_id=observation_event.event_id,
         )
-        self.store.save_memory(memory)
-        character.memory_ids.append(memory.memory_id)
-        memories.append(memory)
-        memory_event = WorldEvent(
-            world_id=world.world_id,
+        working_character.memory_ids.append(observed_memory.memory_id)
+        memories.append(observed_memory)
+        events.append(WorldEvent(
+            world_id=working_world.world_id,
             event_type=EventType.MEMORY_RECORDED,
-            actor_character_id=character.character_id,
+            actor_character_id=working_character.character_id,
             location_id=observation.location_id,
-            payload={"memory_id": memory.memory_id, "source": memory.source.value},
-        )
-        self._record_event(memory_event, events)
+            payload={
+                "memory_id": observed_memory.memory_id,
+                "source": observed_memory.source.value,
+            },
+        ))
 
-        proposal = self.decision_policy.decide(world, character, observation)
-        proposed_event = WorldEvent(
-            world_id=world.world_id,
+        events.append(WorldEvent(
+            world_id=working_world.world_id,
             event_type=EventType.ACTION_PROPOSED,
-            actor_character_id=character.character_id,
-            location_id=character.body.location_id,
-            payload=proposal.model_dump(mode="json"),
+            actor_character_id=working_character.character_id,
+            location_id=working_character.body.location_id,
+            payload=selected_proposal.model_dump(mode="json"),
+        ))
+
+        execution = self.executor.execute(
+            working_world, working_character, selected_proposal
         )
-        self._record_event(proposed_event, events)
+        result = execution.result
 
-        execution = self.executor.execute(world, character, proposal)
-        if isinstance(execution, tuple):
-            result, action_event = execution
-        else:
-            result, action_event = execution, None
-
-        if result.accepted and action_event is not None:
-            self._record_event(action_event, events)
+        if result.accepted and execution.event is not None:
+            events.append(execution.event)
             movement_memory = MemoryEntry(
-                character_id=character.character_id,
+                character_id=working_character.character_id,
                 source=MemorySource.EXPERIENCED,
                 content=(
-                    f"I moved from {action_event.payload['from_location_id']} "
-                    f"to {action_event.payload['to_location_id']}."
+                    f"I moved from {execution.event.payload['from_location_id']} "
+                    f"to {execution.event.payload['to_location_id']}."
                 ),
-                event_id=action_event.event_id,
+                event_id=execution.event.event_id,
             )
-            self.store.save_memory(movement_memory)
-            character.memory_ids.append(movement_memory.memory_id)
+            working_character.memory_ids.append(movement_memory.memory_id)
             memories.append(movement_memory)
         elif not result.accepted:
-            rejected_event = WorldEvent(
-                world_id=world.world_id,
+            events.append(WorldEvent(
+                world_id=working_world.world_id,
                 event_type=EventType.ACTION_REJECTED,
-                actor_character_id=character.character_id,
-                location_id=character.body.location_id,
-                payload={"action_id": proposal.action_id, "reason": result.reason},
-            )
-            self._record_event(rejected_event, events)
+                actor_character_id=working_character.character_id,
+                location_id=working_character.body.location_id,
+                payload={
+                    "action_id": selected_proposal.action_id,
+                    "reason": result.reason,
+                },
+            ))
 
-        self.store.save_world(world)
-        self.store.save_character(character)
+        # One transaction covers snapshots, event history, memories and the
+        # action ledger. If any write fails, none of them becomes durable.
+        self.store.commit_step(
+            world=working_world,
+            character=working_character,
+            events=events,
+            memories=memories,
+            action_result=result,
+        )
+
+        # Publish the committed state to the caller's objects only after commit.
+        character.body = working_character.body
+        character.memory_ids = working_character.memory_ids
+
         return SimulationStep(
             observation=observation,
-            proposal=proposal,
+            proposal=selected_proposal,
             result=result,
             events=events,
             memories=memories,

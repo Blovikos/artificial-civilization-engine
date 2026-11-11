@@ -1,4 +1,5 @@
 from app.domain.models import (
+    ActionProposal,
     BodyState,
     CharacterState,
     EventType,
@@ -68,18 +69,40 @@ def test_perception_only_returns_objects_in_current_location():
 
 def test_action_executor_rejects_unreachable_destination():
     world, character = build_world_and_character()
-    from app.domain.models import ActionProposal
-
     proposal = ActionProposal(
         world_id=world.world_id,
         actor_character_id=character.character_id,
         action_type="move",
         parameters={"destination_id": "secret-lab"},
     )
-    result = ActionExecutor().execute(world, character, proposal)
+    execution = ActionExecutor().execute(world, character, proposal)
 
-    assert result.accepted is False
+    assert execution.result.accepted is False
+    assert execution.event is None
     assert character.body.location_id == "room"
+
+
+def test_action_executor_uses_one_return_contract_for_wait_and_move():
+    world, character = build_world_and_character()
+    wait = ActionProposal(
+        world_id=world.world_id,
+        actor_character_id=character.character_id,
+        action_type="wait",
+    )
+    move = ActionProposal(
+        world_id=world.world_id,
+        actor_character_id=character.character_id,
+        action_type="move",
+        parameters={"destination_id": "garden"},
+    )
+
+    wait_execution = ActionExecutor().execute(world, character, wait)
+    move_execution = ActionExecutor().execute(world, character, move)
+
+    assert wait_execution.result.accepted is True
+    assert wait_execution.event is None
+    assert move_execution.result.accepted is True
+    assert move_execution.event is not None
 
 
 def test_simulation_step_perceives_remembers_moves_and_persists(tmp_path):
@@ -109,18 +132,61 @@ def test_simulation_step_perceives_remembers_moves_and_persists(tmp_path):
     assert restored_character.body.location_id == "garden"
     assert len(store.list_memories(character.character_id)) == 2
     assert len(store.list_events(world.world_id)) == 4
+    assert store.get_action_result(step.proposal.action_id) == step.result
 
 
-def test_second_step_observes_new_location(tmp_path):
-    store = SQLiteStore(tmp_path / "two-steps.sqlite3")
+def test_replayed_action_id_does_not_apply_or_persist_twice(tmp_path):
+    store = SQLiteStore(tmp_path / "idempotency.sqlite3")
     store.initialize()
     world, character = build_world_and_character()
     engine = SimulationEngine(store)
+    proposal = ActionProposal(
+        action_id="stable-action-001",
+        world_id=world.world_id,
+        actor_character_id=character.character_id,
+        action_type="move",
+        parameters={"destination_id": "garden"},
+    )
 
-    engine.step(world, character)
-    second = engine.step(world, character)
+    first = engine.step(world, character, proposal=proposal)
+    event_count = len(store.list_events(world.world_id))
+    memory_count = len(store.list_memories(character.character_id))
 
-    assert second.observation.location_id == "garden"
-    assert second.proposal.action_type == "wait"
-    assert second.result.accepted is True
+    replay = engine.step(world, character, proposal=proposal)
+
+    assert first.result.accepted is True
+    assert replay.result == first.result
+    assert replay.events == []
+    assert replay.memories == []
     assert character.body.location_id == "garden"
+    assert len(store.list_events(world.world_id)) == event_count
+    assert len(store.list_memories(character.character_id)) == memory_count
+
+
+def test_failed_step_commit_rolls_back_database_and_live_state(tmp_path):
+    import sqlite3
+    import pytest
+
+    database = tmp_path / "rollback.sqlite3"
+    store = SQLiteStore(database)
+    store.initialize()
+    world, character = build_world_and_character()
+
+    with sqlite3.connect(database) as connection:
+        connection.execute("""
+            CREATE TRIGGER reject_memory_insert
+            BEFORE INSERT ON character_memories
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated persistence failure');
+            END;
+        """)
+
+    with pytest.raises(sqlite3.IntegrityError, match="simulated persistence failure"):
+        SimulationEngine(store).step(world, character)
+
+    assert character.body.location_id == "room"
+    assert character.memory_ids == []
+    assert store.load_world(world.world_id) is None
+    assert store.load_character(character.character_id) is None
+    assert store.list_events(world.world_id) == []
+    assert store.list_memories(character.character_id) == []

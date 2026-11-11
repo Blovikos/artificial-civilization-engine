@@ -1,14 +1,22 @@
 """Small SQLite persistence adapter for the first ACE prototype."""
-import json
 import sqlite3
 from pathlib import Path
-from typing import Any
 
-from app.domain.models import CharacterState, MemoryEntry, WorldEvent, WorldState
+from app.domain.models import (
+    ActionResult,
+    CharacterState,
+    MemoryEntry,
+    WorldEvent,
+    WorldState,
+)
+
+
+class DuplicateActionError(RuntimeError):
+    """Raised when an action ID is committed more than once."""
 
 
 class SQLiteStore:
-    """Persists authoritative world snapshots and append-only event records."""
+    """Persists snapshots and append-only records with atomic step commits."""
 
     def __init__(self, database_path: str | Path):
         self.database_path = str(database_path)
@@ -61,18 +69,30 @@ class SQLiteStore:
                 CREATE INDEX IF NOT EXISTS idx_memories_character_time
                 ON character_memories(character_id, occurred_at)
             """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS action_results (
+                    action_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    character_id TEXT NOT NULL,
+                    completed_at TEXT NOT NULL,
+                    result_json TEXT NOT NULL
+                )
+            """)
 
     def save_world(self, world: WorldState) -> None:
-        payload = world.model_dump_json()
         with self._connect() as connection:
-            connection.execute("""
-                INSERT INTO world_snapshots(world_id, schema_version, state_json)
-                VALUES (?, ?, ?)
-                ON CONFLICT(world_id) DO UPDATE SET
-                    schema_version = excluded.schema_version,
-                    saved_at = CURRENT_TIMESTAMP,
-                    state_json = excluded.state_json
-            """, (world.world_id, world.schema_version, payload))
+            self._upsert_world(connection, world)
+
+    @staticmethod
+    def _upsert_world(connection: sqlite3.Connection, world: WorldState) -> None:
+        connection.execute("""
+            INSERT INTO world_snapshots(world_id, schema_version, state_json)
+            VALUES (?, ?, ?)
+            ON CONFLICT(world_id) DO UPDATE SET
+                schema_version = excluded.schema_version,
+                saved_at = CURRENT_TIMESTAMP,
+                state_json = excluded.state_json
+        """, (world.world_id, world.schema_version, world.model_dump_json()))
 
     def load_world(self, world_id: str) -> WorldState | None:
         with self._connect() as connection:
@@ -86,18 +106,24 @@ class SQLiteStore:
 
     def save_character(self, character: CharacterState) -> None:
         with self._connect() as connection:
-            connection.execute("""
-                INSERT INTO character_snapshots(character_id, world_id, state_json)
-                VALUES (?, ?, ?)
-                ON CONFLICT(character_id) DO UPDATE SET
-                    world_id = excluded.world_id,
-                    saved_at = CURRENT_TIMESTAMP,
-                    state_json = excluded.state_json
-            """, (
-                character.character_id,
-                character.world_id,
-                character.model_dump_json(),
-            ))
+            self._upsert_character(connection, character)
+
+    @staticmethod
+    def _upsert_character(
+        connection: sqlite3.Connection, character: CharacterState
+    ) -> None:
+        connection.execute("""
+            INSERT INTO character_snapshots(character_id, world_id, state_json)
+            VALUES (?, ?, ?)
+            ON CONFLICT(character_id) DO UPDATE SET
+                world_id = excluded.world_id,
+                saved_at = CURRENT_TIMESTAMP,
+                state_json = excluded.state_json
+        """, (
+            character.character_id,
+            character.world_id,
+            character.model_dump_json(),
+        ))
 
     def load_character(self, character_id: str) -> CharacterState | None:
         with self._connect() as connection:
@@ -111,16 +137,20 @@ class SQLiteStore:
 
     def append_event(self, event: WorldEvent) -> None:
         with self._connect() as connection:
-            connection.execute("""
-                INSERT INTO world_events(event_id, world_id, occurred_at, event_type, event_json)
-                VALUES (?, ?, ?, ?, ?)
-            """, (
-                event.event_id,
-                event.world_id,
-                event.occurred_at.isoformat(),
-                event.event_type.value,
-                event.model_dump_json(),
-            ))
+            self._insert_event(connection, event)
+
+    @staticmethod
+    def _insert_event(connection: sqlite3.Connection, event: WorldEvent) -> None:
+        connection.execute("""
+            INSERT INTO world_events(event_id, world_id, occurred_at, event_type, event_json)
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            event.event_id,
+            event.world_id,
+            event.occurred_at.isoformat(),
+            event.event_type.value,
+            event.model_dump_json(),
+        ))
 
     def list_events(self, world_id: str) -> list[WorldEvent]:
         with self._connect() as connection:
@@ -133,15 +163,21 @@ class SQLiteStore:
 
     def save_memory(self, memory: MemoryEntry) -> None:
         with self._connect() as connection:
-            connection.execute("""
-                INSERT INTO character_memories(memory_id, character_id, occurred_at, memory_json)
-                VALUES (?, ?, ?, ?)
-            """, (
-                memory.memory_id,
-                memory.character_id,
-                memory.occurred_at.isoformat(),
-                memory.model_dump_json(),
-            ))
+            self._insert_memory(connection, memory)
+
+    @staticmethod
+    def _insert_memory(
+        connection: sqlite3.Connection, memory: MemoryEntry
+    ) -> None:
+        connection.execute("""
+            INSERT INTO character_memories(memory_id, character_id, occurred_at, memory_json)
+            VALUES (?, ?, ?, ?)
+        """, (
+            memory.memory_id,
+            memory.character_id,
+            memory.occurred_at.isoformat(),
+            memory.model_dump_json(),
+        ))
 
     def list_memories(self, character_id: str) -> list[MemoryEntry]:
         with self._connect() as connection:
@@ -151,3 +187,59 @@ class SQLiteStore:
                 ORDER BY occurred_at, memory_id
             """, (character_id,)).fetchall()
         return [MemoryEntry.model_validate_json(row["memory_json"]) for row in rows]
+
+    def get_action_result(self, action_id: str) -> ActionResult | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT result_json FROM action_results WHERE action_id = ?",
+                (action_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return ActionResult.model_validate_json(row["result_json"])
+
+    def commit_step(
+        self,
+        world: WorldState,
+        character: CharacterState,
+        events: list[WorldEvent],
+        memories: list[MemoryEntry],
+        action_result: ActionResult,
+    ) -> None:
+        """Atomically persist one completed step and its idempotency record."""
+        if world.world_id != character.world_id:
+            raise ValueError("World and character snapshots must belong together.")
+        if action_result.action_id in {""}:
+            raise ValueError("Action result must have a non-empty action ID.")
+
+        with self._connect() as connection:
+            existing = connection.execute(
+                "SELECT 1 FROM action_results WHERE action_id = ?",
+                (action_result.action_id,),
+            ).fetchone()
+            if existing is not None:
+                raise DuplicateActionError(
+                    f"Action {action_result.action_id} has already been committed."
+                )
+
+            self._upsert_world(connection, world)
+            self._upsert_character(connection, character)
+            for event in events:
+                self._insert_event(connection, event)
+            for memory in memories:
+                if memory.character_id != character.character_id:
+                    raise ValueError("Memory belongs to a different character.")
+                self._insert_memory(connection, memory)
+
+            connection.execute("""
+                INSERT INTO action_results(
+                    action_id, world_id, character_id, completed_at, result_json
+                )
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                action_result.action_id,
+                world.world_id,
+                character.character_id,
+                action_result.completed_at.isoformat(),
+                action_result.model_dump_json(),
+            ))

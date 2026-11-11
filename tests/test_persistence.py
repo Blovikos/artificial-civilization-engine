@@ -1,11 +1,16 @@
+import pytest
+
 from app.domain.models import (
+    ActionResult,
     EventType,
     MemoryEntry,
     MemorySource,
     WorldEvent,
     WorldState,
+    CharacterState,
+    BodyState,
 )
-from app.persistence.sqlite_store import SQLiteStore
+from app.persistence.sqlite_store import DuplicateActionError, SQLiteStore
 
 
 def test_world_snapshot_survives_store_recreation(tmp_path):
@@ -58,3 +63,28 @@ def test_personal_memory_is_separate_and_keeps_source(tmp_path):
     assert restored[0].source == MemorySource.REPORTED
     assert restored[0].source_character_id == "character-b"
     assert store.list_memories("character-b") == []
+
+
+def test_commit_step_rejects_duplicate_action_id_atomically(tmp_path):
+    store = SQLiteStore(tmp_path / "duplicate-ledger.sqlite3")
+    store.initialize()
+    world = WorldState(name="Ledger world")
+    character = CharacterState(
+        world_id=world.world_id,
+        name="Mira",
+        body=BodyState(location_id="room"),
+    )
+    result = ActionResult(
+        action_id="already-used",
+        accepted=True,
+        reason="Test action.",
+    )
+
+    store.commit_step(world, character, [], [], result)
+
+    with pytest.raises(DuplicateActionError):
+        store.commit_step(world, character, [], [], result)
+
+    assert store.load_world(world.world_id) is not None
+    assert store.load_character(character.character_id) is not None
+    assert store.get_action_result("already-used") == result

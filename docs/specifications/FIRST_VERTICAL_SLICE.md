@@ -1,45 +1,27 @@
 # First Vertical Slice
 
 **Status:** Implemented as a deterministic prototype  
-**Version:** 0.1
+**Version:** 0.2
 
 ## Purpose
 
 Exercise the first end-to-end mechanics without an external LLM provider:
 
-`world state → perception → memory → decision → validation → action → event history → persistence`
+`world state → perception → memory → decision → validation → action → atomic persistence`
 
 ## Current demonstration
 
-The demo creates:
-- one world;
-- two connected locations (a room and a garden);
-- one object in the room;
-- one inhabitant with an exploration goal.
+The demo creates one world, two connected locations, one object and one inhabitant with an exploration goal. The inhabitant perceives only the current location and its visible exits. A deterministic test policy proposes movement, while the executor validates the proposal against authoritative world state.
 
-The inhabitant can perceive objects in their current location and the exits available from that location. The perception layer does not return the contents or description of destinations the inhabitant has not entered.
+## Step persistence
 
-A simple deterministic policy proposes movement toward the goal's destination if it is among the visible exits. The executor independently checks that the destination exists and is listed as an exit from the current location. Only then does it update the character's position.
+A simulation step is prepared against deep copies of the world and character. The engine then writes the world snapshot, character snapshot, events, personal memories and action result in one SQLite transaction. The live in-memory character is updated only after the transaction commits successfully.
 
-## Event sequence
+If any database write fails, SQLite rolls back the complete step and the caller's live character remains unchanged.
 
-A successful movement step records:
-1. `perception.observation_recorded`
-2. `memory.recorded`
-3. `action.proposed`
-4. `action.executed`
+## Action idempotency
 
-The observation is stored as a world event. The personal memory is stored separately and linked to its originating event. A movement memory is marked as direct experience.
-
-## Persistence
-
-SQLite stores:
-- world snapshots;
-- character snapshots;
-- world event history;
-- personal memory entries.
-
-The demo database is written to `data/ace_demo.sqlite3`. Local database files are ignored by Git.
+Every completed action has a unique action ID stored in the `action_results` ledger. Replaying a proposal with the same ID returns the original result without repeating the action or duplicating its events and memories. A database uniqueness constraint protects against concurrent duplicate commits.
 
 ## Run
 
@@ -47,7 +29,7 @@ After installing the project and development dependencies:
 
 ```powershell
 python -m app.main
-python -m pytest -q
+python -m pytest -q --basetemp=.pytest_tmp
 ```
 
 ## Important limitations
@@ -55,17 +37,15 @@ python -m pytest -q
 - The decision policy is deterministic and deliberately simple.
 - A goal is seeded by the demo; the inhabitant does not yet invent goals.
 - Perception is location-based, not sensory or attention-based.
-- There is no time scheduler, autonomous background life, social interaction, or multi-agent behavior yet.
+- There is no time scheduler, autonomous background life, social interaction or multi-agent behavior yet.
 - No LLM is called.
-- The event store and state snapshot are not yet committed as one atomic transaction.
-- This prototype demonstrates a mechanics pipeline, not human-level agency or consciousness.
+- The prototype demonstrates a mechanics pipeline, not human-level agency or consciousness.
+- Existing databases gain the action ledger table when `SQLiteStore.initialize()` runs.
 
 ## Next engineering work
 
-Before expanding the world, strengthen the vertical slice:
-- ensure action execution and event persistence are transactionally consistent;
-- add idempotency and duplicate-action protection;
-- add explicit simulation ticks and time progression;
-- add save/restore continuation tests;
-- replace the hard-coded policy with a decision interface and deterministic test double;
-- then add an optional LLM adapter that can only return structured proposals.
+- Add explicit simulation tick and time semantics.
+- Introduce a decision-policy protocol and deterministic test double.
+- Add save/restore continuation tests.
+- Add an optional provider-neutral LLM adapter that can only return structured proposals.
+- Continue expanding one mechanism at a time, with causal and persistence tests.
