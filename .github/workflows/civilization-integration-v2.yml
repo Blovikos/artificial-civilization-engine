@@ -1,6 +1,10 @@
-name: Civilization integration v2 (90 virtual days, manual)
+name: Civilization integration v2 (manual and one-shot attendance evaluation)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/experiment-triggers/work-attendance-seed77-v1.txt
   workflow_dispatch:
     inputs:
       seed:
