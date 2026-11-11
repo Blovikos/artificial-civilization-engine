@@ -98,7 +98,7 @@ class ShiftEngine:
                     if cursor.rowcount:
                         self.store._insert_event(connection, WorldEvent(
                             world_id=world.world_id, event_type=EventType.WORK_SHIFT_SCHEDULED,
-                            occurred_at=starts_at,
+                            occurred_at=now,
                             actor_character_id=contract.employer_character_id,
                             location_id=contract.location_id,
                             payload={"shift_id": shift.shift_id, "contract_id": contract.contract_id,
