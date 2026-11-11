@@ -645,6 +645,11 @@ def record_work_in_transaction(
                      "transaction_id": transaction.transaction_id, "amount_minor": wage_due,
                      "currency": contract.currency},
         ))
+    overtime_seconds = 0
+    session_started_at = occurred_at - __import__("datetime").timedelta(seconds=duration_seconds)
+    if shift is not None:
+        overtime_start = max(session_started_at, shift.ends_at)
+        overtime_seconds = max(0, int((occurred_at - overtime_start).total_seconds()))
     changed_contract = EmploymentContract.model_validate({
         **contract.model_dump(mode="python"),
         "accrued_work_seconds": total_seconds,
@@ -656,7 +661,7 @@ def record_work_in_transaction(
         duration_seconds=duration_seconds, occurred_at=occurred_at,
         wage_paid_minor=wage_due,
         transaction_id=transaction.transaction_id if transaction else None,
-        shift_id=shift_id,
+        shift_id=shift_id, overtime_seconds=overtime_seconds,
         idempotency_key=idempotency_key,
     )
     connection.execute(
@@ -669,10 +674,6 @@ def record_work_in_transaction(
          idempotency_key, record.model_dump_json()),
     )
     if shift is not None:
-        from datetime import timedelta
-        session_started_at = occurred_at - timedelta(seconds=duration_seconds)
-        overtime_start = max(session_started_at, shift.ends_at)
-        overtime_seconds = max(0, int((occurred_at - overtime_start).total_seconds()))
         changed_shift = shift.model_copy(update={
             "worked_seconds": shift.worked_seconds + duration_seconds,
             "continuous_work_seconds": shift.continuous_work_seconds + duration_seconds,
@@ -687,7 +688,8 @@ def record_work_in_transaction(
         occurred_at=occurred_at, actor_character_id=worker_character_id,
         location_id=contract.location_id,
         payload={"contract_id": contract_id, "duration_seconds": duration_seconds,
-                 "wage_paid_minor": wage_due, "currency": contract.currency},
+                 "wage_paid_minor": wage_due, "currency": contract.currency,
+                 "shift_id": shift_id, "overtime_seconds": overtime_seconds},
     ))
     return record
 
