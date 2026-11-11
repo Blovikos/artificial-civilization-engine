@@ -98,11 +98,31 @@ class EmploymentEngine:
             raise LaborError("Required economic account does not exist.")
         return EconomicAccount.model_validate_json(row["account_json"])
 
+    @staticmethod
+    def _authorize_organization_employer(connection, organization_id: str, actor_id: str, world_id: str) -> None:
+        from app.domain.organization import Organization, OrganizationMembership, OrganizationRole, OrganizationStatus
+        row = connection.execute(
+            "SELECT organization_json FROM organizations WHERE organization_id=? AND world_id=?",
+            (organization_id, world_id),
+        ).fetchone()
+        if row is None or Organization.model_validate_json(row["organization_json"]).status != OrganizationStatus.ACTIVE:
+            raise LaborError("Organization employer must be active in this world.")
+        member = connection.execute(
+            "SELECT membership_json FROM organization_memberships WHERE organization_id=? AND character_id=? AND left_at IS NULL",
+            (organization_id, actor_id),
+        ).fetchone()
+        if member is None or OrganizationMembership.model_validate_json(member["membership_json"]).role not in {
+            OrganizationRole.FOUNDER, OrganizationRole.MANAGER
+        }:
+            raise LaborError("Only an active organization manager can authorize employment.")
+
     def post_job(
         self, world: WorldState, employer_character_id: str, employer_account_id: str,
         title: str, hourly_wage_minor: int, currency: str, positions: int = 1,
         required_skills: dict[str, float] | None = None, description: str = "",
         work_schedule: WorkSchedule | None = None,
+        employer_organization_id: str | None = None,
+        workplace_location_id: str | None = None,
     ) -> JobPosting:
         if isinstance(hourly_wage_minor, bool) or not isinstance(hourly_wage_minor, int) or hourly_wage_minor <= 0:
             raise LaborError("Hourly wage must be a positive integer in minor currency units.")
@@ -110,19 +130,28 @@ class EmploymentEngine:
             connection.execute("BEGIN IMMEDIATE")
             employer = self._character(connection, world.world_id, employer_character_id)
             account = self._account(connection, employer_account_id)
-            location_id = employer.body.location_id
+            location_id = workplace_location_id if employer_organization_id else employer.body.location_id
             if location_id not in world.locations:
                 raise LaborError("Employer must be at a valid world location.")
-            if (
-                account.world_id != world.world_id
-                or account.account_type != EconomicAccountType.CHARACTER
-                or account.owner_id != employer_character_id
-                or account.currency != currency
-            ):
-                raise LaborError("Employer wallet must belong to the employer and match the job currency.")
+            if employer_organization_id is not None:
+                self._authorize_organization_employer(connection, employer_organization_id, employer_character_id, world.world_id)
+                if not connection.execute(
+                    "SELECT 1 FROM organization_facilities WHERE organization_id=? AND location_id=? AND active=1",
+                    (employer_organization_id, location_id),
+                ).fetchone():
+                    raise LaborError("Organization job must use an active facility.")
+                expected_type, expected_owner = EconomicAccountType.ORGANIZATION, employer_organization_id
+            else:
+                expected_type, expected_owner = EconomicAccountType.CHARACTER, employer_character_id
+                if workplace_location_id is not None:
+                    raise LaborError("Personal postings cannot override the employer location.")
+            if (account.world_id != world.world_id or account.account_type != expected_type
+                    or account.owner_id != expected_owner or account.currency != currency):
+                raise LaborError("Employer account does not match the authorized employer and currency.")
             job = JobPosting(
                 world_id=world.world_id, employer_character_id=employer_character_id,
-                employer_account_id=employer_account_id, location_id=location_id,
+                employer_account_id=employer_account_id, employer_organization_id=employer_organization_id,
+                location_id=location_id,
                 title=title, description=description, currency=currency,
                 hourly_wage_minor=hourly_wage_minor, positions=positions,
                 required_skills=required_skills or {}, work_schedule=work_schedule,
@@ -242,7 +271,9 @@ class EmploymentEngine:
                 "SELECT job_json FROM job_postings WHERE job_id = ?", (application.job_id,)
             ).fetchone()
             job = JobPosting.model_validate_json(job_row["job_json"])
-            if job.employer_character_id != employer_character_id:
+            if job.employer_organization_id:
+                self._authorize_organization_employer(connection, job.employer_organization_id, employer_character_id, job.world_id)
+            elif job.employer_character_id != employer_character_id:
                 raise LaborError("Only the posting employer can decide this application.")
             if not accept:
                 declined = JobApplication.model_validate({
@@ -276,7 +307,7 @@ class EmploymentEngine:
             if worker_wallet_row is None:
                 raise LaborError("Worker must have a wallet in the job currency before hiring.")
             worker_account = EconomicAccount.model_validate_json(worker_wallet_row["account_json"])
-            if employer.body.location_id != job.location_id:
+            if not job.employer_organization_id and employer.body.location_id != job.location_id:
                 raise LaborError("Employer must be at the job location to hire.")
             if worker.body.location_id != job.location_id:
                 raise LaborError("Worker must be at the job location when hired.")
@@ -290,11 +321,14 @@ class EmploymentEngine:
             ).fetchone()
             if active:
                 raise LaborError("Worker already has an active contract for this job.")
-            if employer_account.account_type != EconomicAccountType.CHARACTER or employer_account.owner_id != employer_character_id:
-                raise LaborError("Employer wallet does not belong to the employer.")
+            expected_type = EconomicAccountType.ORGANIZATION if job.employer_organization_id else EconomicAccountType.CHARACTER
+            expected_owner = job.employer_organization_id or job.employer_character_id
+            if employer_account.account_type != expected_type or employer_account.owner_id != expected_owner:
+                raise LaborError("Employer account does not belong to the employer.")
             contract = EmploymentContract(
                 world_id=job.world_id, job_id=job.job_id,
                 employer_character_id=employer_character_id,
+                employer_organization_id=job.employer_organization_id,
                 worker_character_id=worker.character_id,
                 employer_account_id=job.employer_account_id,
                 worker_account_id=worker_account.account_id,
@@ -374,8 +408,11 @@ class EmploymentEngine:
             if row is None:
                 raise LaborError("Employment contract does not exist.")
             contract = EmploymentContract.model_validate_json(row["contract_json"])
-            if actor_character_id not in {contract.employer_character_id, contract.worker_character_id}:
-                raise LaborError("Only the employer or worker can terminate this contract.")
+            if actor_character_id != contract.worker_character_id:
+                if contract.employer_organization_id:
+                    self._authorize_organization_employer(connection, contract.employer_organization_id, actor_character_id, contract.world_id)
+                elif actor_character_id != contract.employer_character_id:
+                    raise LaborError("Only the employer or worker can terminate this contract.")
             if contract.status != EmploymentStatus.ACTIVE:
                 raise LaborError("Employment contract is not active.")
             terminated = EmploymentContract.model_validate({
@@ -445,8 +482,8 @@ class EmploymentEngine:
             worker_account = self._account(connection, contract.worker_account_id)
             if (
                 employer_account.world_id != contract.world_id
-                or employer_account.account_type != EconomicAccountType.CHARACTER
-                or employer_account.owner_id != contract.employer_character_id
+                or employer_account.account_type != (EconomicAccountType.ORGANIZATION if contract.employer_organization_id else EconomicAccountType.CHARACTER)
+                or employer_account.owner_id != (contract.employer_organization_id or contract.employer_character_id)
                 or worker_account.world_id != contract.world_id
                 or worker_account.account_type != EconomicAccountType.CHARACTER
                 or worker_account.owner_id != contract.worker_character_id
@@ -578,8 +615,8 @@ def record_work_in_transaction(
     worker_account = engine._account(connection, contract.worker_account_id)
     if (
         employer_account.world_id != contract.world_id
-        or employer_account.account_type != EconomicAccountType.CHARACTER
-        or employer_account.owner_id != contract.employer_character_id
+        or employer_account.account_type != (EconomicAccountType.ORGANIZATION if contract.employer_organization_id else EconomicAccountType.CHARACTER)
+        or employer_account.owner_id != (contract.employer_organization_id or contract.employer_character_id)
         or worker_account.world_id != contract.world_id
         or worker_account.account_type != EconomicAccountType.CHARACTER
         or worker_account.owner_id != contract.worker_character_id
