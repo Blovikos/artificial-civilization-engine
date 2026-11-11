@@ -34,7 +34,8 @@ def test_paid_procurement_plus_paid_labor_is_valued_and_sold_exactly(tmp_path):
         employer_organization_id=buyer.organization_id,workplace_location_id="town")
     application=employment.apply(world.world_id,"customer",job.job_id,now)
     contract=employment.decide_application(application.application_id,"buyer",True,now)
-    orgs.add_member(buyer.organization_id,"buyer","customer",occurred_at=now)
+    # Company hiring now atomically enrolls the worker; no manual duplicate.
+    assert any(m.character_id=="customer" for m in orgs.list_members(buyer.organization_id))
     recipe=ProductionRecipe(recipe_id="f",name="Flour",
         inputs=[ResourceRequirement(resource_type="grain",quantity=10,unit="kg")],
         output_resource_type="flour",output_name="Flour",output_quantity=4,
