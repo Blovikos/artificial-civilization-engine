@@ -89,7 +89,9 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
     orgs=OrganizationEngine(store)
     engine=SimulationEngine(store,employment_engine=EmploymentEngine(store,EconomicEngine(store)))
     person_by_id={p.character_id:p for p in people}
-    outcomes={"work_accepted":0,"work_skipped":0,"orders_completed":0}
+    outcomes={"work_accepted":0,"work_skipped":0,"orders_completed":0,
+              "manager_absent":0,"worker_absent":0,"insufficient_treasury":0,
+              "production_unavailable":0,"work_rejected":0}
     for job in workplaces:
         worker=person_by_id[job.worker_id]
         manager=person_by_id[job.manager_id]
@@ -100,9 +102,17 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
                           (job.organization_id,)).fetchone()
             treasury=c.execute("SELECT balance_minor FROM economic_accounts WHERE account_id=?",
                                (Organization.model_validate_json(org["organization_json"]).treasury_account_id,)).fetchone()
-        if (not facility or worker.body.location_id!=facility["location_id"]
-                or manager.body.location_id!=facility["location_id"]
-                or treasury["balance_minor"]<100):
+        reason=None
+        if not facility:
+            reason="production_unavailable"
+        elif worker.body.location_id!=facility["location_id"]:
+            reason="worker_absent"
+        elif manager.body.location_id!=facility["location_id"]:
+            reason="manager_absent"
+        elif treasury["balance_minor"]<100:
+            reason="insufficient_treasury"
+        if reason:
+            outcomes[reason]+=1
             outcomes["work_skipped"]+=1
             continue
         # Work is only attempted when an actually available owned resource can
@@ -115,6 +125,7 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
                 occurred_at=world.simulation_time,
             )
         except OrganizationError:
+            outcomes["production_unavailable"]+=1
             outcomes["work_skipped"]+=1
             continue
         proposal=ActionProposal(
@@ -131,5 +142,6 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
                 outcomes["orders_completed"]+=1
         else:
             orgs.cancel_production(order.order_id,job.manager_id,world.simulation_time)
+            outcomes["work_rejected"]+=1
             outcomes["work_skipped"]+=1
     return outcomes
