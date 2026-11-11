@@ -180,7 +180,8 @@ class RouterAIEnterpriseProvider:
                 # Repair just one empty response. Retry the same actor-local
                 # observation without model reasoning, never its raw hidden output.
                 # The existing request budget is authoritative for the retry.
-                if (exc.code != "empty_content" or attempt >= self.max_format_retries
+                if (exc.code != "empty_content" or not self.enable_reasoning
+                        or attempt >= self.max_format_retries
                         or self.calls >= self.max_calls
                         or self.total_tokens >= self.max_total_tokens):
                     raise
