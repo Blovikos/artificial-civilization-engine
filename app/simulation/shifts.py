@@ -215,6 +215,10 @@ class ShiftEngine:
             raise LaborError("Work shift does not belong to this worker.")
         if shift.status != WorkShiftStatus.ACTIVE:
             raise LaborError("A break requires an active work shift.")
+        with self.store._connect() as connection:
+            worker = self.employment._character(connection, shift.world_id, worker_character_id)
+        if worker.body.location_id != shift.location_id:
+            raise LaborError("Worker must be physically at the workplace to take a break.")
         schedule = self._schedule_for_contract(shift.contract_id)
         if shift.break_seconds + duration_seconds > schedule.break_duration_seconds:
             raise LaborError("Break duration exceeds the remaining scheduled break allowance.")
