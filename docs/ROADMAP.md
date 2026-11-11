@@ -42,6 +42,7 @@ Expand to a handful of inhabitants:
 - [x] optional owner-side autonomous response decisions with private bounded context, defer/decline/accept outcomes, and persisted cooldown scheduling;
 - [x] optional asymmetric social reactions to ownership outcomes, with independent participant assessments and atomic relationship persistence;
 - initiative, refusal, and silence;
+- [x] provider-driven social opportunity discovery constrained to each inhabitant's learned map and known acquaintances; physical travel and encounter resolution remain separate;
 - memory of interactions;
 - independent goals and conflicting interests.
 
