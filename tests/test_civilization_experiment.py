@@ -210,3 +210,114 @@ def test_json_with_extra_prose_cannot_be_executed():
     provider=OpenRouterEnterpriseProvider(client=client,max_calls=1)
     with pytest.raises(ModelProviderFailure,match="invalid_json_decision"):
         provider.decide(request())
+
+
+def test_ultra_empty_reasoning_only_response_gets_one_budgeted_nonreasoning_retry():
+    client=FakeOpenRouter()
+    responses=iter([
+        SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(
+                content="",reasoning="private hidden reasoning",reasoning_details=[{"secret":"private"}]),
+                finish_reason="stop")],
+            usage=SimpleNamespace(total_tokens=450,
+                completion_tokens_details=SimpleNamespace(reasoning_tokens=350))),
+        SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"action":"no_action"}',
+                reasoning_details=None),finish_reason="stop")],
+            usage=SimpleNamespace(total_tokens=70,
+                completion_tokens_details=SimpleNamespace(reasoning_tokens=0))),
+    ])
+    def respond(**kwargs):
+        client.requests.append(kwargs)
+        return next(responses)
+    client.chat.completions.create=respond
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=2)
+    assert provider.decide(request()).action=="no_action"
+    assert provider.calls==2
+    assert provider.total_tokens==520
+    assert provider.reported_reasoning_tokens==350
+    assert provider.empty_content_attempts==1
+    assert provider.empty_finish_reasons=={"stop":1}
+    assert provider.empty_content_retries==1
+    assert provider.recovered_empty_content==1
+    assert client.requests[0]["extra_body"]["reasoning"]["enabled"] is True
+    assert client.requests[1]["extra_body"]["reasoning"]=={"enabled":False}
+    assert len(client.requests[1]["messages"])==2
+    assert "private hidden reasoning" not in str(client.requests[1]["messages"])
+    assert "secret" not in str(client.requests[1]["messages"])
+
+
+def test_empty_response_is_not_retried_after_call_cap():
+    client=FakeOpenRouter()
+    def empty(**kwargs):
+        client.requests.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content="",reasoning_details=None),
+            finish_reason="stop")],usage=SimpleNamespace(total_tokens=123))
+    client.chat.completions.create=empty
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=1)
+    with pytest.raises(ModelProviderFailure,match="empty_content"):
+        provider.decide(request())
+    assert provider.calls==1
+    assert provider.empty_content_attempts==1
+    assert provider.empty_content_retries==0
+    assert len(client.requests)==1
+
+
+def test_empty_response_is_not_retried_after_token_budget_exhaustion():
+    client=FakeOpenRouter()
+    def empty(**kwargs):
+        client.requests.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content="",reasoning_details=None),
+            finish_reason="unexpected_private_value")],
+            usage=SimpleNamespace(total_tokens=30))
+    client.chat.completions.create=empty
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=3,max_total_tokens=20)
+    with pytest.raises(ModelProviderFailure,match="empty_content"):
+        provider.decide(request())
+    assert provider.calls==1
+    assert provider.empty_content_retries==0
+    assert provider.empty_finish_reasons=={"unspecified":1}
+
+
+def test_empty_response_second_failure_ends_after_one_repair():
+    client=FakeOpenRouter()
+    def empty(**kwargs):
+        client.requests.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content=None,reasoning_details=None),
+            finish_reason="stop")],usage=SimpleNamespace(total_tokens=40))
+    client.chat.completions.create=empty
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=5)
+    with pytest.raises(ModelProviderFailure,match="empty_content"):
+        provider.decide(request())
+    assert provider.calls==2
+    assert provider.empty_content_attempts==2
+    assert provider.empty_content_retries==1
+    assert provider.recovered_empty_content==0
+
+
+def test_no_retry_when_provider_returns_empty_due_to_output_limit():
+    client=FakeOpenRouter()
+    def empty(**kwargs):
+        client.requests.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content="",reasoning_details=None),
+            finish_reason="length")],usage=SimpleNamespace(total_tokens=2048))
+    client.chat.completions.create=empty
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=2)
+    with pytest.raises(ModelProviderFailure,match="output_limit_reached"):
+        provider.decide(request())
+    assert provider.calls==1
+    assert provider.empty_content_retries==0
+
+
+def test_manifest_exposes_only_aggregate_model_diagnostics(tmp_path):
+    result=run(ExperimentConfig(seed=37,residents=6,enterprises=3,days=1,
+        ticks_per_day=2),tmp_path/"world.sqlite3",tmp_path/"metrics")
+    assert result["model_empty_content_attempts"]==0
+    assert result["model_empty_content_retries"]==0
+    assert result["model_recovered_empty_content"]==0
+    assert result["model_empty_finish_reasons"]=={}
+    assert result["model_reported_reasoning_tokens"]==0
