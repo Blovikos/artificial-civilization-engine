@@ -15,6 +15,7 @@ from app.domain.models import (
     WorldState,
 )
 from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.needs import NeedsEngine
 
 
 class PerceptionError(ValueError):
@@ -227,6 +228,7 @@ class SimulationEngine:
         self.perception = perception or PerceptionEngine()
         self.decision_policy = decision_policy or SimpleDecisionPolicy()
         self.executor = executor or ActionExecutor()
+        self.needs_engine = NeedsEngine()
 
     def step(
         self,
@@ -341,8 +343,10 @@ class SimulationEngine:
                 },
             ))
 
-        # A successful step advances virtual time by one configured tick.
-        # All observations/events/memories above belong to the step's start time.
+        # Advance bodily needs over the action duration on the private copy.
+        self.needs_engine.advance(working_character.body, duration_seconds)
+
+        # Observations/events/memories above belong to the step's start time.
         working_world.simulation_time = completion_time
         working_world.simulation_tick += 1
 
