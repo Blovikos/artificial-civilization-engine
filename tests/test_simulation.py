@@ -826,6 +826,8 @@ def test_rejected_action_is_recorded_as_personal_experience(tmp_path):
     assert "no remaining quantity" in memory.content.lower()
     assert "action:drink" in memory.tags
     assert "outcome:rejected" in memory.tags
+    assert "failure:resource_depleted" in memory.tags
+    assert step.result.failure_code == "resource_depleted"
     assert "target:object_id:empty-water" in memory.tags
     assert "location:room" in memory.tags
     assert memory.event_id in {
