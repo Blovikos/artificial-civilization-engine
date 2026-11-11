@@ -27,8 +27,8 @@ Long-term ambition includes a complete biological lifecycle, complex production 
 
 - Repository: `Blovikos/artificial-civilization-engine` (private GitHub repository).
 - Default branch: `main`.
-- Latest merged implementation commit: `5edb6c8b2419dcbc174469b95191d1522afde219` (Nemotron live smoke diagnostic and reasoning budget fix, PR #9).
-- Verified implementation PR CI: [43014111430](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43014111430), successful on Python 3.11 and 3.12 with 290 tests each. Main CI for final handoff checked separately.
+- Latest merged implementation commit: `1be3161eeb77c2a1bbe458e3a562b34a7832f015` (LLM Decision Reliability v1, PR #10).
+- Verified implementation PR CI: [43015825485](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43015825485), successful on Python 3.11 and 3.12, 295 tests each. The final main CI is verified separately after documentation sync.
 - The test workflow runs on Python 3.11 and 3.12.
 - Stack: Python, Pydantic, SQLite, pytest; modular monolith.
 - Local development environment: Windows / PowerShell, project path historically `D:\\ase\\v2\\artificial-civilization-engine`, Python virtual environment `.venv`, VS Code and Git.
@@ -202,5 +202,6 @@ Adds `.github/workflows/openrouter-live-smoke.yml`, a manual-only, capped `OPENR
 Manual live Actions run `43013554821` verified the repository secret passed to the runner, but returned no validated LLM decisions. The original scheduler swallowed categorized request failure information. This stage adds sanitized provider HTTP/transport/JSON/reasoning-budget codes, limits reasoning tokens, increases the completion allowance, and preserves a failure manifest for debugging. The original run does not establish which provider condition failed. PR #9 merged at `5edb6c8b2419dcbc174469b95191d1522afde219`, 290 tests passed on each Python version in Actions run `43014111430`. Live-provider validation remains pending a separate manual dispatch. 
 
 
-## 15. LLM Decision Reliability v1 — pending CI and merge
-Following successful manual OpenRouter live run `43014845256`, which reported 2 attempts, 1,757 tokens, 1 valid `no_action`, and 1 invalid JSON proposal, this stage adds bounded format-only retry and deterministic JSON parsing, preserves private reasoning boundaries, and reports recovery metrics. No large live experiment is claimed. See `docs/specifications/LLM_DECISION_RELIABILITY_V1.md`. GitHub Actions Python 3.11/3.12 must complete before merge.
+## 15. LLM Decision Reliability v1 — merged and offline CI verified
+Following successful manual OpenRouter live run `43014845256`, which reported 2 attempts, 1,757 tokens, 1 valid `no_action`, and 1 invalid JSON proposal, this stage adds bounded format-only retry and deterministic JSON parsing, preserves private reasoning boundaries, and reports recovery metrics. No large live experiment is claimed. See `docs/specifications/LLM_DECISION_RELIABILITY_V1.md`. Merged via PR #10 at `1be3161eeb77c2a1bbe458e3a562b34a7832f015`; run `43015825485` passed 295 tests on Python 3.11 and 3.12. Live provider verification of this specific change is still pending manual dispatch.
+\n\n**Next proposed stage:** increase actual autonomous economic action coverage in the civilization harness, then run reproducible multi-seed 90-day scenarios with staffed labor, production, freight, social activity, stronger invariants and telemetry. The 2026-11-11 OpenRouter dashboard displayed 5 total requests and 4.28K tokens across runs; ACE run `43014845256` reported 1,757 tokens for its two requests. These are different scopes, not contradictory measurements.\n
