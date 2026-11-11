@@ -103,17 +103,40 @@ class PhysicalDevelopmentProfile(ACEModel):
         return self
 
 
+class PhysicalConditionState(ACEModel):
+    """Explicitly supplied body-composition and baseline-capacity measurements."""
+
+    skeletal_muscle_mass_kg: float = Field(gt=0, le=250)
+    fat_mass_kg: float = Field(ge=0, le=300)
+    strength_capacity: float = Field(default=0.5, ge=0.0, le=1.0)
+    endurance_capacity: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
 class BodyState(ACEModel):
     age_days: float = Field(default=18 * 365, ge=0)
     life_stage: str | None = None
     height_cm: float | None = Field(default=None, gt=0, le=300)
     weight_kg: float | None = Field(default=None, gt=0, le=500)
     physical_development: PhysicalDevelopmentProfile | None = None
+    physical_condition: PhysicalConditionState | None = None
     health: float = Field(default=1.0, ge=0.0, le=1.0)
     energy: float = Field(default=1.0, ge=0.0, le=1.0)
     hunger: float = Field(default=0.0, ge=0.0, le=1.0)
     thirst: float = Field(default=0.0, ge=0.0, le=1.0)
     location_id: str
+
+    @model_validator(mode="after")
+    def validate_body_composition(self):
+        if self.physical_condition is not None:
+            if self.weight_kg is None:
+                raise ValueError("weight_kg is required when physical_condition is set.")
+            composition_mass = (
+                self.physical_condition.skeletal_muscle_mass_kg
+                + self.physical_condition.fat_mass_kg
+            )
+            if composition_mass > self.weight_kg + 1e-9:
+                raise ValueError("Skeletal muscle and fat mass cannot exceed total body mass.")
+        return self
 
 
 class CognitiveState(ACEModel):
