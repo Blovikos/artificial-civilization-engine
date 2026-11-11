@@ -241,12 +241,19 @@ class SQLiteStore:
         events: list[WorldEvent],
         memories: list[MemoryEntry],
         action_result: ActionResult,
+        additional_characters: list[CharacterState] | None = None,
     ) -> None:
-        """Atomically persist one completed step and its idempotency record."""
+        """Atomically persist one completed step and all time-advanced inhabitants."""
         if world.world_id != character.world_id:
             raise ValueError("World and character snapshots must belong together.")
         if action_result.action_id in {""}:
             raise ValueError("Action result must have a non-empty action ID.")
+        additional_characters = additional_characters or []
+        ids = [character.character_id, *(item.character_id for item in additional_characters)]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Step character snapshots must have unique IDs.")
+        if any(item.world_id != world.world_id for item in additional_characters):
+            raise ValueError("All step characters must belong to the committed world.")
 
         with self._connect() as connection:
             existing = connection.execute(
@@ -260,6 +267,8 @@ class SQLiteStore:
 
             self._upsert_world(connection, world)
             self._upsert_character(connection, character)
+            for additional in additional_characters:
+                self._upsert_character(connection, additional)
             for event in events:
                 self._insert_event(connection, event)
             for memory in memories:
