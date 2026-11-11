@@ -149,6 +149,9 @@ class CharacterState(ACEModel):
     goals: list[Goal] = Field(default_factory=list)
     relationships: dict[str, Relationship] = Field(default_factory=dict)
     memory_ids: list[str] = Field(default_factory=list)
+    # The inhabitant's learned map; it is intentionally separate from WorldState.
+    known_location_ids: list[str] = Field(default_factory=list)
+    known_exits: dict[str, list[str]] = Field(default_factory=dict)
     traits: dict[str, float] = Field(default_factory=dict)
 
 
