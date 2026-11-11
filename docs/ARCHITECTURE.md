@@ -1,0 +1,220 @@
+# Architecture Overview
+
+**Document status:** Foundational draft  
+**Version:** 0.1
+
+## 1. Architectural approach
+
+Begin with a **modular monolith**: one application and one deployment unit, divided into logical modules with explicit responsibilities and dependency boundaries.
+
+Do not begin with microservices, distributed queues, Kubernetes, or a multi-node simulation. Those add operational complexity before there is evidence that the prototype needs them.
+
+The architecture should preserve the option to separate components later without requiring that separation now.
+
+## 2. Logical subsystems
+
+These are conceptual boundaries, not a requirement to create seven services.
+
+### World Engine
+
+Owns the authoritative simulated environment:
+- world clock and simulation ticks;
+- locations, spatial relationships, and objects;
+- resources and environmental conditions;
+- world rules and valid state transitions;
+- authoritative consequences of actions.
+
+### Biological Engine
+
+Owns body-related state and processes:
+- age and life stage;
+- physiology and health;
+- biological needs and constraints;
+- development, reproduction, aging, and death.
+
+The initial prototype may use a very small subset. Biology is distinct from personality and cognition.
+
+### Character Engine
+
+Owns the persistent individual model:
+- identity;
+- current body and psychological state references;
+- stable and changing traits;
+- needs, preferences, and dispositions;
+- beliefs, goals, habits, and relationships.
+
+It should not become a single prompt containing the entire character.
+
+### Cognition Engine
+
+Owns information processing:
+- perception and attention;
+- memory encoding and retrieval;
+- interpretation and inference;
+- deliberation and planning;
+- learning and reflection.
+
+A language model may support selected operations, but the cognition pipeline and its inputs/outputs belong to ACE.
+
+### Society Engine
+
+Owns shared social structures and rules:
+- interpersonal and group relationships;
+- families and organizations;
+- roles that arise through social processes;
+- norms, institutions, law, and governance;
+- economic interactions and collective activity.
+
+It provides mechanisms and constraints; it must not assign a scripted social destiny to inhabitants.
+
+### History & Event Engine
+
+Owns:
+- event definitions and ordering;
+- event consequences and provenance;
+- persistent history;
+- snapshots and restoration metadata;
+- experiment branches and run identifiers.
+
+### Observer & Control
+
+Owns developer-facing inspection and experiment controls:
+- population and world statistics;
+- individual histories and relationship inspection;
+- event timelines and decision traces;
+- pause, save, restore, clone, and reset;
+- explicit administrative interventions and audit records.
+
+Observation and intervention must be separate operations.
+
+## 3. Simulation cycle
+
+The initial conceptual cycle is:
+
+1. **World event:** an event occurs or becomes relevant to an inhabitant.
+2. **Perception:** determine what the inhabitant could perceive from their location, senses, attention, and circumstances.
+3. **Interpretation:** classify the experience and estimate its meaning and uncertainty.
+4. **Memory:** store an appropriate trace with provenance.
+5. **Deliberation:** retrieve relevant memories, beliefs, needs, goals, and relationships; form candidate responses.
+6. **Validation:** check the proposed action against permissions, capability, resources, world rules, and current state.
+7. **Execution:** apply the valid action through deterministic world logic.
+8. **Consequences:** generate resulting events and update affected state.
+9. **Persistence:** record state changes and event history.
+
+Not every event requires an LLM call. Routine state updates should be ordinary code. Model calls should be reserved for operations where semantic interpretation or flexible reasoning provides measurable value.
+
+## 4. Authority boundaries
+
+The world state is authoritative. LLM output is an untrusted proposal.
+
+A model may propose:
+- an interpretation of an observation;
+- a memory summary;
+- a belief update candidate;
+- a goal or plan;
+- a communicative response;
+- a candidate action.
+
+A model must not directly:
+- edit arbitrary world state;
+- grant itself capabilities;
+- invent observations;
+- bypass resource or physical constraints;
+- execute external real-world actions.
+
+All state changes pass through domain logic and validation.
+
+## 5. Individual knowledge and memory
+
+Memory records should preserve provenance. At minimum, distinguish:
+
+- `experienced`: the inhabitant directly experienced the event;
+- `observed`: the inhabitant perceived the event without necessarily participating;
+- `reported`: another source communicated the information;
+- `inferred`: the inhabitant derived a conclusion;
+- `system_record`: developer/system metadata, not automatically available to the inhabitant.
+
+Useful memory metadata may include timestamp, source, confidence, emotional significance, retrieval cues, and whether the information has been corrected or superseded.
+
+The simulation must not confuse the observer's global event log with an inhabitant's personal memory.
+
+## 6. Decision and action pipeline
+
+Keep four concepts separate:
+
+1. **Capability:** can this inhabitant technically perform the action?
+2. **Permission:** is the action allowed under the applicable rules?
+3. **Motivation:** does the inhabitant want or intend to do it?
+4. **Execution:** can it be completed in the current world state?
+
+A candidate action should be represented as structured data, validated, and only then executed. Failed validation should produce an explicit result rather than silently changing the world.
+
+For future external integrations, this becomes a strict Action Gateway with allowlists, rate limits, human approval where required, audit logs, and a kill switch. The first prototype has no external action execution.
+
+## 7. LLM provider abstraction
+
+Define an internal interface between ACE and model providers. The rest of the application should depend on ACE's interface, not on vendor-specific SDK types.
+
+The interface should eventually support:
+- structured input and output;
+- model/provider identification;
+- timeout and retry policy;
+- token and cost accounting;
+- request/response logging with appropriate data controls;
+- deterministic test doubles;
+- provider capability metadata.
+
+Avoid tying the domain model to a specific provider's message format. Do not make core state transitions dependent on a successful model call.
+
+## 8. Persistence
+
+Start with SQLite. Keep persistence behind repository interfaces so storage can be changed later if scale and concurrency require it.
+
+Persist at least:
+- world and character identifiers;
+- authoritative state;
+- event history;
+- memory records;
+- simulation time and run metadata;
+- schema/version metadata for migrations.
+
+Save/restore is a core correctness property, not a convenience feature.
+
+## 9. Initial implementation stack
+
+- Python: application and simulation logic.
+- Pydantic: validation and structured domain data.
+- SQLite: initial persistence.
+- pytest: automated tests.
+- A provider adapter: optional LLM integration after the deterministic loop exists.
+- VS Code, Git, and GitHub: development workflow.
+
+Potential later additions: PostgreSQL, vector retrieval, FastAPI, TypeScript, and a 2D/3D visualization layer. None is required for the first vertical slice.
+
+## 10. Initial dependency direction
+
+Prefer dependencies flowing inward toward domain concepts:
+
+- domain models and rules should not import vendor SDKs;
+- World Engine should not depend on a particular LLM;
+- Character and Cognition logic should not directly write arbitrary database records;
+- observer tools should query simulation state rather than becoming its owner;
+- persistence adapters should serialize domain state, not define its meaning.
+
+## 11. First vertical slice
+
+The first implementation should be small enough to understand end to end:
+
+- one world;
+- one location;
+- a few objects or resources;
+- one inhabitant;
+- a small set of event types;
+- one perception path;
+- a minimal memory store;
+- one decision interface (initially deterministic or a test double);
+- action validation;
+- state update and event log;
+- save and restore.
+
+The prototype should be testable without paid API calls. LLM integration can be added behind the same decision interface after the state and event loop works.
