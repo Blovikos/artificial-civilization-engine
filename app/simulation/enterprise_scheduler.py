@@ -7,6 +7,7 @@ from app.domain.organization import Organization, OrganizationMembership, Organi
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.enterprise import EnterpriseEngine
 from app.domain.enterprise import EnterpriseDecisionProvider
+from app.simulation.openrouter_provider import ModelBudgetExceeded, ModelProviderFailure
 
 
 @dataclass(frozen=True)
@@ -14,6 +15,7 @@ class EnterpriseScheduleResult:
     organization_id: str
     actor_character_id: str
     status: str
+    failure_code: str | None = None
 
 
 class AutonomousEnterpriseScheduler:
@@ -68,12 +70,19 @@ class AutonomousEnterpriseScheduler:
                 decision=self.enterprise.decide(org.organization_id,actor_id,actor.body.location_id,
                     world.simulation_time,self.provider,key)
                 status="no_action" if decision is None else "executed"
-            except ValueError:
+                failure_code=None
+            except ValueError as exc:
                 status="rejected"
+                if isinstance(exc, ModelProviderFailure):
+                    failure_code=exc.code
+                elif isinstance(exc, ModelBudgetExceeded):
+                    failure_code="budget_exhausted"
+                else:
+                    failure_code="domain_rejection"
             with self.store._connect() as c:
                 c.execute("BEGIN IMMEDIATE")
                 c.execute("""INSERT INTO enterprise_scheduler_checks VALUES(?,?)
                     ON CONFLICT(organization_id) DO UPDATE SET checked_at=excluded.checked_at""",
                     (org.organization_id,world.simulation_time.isoformat()))
-            outcomes.append(EnterpriseScheduleResult(org.organization_id,actor_id,status))
+            outcomes.append(EnterpriseScheduleResult(org.organization_id,actor_id,status,failure_code))
         return outcomes
