@@ -225,3 +225,8 @@ Direct-message interactions can optionally be assessed for conflict independentl
 ## Conflict Dynamics v0
 
 Active interpersonal conflicts can evolve through later direct interactions. Each participant independently updates their tension, may recognize a conflict later, and may maintain, resolve, or withdraw from it. The episode remains active while at least one participant still considers it ongoing; private notes and memories remain participant-specific. This is provider-driven and opt-in, with no automatic time decay or forced reconciliation. See `docs/specifications/CONFLICT_DYNAMICS_V0.md`.
+
+
+## Social Motivation v0
+
+Characters can maintain their own evolving social intentions, such as reconnecting with a particular person, seeking company, avoiding someone, or finding allies. Motivation kinds are extensible and provider-generated rather than hard-coded. Each character's motivations are reassessed from their own traits, goals, relationships, and recent memories; active records retain stable identities and can be explicitly completed or abandoned. The engine does not force social interaction or convert motivations into actions. See `docs/specifications/SOCIAL_MOTIVATION_V0.md`.
