@@ -21,7 +21,7 @@ def test_life_stage_is_derived_from_configurable_age_thresholds():
 
 
 def test_first_stage_assignment_is_not_reported_as_a_transition():
-    body = BodyState(location_id="room", age_days=20)
+    body = BodyState(location_id="room", age_days=100)
     assert BiologicalEngine().advance(body, 1) is None
     assert body.life_stage == "infant"
 
