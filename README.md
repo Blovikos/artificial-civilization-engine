@@ -212,3 +212,6 @@ Ownership request responses can optionally trigger two independent, actor-specif
 ## Relationship Continuity v0
 
 Direct messages record directional interaction history for both participants: first and last interaction timestamps, initiated-message counts, and received-message counts. Message delivery, both character snapshots, recipient memory, and the interaction event are committed atomically. These counters are descriptive history only: messaging does not automatically increase familiarity, trust, affection, or respect. Callers may provide a simulation timestamp; wall-clock UTC is used only when no timestamp is supplied. See `docs/specifications/RELATIONSHIP_CONTINUITY_V0.md`.
+
+
+Direct communication can optionally use `SocialReactionEngine` to assess each participant's private interpretation independently. The provider sees the same message content but receives only the subject's own traits, goals, relationships, and recent memories. Reactions and private memories are committed atomically with delivery. The feature is opt-in; without a provider, no relationship scores change.
