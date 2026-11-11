@@ -17,7 +17,7 @@ Connect an inhabitant's own social opportunity discovery to authoritative moveme
 - Per-character mobility cooldowns are stored in SQLite.
 - The scheduler is optional and can be supplied to WorldSimulationScheduler.
 - Default cooldown is one virtual minute, matching the default world tick; callers may configure another interval.
-- A mobility cycle performs at most one movement edge. A later eligible cycle can continue toward the destination after the world advances.
+- A mobility cycle performs at most one movement edge. Each later eligible cycle asks the opportunity provider again; continuing toward the same destination depends on that provider retaining the intention. Persistent travel intentions are a later extension.
 
 ## Invariants
 - No global population directory or other inhabitants' private cognition is included in the actor's opportunity context.
