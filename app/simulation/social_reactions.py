@@ -14,9 +14,11 @@ class SocialReactionContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     event_id: str
-    request_id: str
-    outcome: Literal["accepted", "declined"]
-    object_name: str
+    request_id: str = ""
+    outcome: Literal["accepted", "declined"] = "accepted"
+    object_name: str = ""
+    interaction_kind: str | None = None
+    interaction_content: str | None = None
     subject_id: str
     target_id: str
     subject_name: str
@@ -81,6 +83,35 @@ class SocialReactionEngine:
         reaction = SocialReaction.model_validate(self.provider.assess(context))
         return reaction
 
+    def assess_interaction(
+        self,
+        subject: CharacterState,
+        target: CharacterState,
+        *,
+        event_id: str,
+        interaction_id: str,
+        interaction_kind: str,
+        interaction_content: str,
+        memories: list[MemoryEntry],
+    ) -> SocialReaction:
+        """Interpret a shared interaction from one participant's private perspective."""
+        context = SocialReactionContext(
+            event_id=event_id,
+            request_id=interaction_id,
+            outcome="accepted",
+            object_name="",
+            interaction_kind=interaction_kind,
+            interaction_content=interaction_content,
+            subject_id=subject.character_id,
+            target_id=target.character_id,
+            subject_name=subject.name,
+            target_name=target.name,
+            subject_traits=dict(subject.traits),
+            subject_goals=list(subject.goals),
+            subject_relationships=list(subject.relationships.values()),
+            recent_memories=memories[-self.memory_limit:],
+        )
+        return SocialReaction.model_validate(self.provider.assess(context))
     @staticmethod
     def apply(
         subject: CharacterState,
