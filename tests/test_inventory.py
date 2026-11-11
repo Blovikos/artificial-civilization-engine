@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.domain.models import BodyState, CharacterState, Location, WorldState
+from app.domain.models import ActionResult, BodyState, CharacterState, Location, WorldState
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.economy import EconomicEngine, EconomicError
 
@@ -182,3 +182,39 @@ def test_resource_offer_cannot_reserve_more_than_unreserved_quantity(tmp_path):
         engine.create_resource_offer(
             world.world_id, "seller", seller_wallet.account_id, stack.stack_id, 50, 10, "RUB"
         )
+
+
+
+def test_carried_inventory_follows_character_movement_atomically(tmp_path):
+    store, world, seller, buyer, other, engine, *_ = setup_inventory(tmp_path)
+    stack = issue_stock(engine, world, quantity=12)
+
+    seller.body.location_id = "elsewhere"
+    world.simulation_time = world.simulation_time.replace(minute=1)
+    store.commit_step(
+        world, seller, [], [],
+        ActionResult(action_id="move-with-inventory", accepted=True, reason="movement committed"),
+    )
+
+    moved = engine.get_resource_stack(stack.stack_id)
+    assert moved.location_id == "elsewhere"
+    assert moved.is_carried is True
+
+
+def test_listed_resources_are_stored_at_market_not_carried_away(tmp_path):
+    store, world, seller, buyer, other, engine, seller_wallet, *_ = setup_inventory(tmp_path)
+    stack = issue_stock(engine, world, quantity=12)
+
+    engine.create_resource_offer(
+        world.world_id, "seller", seller_wallet.account_id, stack.stack_id, 5, 100, "RUB"
+    )
+
+    stored = engine.get_resource_stack(stack.stack_id)
+    assert stored.is_carried is False
+    seller.body.location_id = "elsewhere"
+    world.simulation_time = world.simulation_time.replace(minute=1)
+    store.commit_step(
+        world, seller, [], [],
+        ActionResult(action_id="leave-market", accepted=True, reason="movement committed"),
+    )
+    assert engine.get_resource_stack(stack.stack_id).location_id == "market"
