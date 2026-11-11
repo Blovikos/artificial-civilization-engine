@@ -164,4 +164,5 @@ class WorkRecord(ACEModel):
     wage_paid_minor: int = Field(default=0, ge=0)
     transaction_id: str | None = None
     shift_id: str | None = None
+    overtime_seconds: int = Field(default=0, ge=0)
     idempotency_key: str = Field(min_length=1, max_length=200)
