@@ -237,3 +237,87 @@ def test_invalid_direct_message_reaction_aborts_delivery_atomically(tmp_path):
     assert store.load_character("bob") is None
     assert alice.relationships["bob"].trust == pytest.approx(0.98)
     assert bob.relationships == {}
+
+def test_direct_message_creates_conflict_from_one_participant_perspective(tmp_path):
+    from app.domain.models import EventType
+    from app.simulation.social_conflicts import ConflictAssessment, SocialConflictEngine
+
+    class Provider:
+        def __init__(self):
+            self.subjects = []
+
+        def assess(self, context):
+            self.subjects.append(context.subject_id)
+            if context.subject_id == "alice":
+                return ConflictAssessment(
+                    perceives_conflict=True, perceived_severity=0.7,
+                    stance="I felt disrespected.", private_note="That came across as dismissive.",
+                )
+            return ConflictAssessment(
+                perceives_conflict=False, perceived_severity=0.0,
+                stance="I thought this was an ordinary disagreement.",
+            )
+
+    store = SQLiteStore(tmp_path / "social-conflict.sqlite3")
+    store.initialize()
+    alice, bob = character("alice"), character("bob")
+    provider = Provider()
+    engine = CommunicationEngine(store, conflict_engine=SocialConflictEngine(provider))
+
+    engine.send(alice, bob, "I disagree with your decision.", message_id="conflict-1")
+
+    conflicts = store.list_social_conflicts("world-1")
+    assert len(conflicts) == 1
+    conflict = conflicts[0]
+    assert set(conflict.participant_ids) == {"alice", "bob"}
+    assert conflict.perspectives["alice"].perceives_conflict is True
+    assert conflict.perspectives["alice"].perceived_severity == pytest.approx(0.7)
+    assert conflict.perspectives["bob"].perceives_conflict is False
+    assert conflict.perspectives["bob"].perceived_severity == 0.0
+    assert store.load_social_conflict(conflict.conflict_id) == conflict
+    assert provider.subjects == ["alice", "bob"]
+    assert len(store.list_memories("alice")) == 2
+    assert len(store.list_memories("bob")) == 1
+    conflict_events = [e for e in store.list_events("world-1") if e.event_type == EventType.SOCIAL_CONFLICT_IDENTIFIED]
+    assert len(conflict_events) == 1
+    assert conflict_events[0].payload["perceiving_participant_ids"] == ["alice"]
+
+
+def test_direct_message_without_perceived_conflict_creates_no_episode(tmp_path):
+    from app.simulation.social_conflicts import ConflictAssessment, SocialConflictEngine
+
+    class NoConflictProvider:
+        def assess(self, context):
+            return ConflictAssessment(perceives_conflict=False)
+
+    store = SQLiteStore(tmp_path / "no-social-conflict.sqlite3")
+    store.initialize()
+    alice, bob = character("alice"), character("bob")
+    engine = CommunicationEngine(store, conflict_engine=SocialConflictEngine(NoConflictProvider()))
+
+    engine.send(alice, bob, "Sure, let us do it another way.", message_id="no-conflict-1")
+
+    assert store.list_social_conflicts("world-1") == []
+    assert len(store.list_messages("bob")) == 1
+
+
+def test_invalid_conflict_assessment_aborts_message_atomically(tmp_path):
+    from app.simulation.social_conflicts import ConflictAssessment, SocialConflictEngine
+
+    class InvalidProvider:
+        def assess(self, context):
+            return ConflictAssessment(perceives_conflict=False, perceived_severity=0.8)
+
+    store = SQLiteStore(tmp_path / "invalid-social-conflict.sqlite3")
+    store.initialize()
+    alice, bob = character("alice"), character("bob")
+    engine = CommunicationEngine(store, conflict_engine=SocialConflictEngine(InvalidProvider()))
+
+    with pytest.raises(ValueError, match="zero severity"):
+        engine.send(alice, bob, "Hello", message_id="invalid-conflict-1")
+
+    assert store.list_messages("bob") == []
+    assert store.list_events("world-1") == []
+    assert store.list_social_conflicts("world-1") == []
+    assert store.load_character("alice") is None
+    assert store.load_character("bob") is None
