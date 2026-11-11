@@ -95,6 +95,32 @@ class PhysicalAdaptationEngine:
             "remaining_endurance_stimulus": condition.pending_endurance_stimulus,
         }
 
+    def record_labor(self, body: BodyState, intensity: float, duration_seconds: int) -> tuple[float, dict | None]:
+        """Apply coarse occupational fatigue without treating labor as training."""
+        if isinstance(intensity, bool) or not isinstance(intensity, (int, float)) or not 0 <= intensity <= 1:
+            raise ValueError("Labor intensity must be between 0 and 1.")
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds < 1:
+            raise ValueError("Labor duration must be a positive integer.")
+        hours = duration_seconds / 3600
+        energy_cost = min(0.5, float(intensity) * hours * 0.12)
+        condition = body.physical_condition
+        if condition is None or intensity == 0:
+            return energy_cost, None
+        previous = condition.acute_fatigue
+        condition.acute_fatigue = min(
+            1.0,
+            condition.acute_fatigue
+            + float(intensity) * sqrt(hours) * self.rates.fatigue_per_exertion_hour,
+        )
+        if round(previous, 6) == round(condition.acute_fatigue, 6):
+            return energy_cost, None
+        return energy_cost, {
+            "labor_fatigue_before": previous,
+            "labor_fatigue_after": condition.acute_fatigue,
+            "intensity": float(intensity),
+            "duration_seconds": duration_seconds,
+        }
+
     def record_exercise(
         self,
         body: BodyState,
