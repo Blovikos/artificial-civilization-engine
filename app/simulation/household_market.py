@@ -79,6 +79,12 @@ class HouseholdDemandMarket:
                 c.execute("UPDATE character_snapshots SET state_json=? WHERE character_id=?",
                           (actor.model_dump_json(),cid))
                 c.execute("INSERT INTO household_daily_needs VALUES(?,?,?)",(world_id,cid,day))
+                self.store._insert_event(c,WorldEvent(
+                    world_id=world_id,event_type=EventType.ACTIVITY_COMPLETED,
+                    actor_character_id=cid,occurred_at=at,
+                    location_id=actor.body.location_id,
+                    payload={"activity_type":"daily_needs_elapsed",
+                             "elapsed_seconds":86400,"local_day":day}))
                 updated+=1
             return updated
 
