@@ -48,7 +48,7 @@ jobs:
       - name: Execute real labor, production and market scenario (no LLM tokens)
         run: |
           python -m app.experiments.civilization \
-            --seed "${{ inputs.seed }}" --days "${{ inputs.days }}" \
+            --seed "${{ inputs.seed || '77' }}" --days "${{ inputs.days || '7' }}" \
             --residents 40 --enterprises 8 --ticks-per-day 12 \
             --integrated-economy --provider deterministic \
             --database "${{ runner.temp }}/integrated-long.sqlite3" \
@@ -57,7 +57,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: civilization-integrated-${{ inputs.seed }}-${{ inputs.days }}d
+          name: civilization-integrated-${{ inputs.seed || '77' }}-${{ inputs.days || '7' }}d
           path: |
             ${{ runner.temp }}/integrated-long-report/manifest.json
             ${{ runner.temp }}/integrated-long-report/daily_metrics.csv
