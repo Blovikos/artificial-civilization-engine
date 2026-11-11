@@ -17,6 +17,8 @@ from app.simulation.supply_chain import SupplyChainEngine
 from app.domain.supply_chain import OrganizationShipment
 from app.domain.freight import FreightAgreement
 from app.simulation.freight import FreightEngine
+from app.simulation.finance import EnterpriseFinanceEngine
+from app.domain.finance import EnterpriseLoan
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,7 @@ class WorldTickResult:
     enterprise_results: list[EnterpriseScheduleResult] = field(default_factory=list)
     shipment_results: list[OrganizationShipment] = field(default_factory=list)
     freight_results: list[FreightAgreement] = field(default_factory=list)
+    loan_results: list[EnterpriseLoan] = field(default_factory=list)
 
 
 class WorldSimulationScheduler:
@@ -49,6 +52,7 @@ class WorldSimulationScheduler:
         enterprise_scheduler: AutonomousEnterpriseScheduler | None = None,
         supply_chain_engine: SupplyChainEngine | None = None,
         freight_engine: FreightEngine | None = None,
+        finance_engine: EnterpriseFinanceEngine | None = None,
     ):
         self.engine = engine
         self.social_scheduler = social_scheduler
@@ -60,6 +64,7 @@ class WorldSimulationScheduler:
         self.enterprise_scheduler = enterprise_scheduler
         self.supply_chain_engine = supply_chain_engine
         self.freight_engine = freight_engine
+        self.finance_engine = finance_engine
         if labor_scheduler is not None:
             labor_scheduler.simulation_engine = engine
             engine.employment_engine = labor_scheduler.employment
@@ -123,8 +128,10 @@ class WorldSimulationScheduler:
                             if self.supply_chain_engine else [])
         freight_results = (self.freight_engine.advance_world(world.world_id, world.simulation_time)
                            if self.freight_engine else [])
+        loan_results = (self.finance_engine.advance_world(world.world_id, world.simulation_time)
+                        if self.finance_engine else [])
         return WorldTickResult(
             actor.character_id, step, social, ownership_responses, mobility,
             daily_activities, production_results, labor_results, enterprise_results,
-            shipment_results, freight_results
+            shipment_results, freight_results, loan_results
         )
