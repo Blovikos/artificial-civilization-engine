@@ -230,3 +230,8 @@ Active interpersonal conflicts can evolve through later direct interactions. Eac
 ## Social Motivation v0
 
 Characters can maintain their own evolving social intentions, such as reconnecting with a particular person, seeking company, avoiding someone, or finding allies. Motivation kinds are extensible and provider-generated rather than hard-coded. Each character's motivations are reassessed from their own traits, goals, relationships, and recent memories; active records retain stable identities and can be explicitly completed or abandoned. The engine does not force social interaction or convert motivations into actions. See `docs/specifications/SOCIAL_MOTIVATION_V0.md`.
+
+
+## Autonomous Social Initiative v0
+
+Dialogue providers receive each actor's active social motivations and may cite one when proposing a message. The engine validates that the motivation is active, belongs to the actor, and—when target-specific—matches the selected recipient. The originating motivation ID is recorded on the interaction event. Motivations inform but never force contact; spontaneous dialogue remains possible. See `docs/specifications/AUTONOMOUS_SOCIAL_INITIATIVE_V0.md`.
