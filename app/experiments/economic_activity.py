@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from app.domain.models import ActionProposal, WorldState, CharacterState
 from app.domain.production import ProductionRecipe, ResourceRequirement
-from app.domain.organization import OrganizationRole, OrganizationProductionStatus
+from app.domain.organization import OrganizationRole, OrganizationProductionStatus, Organization
 from app.simulation.employment import EmploymentEngine
 from app.simulation.economy import EconomicEngine
 from app.simulation.organizations import OrganizationEngine, OrganizationError
@@ -96,10 +96,10 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
         with store._connect() as c:
             facility=c.execute("SELECT location_id FROM organization_facilities WHERE facility_id=? AND active=1",
                                (job.facility_id,)).fetchone()
-            org=c.execute("SELECT treasury_account_id FROM organizations WHERE organization_id=?",
+            org=c.execute("SELECT organization_json FROM organizations WHERE organization_id=?",
                           (job.organization_id,)).fetchone()
             treasury=c.execute("SELECT balance_minor FROM economic_accounts WHERE account_id=?",
-                               (org["treasury_account_id"],)).fetchone()
+                               (Organization.model_validate_json(org["organization_json"]).treasury_account_id,)).fetchone()
         if (not facility or worker.body.location_id!=facility["location_id"]
                 or manager.body.location_id!=facility["location_id"]
                 or treasury["balance_minor"]<100):
