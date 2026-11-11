@@ -105,7 +105,8 @@ def test_worker_autonomously_records_work_and_receives_payroll(tmp_path):
             action="work", contract_id=contract.contract_id, duration_seconds=1800,
         )]
     )
-    scheduler = AutonomousLaborScheduler(store, employment, provider)
+    engine = SimulationEngine(store, employment_engine=employment)
+    scheduler = AutonomousLaborScheduler(store, employment, provider, simulation_engine=engine)
 
     results = scheduler.run_cycle(world, [employer, worker])
 
