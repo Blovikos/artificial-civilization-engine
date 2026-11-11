@@ -298,3 +298,85 @@ def test_invalid_travel_duration_rejects_move_without_mutation(tmp_path):
     assert "positive integer" in step.result.reason
     assert character.body.location_id == "room"
     assert world.simulation_time == datetime(2026, 1, 1, 9, 1, tzinfo=timezone.utc)
+
+
+def test_eat_consumes_available_food_and_reduces_hunger(tmp_path):
+    store = SQLiteStore(tmp_path / "eat.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    character.body.hunger = 0.5
+    world.objects["meal"] = WorldObject(
+        object_id="meal", name="Meal", location_id="room",
+        properties={"consumable_type": "food", "quantity": 2, "hunger_relief": 0.3,
+                    "consumption_duration_seconds": 300},
+    )
+    proposal = ActionProposal(
+        world_id=world.world_id, actor_character_id=character.character_id,
+        action_type="eat", parameters={"object_id": "meal"},
+    )
+
+    step = SimulationEngine(store).step(world, character, proposal=proposal)
+
+    assert step.result.accepted is True
+    assert world.objects["meal"].properties["quantity"] == 1
+    assert character.body.hunger == pytest.approx(0.5 + 0.03 * (300 / 3600) - 0.3)
+    assert step.events[-1].payload["action_type"] == "eat"
+
+
+def test_drink_requires_water_and_reduces_thirst(tmp_path):
+    store = SQLiteStore(tmp_path / "drink.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    character.body.thirst = 0.6
+    world.objects["water"] = WorldObject(
+        object_id="water", name="Water", location_id="room",
+        properties={"consumable_type": "water", "quantity": 1, "thirst_relief": 0.4},
+    )
+    proposal = ActionProposal(
+        world_id=world.world_id, actor_character_id=character.character_id,
+        action_type="drink", parameters={"object_id": "water"},
+    )
+
+    step = SimulationEngine(store).step(world, character, proposal=proposal)
+
+    assert step.result.accepted is True
+    assert world.objects["water"].properties["quantity"] == 0
+    assert character.body.thirst == pytest.approx(0.6 + 0.05 * (300 / 3600) - 0.4)
+
+
+def test_sleep_advances_time_and_recovers_energy(tmp_path):
+    store = SQLiteStore(tmp_path / "sleep.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    character.body.energy = 0.2
+    proposal = ActionProposal(
+        world_id=world.world_id, actor_character_id=character.character_id,
+        action_type="sleep",
+    )
+
+    step = SimulationEngine(store).step(world, character, proposal=proposal)
+
+    assert step.result.accepted is True
+    assert world.simulation_time == datetime(2026, 1, 1, 17, 0, tzinfo=timezone.utc)
+    assert character.body.energy == pytest.approx(0.2 - 0.02 * 8 + 0.8)
+    assert character.body.hunger == pytest.approx(0.03 * 8)
+    assert character.body.thirst == pytest.approx(0.05 * 8)
+
+
+def test_eat_rejects_item_in_another_location_without_consuming_it(tmp_path):
+    store = SQLiteStore(tmp_path / "eat-unavailable.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    world.objects["meal"] = WorldObject(
+        object_id="meal", name="Meal", location_id="garden",
+        properties={"consumable_type": "food", "quantity": 1},
+    )
+    proposal = ActionProposal(
+        world_id=world.world_id, actor_character_id=character.character_id,
+        action_type="eat", parameters={"object_id": "meal"},
+    )
+
+    step = SimulationEngine(store).step(world, character, proposal=proposal)
+
+    assert step.result.accepted is False
+    assert world.objects["meal"].properties["quantity"] == 1
