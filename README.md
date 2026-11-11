@@ -172,3 +172,8 @@ Biological age advances in fractional virtual days for every inhabitant included
 ## Physical development
 
 Characters may carry individualized physical-development profiles with configurable birth and adult height/weight endpoints. The deterministic development engine advances measurements along a smooth age curve, with growth moderated by current health, hunger, and thirst. Profiles are opt-in; no physical measurements or growth assumptions are invented for characters without one. This is an experimental coarse model, not a validated human growth or nutrition model. See [Physical Development v0](docs/specifications/PHYSICAL_DEVELOPMENT_V0.md).
+
+
+## Physical condition
+
+An optional physical-condition record can represent skeletal muscle mass, fat mass, and baseline strength/endurance capacities. A deterministic assessment combines these capacities with current health and energy/need state to estimate current effective capability. The model is opt-in and does not invent body composition for characters without measurements. It is a coarse simulation abstraction, not a clinical or sports-science prediction. See [Physical Condition v0](docs/specifications/PHYSICAL_CONDITION_V0.md).
