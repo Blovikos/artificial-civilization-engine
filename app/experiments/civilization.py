@@ -392,6 +392,11 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
         "model_format_retry_attempts":getattr(provider,"format_retries",0),
         "model_recovered_format_errors":getattr(provider,"recovered_format_errors",0),
         "model_failed_format_attempts":getattr(provider,"failed_format_attempts",0),
+        "model_empty_content_attempts":getattr(provider,"empty_content_attempts",0),
+        "model_empty_content_retries":getattr(provider,"empty_content_retries",0),
+        "model_recovered_empty_content":getattr(provider,"recovered_empty_content",0),
+        "model_empty_finish_reasons":getattr(provider,"empty_finish_reasons",{}),
+        "model_reported_reasoning_tokens":getattr(provider,"reported_reasoning_tokens",0),
         "caveat":"System experiment, not proof of sustainable autonomous civilization.",
     }
     (output_dir/"manifest.json").write_text(
