@@ -140,3 +140,8 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 - [ ] Civilization integration v2: real staffed employment/production/wages, deterministic conditional opportunities, per-day stock-flow and ledger audits, and CI smoke (implementation under review).
 - [ ] Full 90-day multi-seed comparison, real sustained production/consumption, complex social cycle, fleet logistics and stress scenarios; do not conflate unit smoke with this milestone.
+
+
+- [x] First long-running seed-77 civilization evaluation executed; uncovered critical virtual-time discrepancy (90 requested reporting intervals = 355.009 virtual days), low work opportunity rate and finite nonrenewable inputs. See [long-run findings](experiments/ANALYSIS_SEED77_90D.md).
+- [ ] Correct authoritative clock-based experiment horizon, add cause-specific inactivity diagnostics and manual bounded OpenRouter-vs-deterministic seven-day comparison (under CI review).
+- [ ] Subsequent multi-seed 90-day *actual calendar-time* evaluation, endogenous supply and demand, transport, social behavior and production reinvestment.

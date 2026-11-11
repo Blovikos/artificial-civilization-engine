@@ -246,11 +246,26 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     rows=[]
     enterprise_outcomes={"executed":0,"no_action":0,"rejected":0}
     rejection_reasons={}
-    total_ticks=config.days*config.ticks_per_day
+    # A world step has an action-specific duration. One tick is NOT a fixed
+    # slice of virtual time. Integrated runs terminate by the authoritative
+    # clock, never by a guessed number of scheduler cycles.
+    from datetime import timedelta
+    start_time=world.simulation_time
+    end_time=start_time+timedelta(days=config.days)
     work_totals={"work_accepted":0,"work_skipped":0,"orders_completed":0}
-    for tick in range(total_ticks):
-        if restart_midway and tick==total_ticks//2:
-            # Reload every authoritative entity from persisted snapshots.
+    restarted=False
+    last_work_day=-1
+    next_checkpoint=1
+    scheduler_ticks=0
+    tick_limit=config.days*config.ticks_per_day*4 if config.integrated_economy else config.days*config.ticks_per_day
+    for tick in range(tick_limit):
+        elapsed=(world.simulation_time-start_time).total_seconds()
+        if config.integrated_economy and world.simulation_time>=end_time:
+            break
+        if restart_midway and not restarted and (
+            (config.integrated_economy and elapsed >= config.days*86400/2)
+            or (not config.integrated_economy and tick>=tick_limit//2)
+        ):
             store=SQLiteStore(db_path)
             store.initialize()
             world=store.load_world(world.world_id)
@@ -260,21 +275,26 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
                 store,market,provider,check_interval_seconds=86400
             )
             scheduler=make_scheduler(store)
-        if workplaces and tick%config.ticks_per_day==0:
-            scheduled=work_opportunities(store,world,people,workplaces,day=tick//config.ticks_per_day)
+            restarted=True
+        virtual_day=int((world.simulation_time-start_time).total_seconds()//86400)
+        if workplaces and virtual_day!=last_work_day:
+            scheduled=work_opportunities(store,world,people,workplaces,day=virtual_day)
             for name,count in scheduled.items():
-                work_totals[name]+=count
+                work_totals[name]=work_totals.get(name,0)+count
+            last_work_day=virtual_day
         result=scheduler.run_tick(world,people)
+        scheduler_ticks+=1
         for outcome in result.enterprise_results:
             enterprise_outcomes[outcome.status]=enterprise_outcomes.get(outcome.status,0)+1
             if outcome.failure_code:
                 rejection_reasons[outcome.failure_code]=rejection_reasons.get(outcome.failure_code,0)+1
-        if (tick+1)%config.ticks_per_day==0:
+        elapsed_days=(world.simulation_time-start_time).total_seconds()/86400
+        if (config.integrated_economy and elapsed_days>=next_checkpoint) or (
+            not config.integrated_economy and (tick+1)%config.ticks_per_day==0
+        ):
             snapshot=audit(store,world.world_id)
             if snapshot["total_account_balance_minor"]!=opening["total_account_balance_minor"]:
                 raise AssertionError("Money conservation violated.")
-            # In this initial scenario inventory is only sold/transferred.
-            # Explicit production scenarios will need resource input/output accounting.
             expected_inventory=(opening["stock_and_transit_units"]
                                +snapshot["production_delta_units"]-opening["production_delta_units"])
             if snapshot["stock_and_transit_units"]!=expected_inventory:
@@ -287,13 +307,22 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
                           -opening["production_delta_by_type"].get(resource_type,0))
                 if snapshot["resources_by_type"].get(resource_type,0)!=expected:
                     raise AssertionError("Resource conservation violated for a specific type and unit.")
+            day_label=(int(elapsed_days) if config.integrated_economy
+                       else (tick+1)//config.ticks_per_day)
             rows.append({
-                "day":(tick+1)//config.ticks_per_day,
+                "day":day_label,
                 "virtual_time":world.simulation_time.isoformat(),
                 "world_tick":world.simulation_tick,
-                "virtual_days_elapsed":round((world.simulation_time-datetime(2035,1,1,tzinfo=timezone.utc)).total_seconds()/86400,3),
+                "virtual_days_elapsed":round(elapsed_days,3),
                 **snapshot,
             })
+            next_checkpoint=int(elapsed_days)+1
+    if config.integrated_economy and world.simulation_time<end_time:
+        raise RuntimeError("World tick safety cap reached before virtual-time horizon.")
+    if config.integrated_economy and (world.simulation_time-end_time).total_seconds()>86400:
+        raise RuntimeError("Integrated experiment overshot requested horizon by more than one day.")
+    if not rows:
+        raise RuntimeError("Experiment produced no daily world checkpoints.")
     valid_model_responses=getattr(provider,"successful_responses",0)
     live_failed=(require_llm_decisions and (
         config.provider!="openrouter" or valid_model_responses==0
@@ -316,6 +345,9 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
         "enterprise_decision_outcomes":enterprise_outcomes,
         "enterprise_rejection_codes":rejection_reasons,
         "integrated_work_outcomes":work_totals,
+        "scheduler_ticks_executed":scheduler_ticks,
+        "actual_virtual_days":round((world.simulation_time-start_time).total_seconds()/86400,3),
+        "restart_performed":restarted,
         "validated_model_responses":valid_model_responses,
         "model_format_retry_attempts":getattr(provider,"format_retries",0),
         "model_recovered_format_errors":getattr(provider,"recovered_format_errors",0),
