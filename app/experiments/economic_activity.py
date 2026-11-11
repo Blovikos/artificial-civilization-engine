@@ -149,6 +149,8 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
                 workplace_location_id=facility["location_id"],
                 contract_id=job.contract_id,wage_minor=100,
                 wallet_minor=int(personal["balance_minor"]) if personal else 0,
+                prior_warnings=(sum(status in ("warning","final_warning","dismissed")
+                    for _,status in discipline.history(job.contract_id)) if discipline else 0),
                 hunger=worker.body.hunger,energy=worker.body.energy,
                 initiative=worker.traits.get("initiative",0.5),paid_duration_seconds=100)
             decision=WorkChoice.model_validate(
