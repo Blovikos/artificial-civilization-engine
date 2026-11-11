@@ -262,10 +262,20 @@ class SimpleDecisionPolicy:
 
         for goal in active_goals:
             destination_id = goal.target_conditions.get("destination_id")
-            if destination_id and destination_id in observation.visible_exit_ids:
+            if not isinstance(destination_id, str) or not destination_id:
+                continue
+            if destination_id in observation.visible_exit_ids:
                 return proposal(
                     "move", {"destination_id": destination_id},
                     f"Selected a visible destination related to goal: {goal.description}",
+                )
+            route_step = self._find_known_route_step(
+                character, observation.location_id, destination_id
+            )
+            if route_step is not None:
+                return proposal(
+                    "move", {"destination_id": route_step},
+                    f"Following a previously observed route toward goal: {goal.description}",
                 )
 
         exploration_step = self._find_exploration_step(character, observation)
@@ -276,6 +286,34 @@ class SimpleDecisionPolicy:
             )
 
         return proposal("wait", rationale="No currently available need-related action, goal-directed movement, or known frontier.")
+
+    @staticmethod
+    def _find_known_route_step(
+        character: CharacterState, current_location_id: str, destination_id: str
+    ) -> str | None:
+        """Return the first step on a shortest route in the character's learned map."""
+        if current_location_id == destination_id:
+            return None
+        known_locations = set(character.known_location_ids)
+        if destination_id not in known_locations:
+            return None
+
+        queue: list[tuple[str, str | None]] = [(current_location_id, None)]
+        visited = {current_location_id}
+        index = 0
+        while index < len(queue):
+            location_id, first_step = queue[index]
+            index += 1
+            for neighbor in sorted(character.known_exits.get(location_id, [])):
+                if neighbor == destination_id:
+                    return neighbor if first_step is None else first_step
+                if neighbor in known_locations and neighbor not in visited:
+                    visited.add(neighbor)
+                    queue.append((
+                        neighbor,
+                        neighbor if first_step is None else first_step,
+                    ))
+        return None
 
     @staticmethod
     def _find_exploration_step(character: CharacterState, observation: Observation) -> str | None:
