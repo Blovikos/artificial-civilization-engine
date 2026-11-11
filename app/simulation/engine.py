@@ -105,6 +105,7 @@ class ActionExecution:
     result: ActionResult
     event: WorldEvent | None = None
     duration_seconds: int | None = None
+    body_effects: dict[str, float] | None = None
 
 
 class ActionExecutor:
@@ -135,6 +136,85 @@ class ActionExecutor:
                 accepted=True,
                 reason="Character waits; no world position changed.",
             ), duration_seconds=world.tick_duration_seconds)
+
+        if proposal.action_type in {"eat", "drink"}:
+            object_id = proposal.parameters.get("object_id")
+            item = world.objects.get(object_id)
+            expected_kind = "food" if proposal.action_type == "eat" else "water"
+            if item is None or item.location_id != character.body.location_id:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Consumable item is not available in the current location.",
+                ))
+            if item.properties.get("consumable_type") != expected_kind:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason=f"Item is not a valid {expected_kind} consumable.",
+                ))
+            quantity = item.properties.get("quantity", 0)
+            if isinstance(quantity, bool) or not isinstance(quantity, (int, float)) or quantity < 1:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Consumable item has no remaining quantity.",
+                ))
+            effect_key = "hunger_relief" if expected_kind == "food" else "thirst_relief"
+            relief = item.properties.get(effect_key, 0.25)
+            if isinstance(relief, bool) or not isinstance(relief, (int, float)) or not 0 < relief <= 1:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason=f"{effect_key} must be a number greater than 0 and at most 1.",
+                ))
+            duration = item.properties.get("consumption_duration_seconds", 300)
+            if isinstance(duration, bool) or not isinstance(duration, int) or duration < 1:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Consumption duration must be a positive integer number of seconds.",
+                ))
+            item.properties["quantity"] = quantity - 1
+            completion_time = world.simulation_time + timedelta(seconds=duration)
+            event = WorldEvent(
+                world_id=world.world_id, event_type=EventType.ACTION_EXECUTED,
+                actor_character_id=character.character_id,
+                occurred_at=completion_time, location_id=character.body.location_id,
+                payload={"action_id": proposal.action_id, "action_type": proposal.action_type,
+                         "object_id": item.object_id, "object_name": item.name},
+            )
+            return ActionExecution(
+                result=ActionResult(action_id=proposal.action_id, accepted=True,
+                                    reason=f"Consumed {item.name}.",
+                                    resulting_event_ids=[event.event_id], completed_at=completion_time),
+                event=event, duration_seconds=duration,
+                body_effects={effect_key: float(relief)},
+            )
+
+        if proposal.action_type == "sleep":
+            duration = world.properties.get("sleep_duration_seconds", 8 * 3600)
+            recovery = world.properties.get("sleep_energy_recovery", 0.8)
+            if isinstance(duration, bool) or not isinstance(duration, int) or duration < 1:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Sleep duration must be a positive integer number of seconds.",
+                ))
+            if isinstance(recovery, bool) or not isinstance(recovery, (int, float)) or not 0 < recovery <= 1:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Sleep energy recovery must be greater than 0 and at most 1.",
+                ))
+            completion_time = world.simulation_time + timedelta(seconds=duration)
+            event = WorldEvent(
+                world_id=world.world_id, event_type=EventType.ACTION_EXECUTED,
+                actor_character_id=character.character_id,
+                occurred_at=completion_time, location_id=character.body.location_id,
+                payload={"action_id": proposal.action_id, "action_type": "sleep",
+                         "duration_seconds": duration},
+            )
+            return ActionExecution(
+                result=ActionResult(action_id=proposal.action_id, accepted=True,
+                                    reason="Sleep completed.", resulting_event_ids=[event.event_id],
+                                    completed_at=completion_time),
+                event=event, duration_seconds=duration,
+                body_effects={"energy_recovery": float(recovery)},
+            )
 
         if proposal.action_type != "move":
             return ActionExecution(ActionResult(
@@ -317,19 +397,23 @@ class SimulationEngine:
 
         if result.accepted and execution.event is not None:
             events.append(execution.event)
-            movement_memory = MemoryEntry(
-                character_id=working_character.character_id,
-                source=MemorySource.EXPERIENCED,
-                content=(
+            if execution.event.payload.get("action_type") == "move":
+                experienced_content = (
                     f"I moved from {execution.event.payload['from_location_id']} "
                     f"to {execution.event.payload['to_location_id']}."
-                ),
+                )
+            else:
+                experienced_content = execution.result.reason
+            experienced_memory = MemoryEntry(
+                character_id=working_character.character_id,
+                source=MemorySource.EXPERIENCED,
+                content=experienced_content,
                 event_id=execution.event.event_id,
                 occurred_at=completion_time,
                 recorded_at=completion_time,
             )
-            working_character.memory_ids.append(movement_memory.memory_id)
-            memories.append(movement_memory)
+            working_character.memory_ids.append(experienced_memory.memory_id)
+            memories.append(experienced_memory)
         elif not result.accepted:
             events.append(WorldEvent(
                 world_id=working_world.world_id,
@@ -345,6 +429,13 @@ class SimulationEngine:
 
         # Advance bodily needs over the action duration on the private copy.
         self.needs_engine.advance(working_character.body, duration_seconds)
+        effects = execution.body_effects or {}
+        if "hunger_relief" in effects:
+            working_character.body.hunger = max(0.0, working_character.body.hunger - effects["hunger_relief"])
+        if "thirst_relief" in effects:
+            working_character.body.thirst = max(0.0, working_character.body.thirst - effects["thirst_relief"])
+        if "energy_recovery" in effects:
+            working_character.body.energy = min(1.0, working_character.body.energy + effects["energy_recovery"])
 
         # Observations/events/memories above belong to the step's start time.
         working_world.simulation_time = completion_time
