@@ -16,6 +16,7 @@ from app.domain.models import (
 )
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.needs import NeedsEngine
+from app.simulation.goals import GoalEngine
 
 
 class PerceptionError(ValueError):
@@ -347,6 +348,7 @@ class SimulationEngine:
         self.decision_policy = decision_policy or SimpleDecisionPolicy()
         self.executor = executor or ActionExecutor()
         self.needs_engine = NeedsEngine()
+        self.goal_engine = GoalEngine()
 
     def step(
         self,
@@ -359,6 +361,9 @@ class SimulationEngine:
         working_world = world.model_copy(deep=True)
         working_character = character.model_copy(deep=True)
 
+        goal_events = self.goal_engine.reconcile(
+            working_character, working_world.world_id, working_world.simulation_time
+        )
         observation = self.perception.observe(working_world, working_character)
         observation.observed_at = working_world.simulation_time
         selected_proposal = proposal or self.decision_policy.decide(
@@ -377,7 +382,7 @@ class SimulationEngine:
                 memories=[],
             )
 
-        events: list[WorldEvent] = []
+        events: list[WorldEvent] = list(goal_events)
         memories: list[MemoryEntry] = []
 
         observation_event = WorldEvent(
