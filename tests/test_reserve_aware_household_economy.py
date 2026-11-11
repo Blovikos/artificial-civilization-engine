@@ -134,3 +134,39 @@ def test_daily_hunger_update_is_transactional_and_restart_idempotent(tmp_path):
     assert store.load_character("customer").body.hunger==hunger
     assert reopened.advance_buyer_needs(world.world_id,1,now+timedelta(days=1))==1
     assert store.load_character("customer").body.hunger==1.0
+
+
+def test_free_or_provisioned_flour_does_not_count_as_paid_food(tmp_path):
+    from app.domain.inventory import ResourceStack
+    from app.simulation.household_market import HouseholdDemandMarket
+    (store,world,now,people,economy,system,wallet,orgs,
+     seller,buyer,sfac,bfac,goods,market)=scenario(tmp_path)
+    free=ResourceStack(world_id=world.world_id,location_id="town",
+        resource_type="flour",name="Free flour",quantity=2,unit="units",
+        owner_character_id="customer",is_carried=True,created_at=now,updated_at=now)
+    with store._connect() as c:
+        c.execute("""INSERT INTO resource_stacks(
+            stack_id,world_id,location_id,owner_character_id,is_carried,
+            resource_type,quantity,stack_json) VALUES(?,?,?,?,?,?,?,?)""",
+            (free.stack_id,world.world_id,"town","customer",1,"flour",2,free.model_dump_json()))
+    consumer=store.load_character("customer")
+    consumer.body.hunger=0.8
+    store.save_character(consumer)
+    food=HouseholdDemandMarket(store)
+    assert food.consume_owned_flour(world.world_id,"customer",0,now) is False
+    assert food.consumed_by_type(world.world_id)=={}
+    assert store.load_character("customer").body.hunger==pytest.approx(0.8)
+    with store._connect() as c:
+        assert c.execute("SELECT quantity FROM resource_stacks WHERE stack_id=?",
+            (free.stack_id,)).fetchone()["quantity"]==2
+    priced=orgs.issue_resource(seller.organization_id,"seller",sfac.facility_id,
+        "flour","Flour",1,"units","for actual sale",now)
+    offer=market.post_offer(seller.organization_id,"seller",priced.stack_id,1,90,now)
+    paid=market.purchase(offer.offer_id,"customer",1,now,"paid-flour")
+    assert food.consume_owned_flour(world.world_id,"customer",0,now) is True
+    assert food.consumed_by_type(world.world_id)=={"flour:units":1}
+    with store._connect() as c:
+        assert c.execute("SELECT quantity FROM resource_stacks WHERE stack_id=?",
+            (free.stack_id,)).fetchone()["quantity"]==2
+        assert c.execute("SELECT 1 FROM resource_stacks WHERE stack_id=?",
+            (paid.received_stack_id,)).fetchone() is None

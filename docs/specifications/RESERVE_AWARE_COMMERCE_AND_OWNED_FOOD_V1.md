@@ -51,3 +51,8 @@ The report now also reconciles **all firms'** real sales, payroll, procurement a
 ## Remaining work
 
 Cost-basis-aware inventories, item-specific spoilage, autonomous individual household planning, paid food as normal SimulationEngine action with elapsed time, genuine energy/thirst/sleep choices, renewable food production and wider repeated-seed testing are still future work. Do not treat this bounded commerce experiment as a complete civilization economy.
+
+
+## Paid food provenance validation
+
+Consumption checks the immutable retail purchase record for the exact carried stack and buyer before decrementing food. Merely owned or scenario-provisioned flour does not count toward the *paid purchased food* experiment. Gifted or transferred food is not counted as paid food until explicit resource provenance across transfers is implemented. Both physiology snapshot updates use world and character keys together, avoiding implicit cross-world writes.

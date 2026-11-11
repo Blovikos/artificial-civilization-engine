@@ -80,8 +80,8 @@ class HouseholdDemandMarket:
                 # policies while advancing hunger in this food-only scenario.
                 daily_hunger=24*NeedsEngine().rates.hunger_per_hour
                 actor.body.hunger=min(1.0,actor.body.hunger+daily_hunger)
-                c.execute("UPDATE character_snapshots SET state_json=? WHERE character_id=?",
-                          (actor.model_dump_json(),cid))
+                c.execute("UPDATE character_snapshots SET state_json=? WHERE world_id=? AND character_id=?",
+                          (actor.model_dump_json(),world_id,cid))
                 c.execute("INSERT INTO household_daily_needs VALUES(?,?,?)",(world_id,cid,day))
                 self.store._insert_event(c,WorldEvent(
                     world_id=world_id,event_type=EventType.ACTIVITY_COMPLETED,
@@ -123,9 +123,23 @@ class HouseholdDemandMarket:
                 WHERE world_id=? AND owner_character_id=? AND location_id=?
                 AND resource_type='flour' ORDER BY stack_id""",
                 (world_id,buyer_id,actor.body.location_id)).fetchall()
+            # Purchased provenance is authoritative, not inferred from ownership.
+            # Scenario-endowed, borrowed or manually granted flour must not
+            # satisfy the paid-food experiment's consumption accounting.
+            purchases=c.execute("""SELECT purchase_json FROM enterprise_purchases
+                WHERE world_id=?""",(world_id,)).fetchall() if c.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='enterprise_purchases'"
+                ).fetchone() else []
+            from app.domain.enterprise import EnterprisePurchase
+            paid_stack_ids={
+                purchase.received_stack_id for row in purchases
+                if (purchase:=EnterprisePurchase.model_validate_json(row["purchase_json"])).buyer_character_id==buyer_id
+                and purchase.buyer_organization_id is None
+            }
             for item in stocks:
                 stack=ResourceStack.model_validate_json(item["stack_json"])
-                if stack.quantity<1 or stack.unit!="units" or not stack.is_carried:
+                if (stack.quantity<1 or stack.unit!="units" or not stack.is_carried
+                        or stack.stack_id not in paid_stack_ids):
                     continue
                 if stack.quantity==1:
                     c.execute("DELETE FROM resource_stacks WHERE stack_id=?",(stack.stack_id,))
@@ -134,8 +148,8 @@ class HouseholdDemandMarket:
                     c.execute("UPDATE resource_stacks SET quantity=?,stack_json=? WHERE stack_id=?",
                               (changed.quantity,changed.model_dump_json(),stack.stack_id))
                 actor.body.hunger=max(0.0,actor.body.hunger-0.55)
-                c.execute("UPDATE character_snapshots SET state_json=? WHERE character_id=?",
-                          (actor.model_dump_json(),buyer_id))
+                c.execute("UPDATE character_snapshots SET state_json=? WHERE world_id=? AND character_id=?",
+                          (actor.model_dump_json(),world_id,buyer_id))
                 c.execute("INSERT INTO household_food_consumption VALUES(?,?,?,?,?)",
                           (world_id,buyer_id,day,"flour",1))
                 self.store._insert_event(c,WorldEvent(
