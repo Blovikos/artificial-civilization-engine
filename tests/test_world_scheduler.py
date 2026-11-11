@@ -44,3 +44,25 @@ def test_world_scheduler_rejects_duplicate_character_ids(tmp_path):
         assert "unique" in str(exc)
     else:
         raise AssertionError("duplicate IDs must be rejected")
+
+
+def test_world_scheduler_restores_round_robin_cursor_after_restart(tmp_path):
+    database = tmp_path / "world.sqlite3"
+    store = SQLiteStore(database)
+    store.initialize()
+    world = WorldState(
+        world_id="w", name="test",
+        simulation_time=datetime(2030, 1, 1, tzinfo=timezone.utc),
+        tick_duration_seconds=60,
+        locations={"room": Location(location_id="room", name="Room")},
+    )
+    alice, bob = make_character("alice", "w"), make_character("bob", "w")
+
+    first_scheduler = WorldSimulationScheduler(SimulationEngine(store))
+    first = first_scheduler.run_tick(world, [alice, bob])
+    assert first.acting_character_id == "alice"
+
+    restarted_scheduler = WorldSimulationScheduler(SimulationEngine(store))
+    second = restarted_scheduler.run_tick(world, [alice, bob])
+    assert second.acting_character_id == "bob"
+    assert store.load_scheduler_cursor("w") == "alice"
