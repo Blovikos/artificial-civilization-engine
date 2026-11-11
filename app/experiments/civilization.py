@@ -283,7 +283,8 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     last_work_day=-1
     next_checkpoint=1
     scheduler_ticks=0
-    tick_limit=config.days*config.ticks_per_day*4 if config.integrated_economy else config.days*config.ticks_per_day
+    tick_limit=(config.days*max(96,config.ticks_per_day*8) if config.integrated_economy
+                else config.days*config.ticks_per_day)
     for tick in range(tick_limit):
         elapsed=(world.simulation_time-start_time).total_seconds()
         if config.integrated_economy and world.simulation_time>=end_time:
