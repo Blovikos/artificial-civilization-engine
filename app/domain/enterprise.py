@@ -30,6 +30,7 @@ class EnterpriseOffer(ACEModel):
     status: EnterpriseOfferStatus = EnterpriseOfferStatus.ACTIVE
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=200)
 
     @model_validator(mode="after")
     def validate_offer(self):
@@ -93,6 +94,7 @@ class EnterpriseRequest(ACEModel):
     resources: list[dict]
     local_offers: list[EnterpriseOffer]
     active_orders: list[str]
+    facility_ids: list[str]
 
 
 class EnterpriseDecisionProvider(Protocol):
