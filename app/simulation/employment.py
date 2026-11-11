@@ -463,3 +463,144 @@ class EmploymentEngine:
         if row is None:
             raise LaborError("Employment contract does not exist.")
         return row["world_id"]
+
+
+def record_work_in_transaction(
+    store: SQLiteStore, connection, contract_id: str, worker_character_id: str,
+    duration_seconds: int, occurred_at: datetime, idempotency_key: str,
+) -> WorkRecord:
+    """Apply work accounting and payroll inside a caller-owned transaction."""
+    if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or not 0 < duration_seconds <= 24 * 60 * 60:
+        raise LaborError("Work duration must be an integer between 1 second and 24 hours.")
+    if not idempotency_key or len(idempotency_key) > 200:
+        raise LaborError("A non-empty work idempotency key is required.")
+    engine = object.__new__(EmploymentEngine)
+    engine.store = store
+    existing = connection.execute(
+        "SELECT record_json FROM work_records WHERE world_id = ? AND idempotency_key = ?",
+        (engine._world_for_contract(connection, contract_id), idempotency_key),
+    ).fetchone()
+    if existing is not None:
+        record = WorkRecord.model_validate_json(existing["record_json"])
+        if record.contract_id != contract_id or record.worker_character_id != worker_character_id or record.duration_seconds != duration_seconds:
+            raise LaborError("Work idempotency key was already used for a different session.")
+        return record
+    row = connection.execute(
+        "SELECT contract_json FROM employment_contracts WHERE contract_id = ?", (contract_id,)
+    ).fetchone()
+    if row is None:
+        raise LaborError("Employment contract does not exist.")
+    contract = EmploymentContract.model_validate_json(row["contract_json"])
+    if contract.status != EmploymentStatus.ACTIVE or contract.worker_character_id != worker_character_id:
+        raise LaborError("Worker does not hold an active contract.")
+    if occurred_at < contract.started_at:
+        raise LaborError("Work cannot be recorded before the contract started.")
+    previous_records = connection.execute(
+        "SELECT record_json FROM work_records WHERE contract_id = ?", (contract_id,)
+    ).fetchall()
+    if any(WorkRecord.model_validate_json(item["record_json"]).occurred_at > occurred_at for item in previous_records):
+        raise LaborError("Work records must be recorded in chronological order.")
+    worker = engine._character(connection, contract.world_id, worker_character_id)
+    if worker.body.location_id != contract.location_id:
+        raise LaborError("Worker must be physically at the contracted workplace.")
+    employer_account = engine._account(connection, contract.employer_account_id)
+    worker_account = engine._account(connection, contract.worker_account_id)
+    if (
+        employer_account.world_id != contract.world_id
+        or employer_account.account_type != EconomicAccountType.CHARACTER
+        or employer_account.owner_id != contract.employer_character_id
+        or worker_account.world_id != contract.world_id
+        or worker_account.account_type != EconomicAccountType.CHARACTER
+        or worker_account.owner_id != contract.worker_character_id
+        or employer_account.currency != contract.currency
+        or worker_account.currency != contract.currency
+    ):
+        raise LaborError("Payroll accounts must belong to the contract participants and match its currency.")
+    if employer_account.balance_minor < 0:
+        raise LaborError("Employer account has an invalid negative balance.")
+    total_seconds = contract.accrued_work_seconds + duration_seconds
+    wage_due = (contract.hourly_wage_minor * total_seconds) // 3600 - contract.paid_amount_minor
+    transaction = None
+    if wage_due > 0:
+        if employer_account.balance_minor < wage_due and not employer_account.allow_overdraft:
+            raise EconomicError("Employer has insufficient funds for payroll.")
+        transaction_key = f"payroll:{idempotency_key}"
+        prior_tx = connection.execute(
+            "SELECT 1 FROM economic_transactions WHERE world_id = ? AND idempotency_key = ?",
+            (contract.world_id, transaction_key),
+        ).fetchone()
+        if prior_tx is not None:
+            raise LaborError("Payroll transaction key already exists without its work record.")
+        transaction = EconomicTransaction(
+            world_id=contract.world_id, kind="wage_payment", currency=contract.currency,
+            amount_minor=wage_due, debit_account_id=employer_account.account_id,
+            credit_account_id=worker_account.account_id, reference_id=contract_id,
+            idempotency_key=transaction_key, created_at=occurred_at,
+        )
+        employer_account.balance_minor -= wage_due
+        worker_account.balance_minor += wage_due
+        for account in (employer_account, worker_account):
+            connection.execute(
+                "UPDATE economic_accounts SET balance_minor = ?, account_json = ? WHERE account_id = ?",
+                (account.balance_minor, account.model_dump_json(), account.account_id),
+            )
+        entries = [
+            EconomicLedgerEntry(transaction_id=transaction.transaction_id, world_id=contract.world_id,
+                account_id=employer_account.account_id, amount_minor=-wage_due,
+                currency=contract.currency, occurred_at=occurred_at),
+            EconomicLedgerEntry(transaction_id=transaction.transaction_id, world_id=contract.world_id,
+                account_id=worker_account.account_id, amount_minor=wage_due,
+                currency=contract.currency, occurred_at=occurred_at),
+        ]
+        connection.execute(
+            "INSERT INTO economic_transactions VALUES (?, ?, ?, ?, ?)",
+            (transaction.transaction_id, contract.world_id, transaction_key,
+             occurred_at.isoformat(), transaction.model_dump_json()),
+        )
+        for entry in entries:
+            connection.execute(
+                """INSERT INTO economic_ledger_entries(
+                    entry_id, transaction_id, world_id, account_id,
+                    amount_minor, currency, entry_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (entry.entry_id, entry.transaction_id, entry.world_id, entry.account_id,
+                 entry.amount_minor, entry.currency, entry.model_dump_json()),
+            )
+        store._insert_event(connection, WorldEvent(
+            world_id=contract.world_id, event_type=EventType.WAGE_PAID,
+            occurred_at=occurred_at, actor_character_id=contract.employer_character_id,
+            location_id=contract.location_id,
+            payload={"contract_id": contract_id, "worker_character_id": worker_character_id,
+                     "transaction_id": transaction.transaction_id, "amount_minor": wage_due,
+                     "currency": contract.currency},
+        ))
+    changed_contract = EmploymentContract.model_validate({
+        **contract.model_dump(mode="python"),
+        "accrued_work_seconds": total_seconds,
+        "paid_amount_minor": contract.paid_amount_minor + wage_due,
+    })
+    record = WorkRecord(
+        world_id=contract.world_id, contract_id=contract_id,
+        worker_character_id=worker_character_id, location_id=contract.location_id,
+        duration_seconds=duration_seconds, occurred_at=occurred_at,
+        wage_paid_minor=wage_due,
+        transaction_id=transaction.transaction_id if transaction else None,
+        idempotency_key=idempotency_key,
+    )
+    connection.execute(
+        "UPDATE employment_contracts SET contract_json = ? WHERE contract_id = ?",
+        (changed_contract.model_dump_json(), contract_id),
+    )
+    connection.execute(
+        "INSERT INTO work_records VALUES (?, ?, ?, ?, ?)",
+        (record.work_record_id, record.world_id, record.contract_id,
+         idempotency_key, record.model_dump_json()),
+    )
+    store._insert_event(connection, WorldEvent(
+        world_id=contract.world_id, event_type=EventType.WORK_RECORDED,
+        occurred_at=occurred_at, actor_character_id=worker_character_id,
+        location_id=contract.location_id,
+        payload={"contract_id": contract_id, "duration_seconds": duration_seconds,
+                 "wage_paid_minor": wage_due, "currency": contract.currency},
+    ))
+    return record
