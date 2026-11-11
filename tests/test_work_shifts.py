@@ -198,3 +198,39 @@ def test_scheduled_contract_cannot_record_work_without_shift(tmp_path):
         assert "requires an active scheduled shift" in str(exc)
     else:
         raise AssertionError("Scheduled contract accepted unscheduled work")
+
+
+class ScheduledLaborProvider:
+    def __init__(self, contract_id):
+        self.contract_id = contract_id
+        self.worker_requests = []
+
+    def decide_worker(self, request):
+        self.worker_requests.append(request)
+        if request.actor_id == "worker" and request.active_shifts:
+            return {
+                "action": "work", "contract_id": self.contract_id,
+                "shift_id": request.active_shifts[0].shift_id,
+                "duration_seconds": 3600, "intensity": 0.4,
+            }
+        return {"action": "no_action"}
+
+    def decide_employer(self, request):
+        return {"action": "no_action"}
+
+
+def test_autonomous_worker_uses_active_shift_through_world_scheduler(tmp_path):
+    from app.simulation.autonomous_labor import AutonomousLaborScheduler
+    from app.simulation.world_scheduler import WorldSimulationScheduler
+
+    store, world, employer, worker, economy, employment, contract, shifts, now = setup_scheduled(tmp_path)
+    provider = ScheduledLaborProvider(contract.contract_id)
+    labor = AutonomousLaborScheduler(store, employment, provider)
+    scheduler = WorldSimulationScheduler(SimulationEngine(store), labor_scheduler=labor)
+
+    result = scheduler.run_tick(world, [employer, worker])
+
+    assert any(item.status == "worked" for item in result.labor_results)
+    assert provider.worker_requests[-1].active_shifts
+    assert employment.get_contract(contract.contract_id).accrued_work_seconds == 3600
+    assert world.simulation_time == now + timedelta(hours=1, minutes=1)
