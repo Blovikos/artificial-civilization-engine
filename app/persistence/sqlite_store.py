@@ -96,6 +96,12 @@ class SQLiteStore:
                 )
             """)
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS social_scheduler_checks (
+                    character_id TEXT PRIMARY KEY,
+                    last_checked_at TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_social_messages_participants_time
                 ON social_messages(world_id, sender_character_id, recipient_character_id, sent_at)
             """)
@@ -319,6 +325,43 @@ class SQLiteStore:
             rows = connection.execute("SELECT message_json FROM social_messages WHERE conversation_id=? ORDER BY turn_number, sent_at, message_id", (conversation_id,)).fetchall()
         return [SocialMessage.model_validate_json(row["message_json"]) for row in rows]
 
+    def list_active_conversations(self, world_id: str, location_id: str) -> list[ConversationSession]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """SELECT session_json FROM conversation_sessions
+                   WHERE world_id = ? ORDER BY last_activity_at DESC, conversation_id""",
+                (world_id,),
+            ).fetchall()
+        sessions = [ConversationSession.model_validate_json(row["session_json"]) for row in rows]
+        return [
+            session for session in sessions
+            if session.is_active and session.location_id == location_id
+        ]
+
+    def claim_social_check(self, character_id: str, checked_at, interval_seconds: int) -> bool:
+        """Persist a per-character cooldown claim; return False if checked too recently."""
+        from datetime import datetime
+
+        if interval_seconds < 1:
+            raise ValueError("Social check interval must be positive.")
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT last_checked_at FROM social_scheduler_checks WHERE character_id = ?",
+                (character_id,),
+            ).fetchone()
+            if row is not None:
+                previous = datetime.fromisoformat(row["last_checked_at"])
+                elapsed = (checked_at - previous).total_seconds()
+                if elapsed < interval_seconds:
+                    return False
+            connection.execute(
+                """INSERT INTO social_scheduler_checks(character_id, last_checked_at)
+                   VALUES (?, ?) ON CONFLICT(character_id) DO UPDATE SET
+                   last_checked_at = excluded.last_checked_at""",
+                (character_id, checked_at.isoformat()),
+            )
+            return True
 
     def list_messages(self, character_id: str) -> list[SocialMessage]:
         with self._connect() as connection:
