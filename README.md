@@ -259,4 +259,8 @@ Characters can hold currency-specific wallets backed by integer minor-unit balan
 
 ## Inventory and resource exchange v0
 
+## Production foundations v0
+
+Scenario-defined recipes can reserve locally owned input resources and turn them into output stacks after a declared amount of virtual simulation time. Reservations protect materials from transfers and new market offers; cancellation releases them without consuming inputs. Optional facility requirements are checked at the production location. The optional production engine advances with world scheduler ticks and persists progress/completion idempotently. This is a production primitive, not yet employment, labor markets, machine capacity, or full industrial supply chains. See [Production Foundations v0](docs/specifications/PRODUCTION_FOUNDATIONS_V0.md).
+
 The experimental inventory layer stores stackable resources in integer quantities with explicit units, ownership, and physical locations. Carried stacks follow their owner during committed movement; listed stock remains stored at its market location. Inhabitants can hand over full or partial stacks, reserve quantities in local offers, and buy partial quantities with money and resource ownership settled atomically. Scenario provisioning is explicit and event-audited. Carrying capacity, weight limits, containers, spoilage, production, and autonomous market discovery are not implemented yet. See [Inventory & Resource Exchange v0](docs/specifications/INVENTORY_RESOURCE_EXCHANGE_V0.md).
