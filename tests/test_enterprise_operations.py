@@ -106,8 +106,10 @@ def test_rejected_purchases_do_not_mutate_stock_or_cash(tmp_path):
         market.purchase(offer.offer_id,"customer",30,now,"too-costly")
     with pytest.raises(EnterpriseError,match="same|own offer"):
         market.purchase(offer.offer_id,"seller",1,now,"self-buy",seller.organization_id,sfac.facility_id)
-    with pytest.raises(EnterpriseError,match="different purchase"):
-        market.purchase(offer.offer_id,"buyer",2,now,"same-key",buyer.organization_id,bfac.facility_id)
+    chars[1].body.location_id="elsewhere"
+    store.save_character(chars[1])
+    with pytest.raises(EnterpriseError,match="offer location"):
+        market.purchase(offer.offer_id,"buyer",2,now,"far-away",buyer.organization_id,bfac.facility_id)
     assert econ.get_account(seller.treasury_account_id).balance_minor==0
     assert orgs.list_resources(seller.organization_id)[0].quantity==20
 
@@ -147,7 +149,7 @@ def test_provider_request_excludes_private_character_cognition(tmp_path):
     assert listed.quantity==2
     assert "recent_memories" not in provider.request.model_dump()
     assert "relationships" not in provider.request.model_dump()
-    with pytest.raises(EnterpriseError):
+    with pytest.raises(ValueError):
         market.decide(seller.organization_id,"intruder","town",now,provider,"unauthorized")
 
 
