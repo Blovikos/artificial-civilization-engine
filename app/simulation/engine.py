@@ -501,6 +501,7 @@ class ActionExecution:
     event: WorldEvent | None = None
     duration_seconds: int | None = None
     body_effects: dict[str, float] | None = None
+    work_session: dict | None = None
 
 
 class ActionExecutor:
@@ -512,6 +513,7 @@ class ActionExecutor:
         character: CharacterState,
         proposal: ActionProposal,
         world_characters: list[CharacterState] | None = None,
+        employment_engine=None,
     ) -> ActionExecution:
         if proposal.world_id != world.world_id:
             return ActionExecution(ActionResult(
@@ -730,6 +732,43 @@ class ActionExecutor:
                 body_effects={"energy_cost": float(energy_cost)},
             )
 
+        if proposal.action_type == "work":
+            contract_id = proposal.parameters.get("contract_id")
+            duration = proposal.parameters.get("duration_seconds")
+            intensity = proposal.parameters.get("intensity", 0.5)
+            if not isinstance(contract_id, str) or not contract_id.strip():
+                return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="Work requires a contract_id.", failure_code="invalid_contract"))
+            if isinstance(duration, bool) or not isinstance(duration, int) or not 1 <= duration <= 24 * 3600:
+                return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="Work duration must be an integer from 1 second to 24 hours.", failure_code="invalid_duration"))
+            if isinstance(intensity, bool) or not isinstance(intensity, (int, float)) or not 0 <= intensity <= 1:
+                return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="Work intensity must be between 0 and 1.", failure_code="invalid_work_intensity"))
+            if employment_engine is None:
+                return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="Employment service is not connected to the simulation engine.", failure_code="labor_system_unavailable"))
+            completion_time = world.simulation_time + timedelta(seconds=duration)
+            try:
+                employment_engine.validate_work(contract_id, character.character_id, duration, completion_time)
+            except (ValueError, TypeError) as exc:
+                return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason=str(exc), failure_code="work_not_permitted"))
+            event = WorldEvent(
+                world_id=world.world_id, event_type=EventType.ACTION_EXECUTED,
+                actor_character_id=character.character_id, occurred_at=completion_time,
+                location_id=character.body.location_id,
+                payload={"action_id": proposal.action_id, "action_type": "work",
+                         "contract_id": contract_id, "duration_seconds": duration,
+                         "intensity": float(intensity)},
+            )
+            return ActionExecution(
+                result=ActionResult(action_id=proposal.action_id, accepted=True,
+                    reason="Work session completed.", resulting_event_ids=[event.event_id],
+                    completed_at=completion_time),
+                event=event, duration_seconds=duration,
+                body_effects={"labor_intensity": float(intensity)},
+                work_session={"contract_id": contract_id,
+                    "worker_character_id": character.character_id,
+                    "duration_seconds": duration, "occurred_at": completion_time,
+                    "idempotency_key": f"simulation-work:{proposal.action_id}"},
+            )
+
         if proposal.action_type == "sleep":
             duration = world.properties.get("sleep_duration_seconds", 8 * 3600)
             recovery = world.properties.get("sleep_energy_recovery", 0.8)
@@ -896,11 +935,13 @@ class SimulationEngine:
         perception: PerceptionEngine | None = None,
         decision_policy: SimpleDecisionPolicy | None = None,
         executor: ActionExecutor | None = None,
+        employment_engine=None,
     ):
         self.store = store
         self.perception = perception or PerceptionEngine()
         self.decision_policy = decision_policy or SimpleDecisionPolicy()
         self.executor = executor or ActionExecutor()
+        self.employment_engine = employment_engine
         self.needs_engine = NeedsEngine()
         self.biological_engine = BiologicalEngine(self.needs_engine)
         self.physical_development_engine = PhysicalDevelopmentEngine()
@@ -1005,6 +1046,7 @@ class SimulationEngine:
         execution = self.executor.execute(
             working_world, working_character, selected_proposal,
             world_characters=world_characters or [character],
+            employment_engine=self.employment_engine,
         )
         result = execution.result
         duration_seconds = execution.duration_seconds or working_world.tick_duration_seconds
@@ -1266,6 +1308,7 @@ class SimulationEngine:
             action_result=result,
             additional_characters=list(other_working.values()),
             scheduler_next_character_id=scheduler_next_character_id,
+            work_session=execution.work_session if result.accepted else None,
         )
 
         # Publish the committed state to the caller's objects only after commit.
