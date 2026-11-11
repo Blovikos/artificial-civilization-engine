@@ -49,6 +49,8 @@ class EventType(str, Enum):
     GOAL_CREATED = "goal.created"
     GOAL_UPDATED = "goal.updated"
     GOAL_COMPLETED = "goal.completed"
+    BELIEF_CREATED = "belief.created"
+    BELIEF_UPDATED = "belief.updated"
 
 
 class Location(ACEModel):
@@ -100,6 +102,7 @@ class Belief(ACEModel):
     source_memory_ids: list[str] = Field(default_factory=list)
     formed_at: datetime = Field(default_factory=utc_now)
     last_updated_at: datetime = Field(default_factory=utc_now)
+    evidence_count: int = Field(default=0, ge=0)
 
 
 class Goal(ACEModel):
