@@ -52,7 +52,7 @@ The configuration must be a non-empty mapping of non-empty stage names to finite
 
 ## Transition semantics
 
-- A character whose `life_stage` is unset receives the stage matching its current age on its next biological update. This initialization is not emitted as a transition.
+- A character whose `life_stage` is unset is first assigned the stage matching its pre-update age. If that same update crosses a threshold, the resulting transition is still emitted.
 - When an established stage changes after age advancement, a `biology.life_stage_changed` event is emitted at the step completion time.
 - The event identifies the character, previous and new stages, resulting age, and elapsed duration.
 - A stage change for a non-acting inhabitant is recorded in the same transaction as the acting inhabitant's step.
