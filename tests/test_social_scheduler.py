@@ -85,7 +85,6 @@ def test_scheduler_only_offers_reply_to_the_person_addressed(tmp_path):
             recipient_character_id="alice",
             content="Hi.",
         ),
-        DialogueDecision(action="no_action"),
     )
     scheduler = SocialScheduler(store, DialogueEngine(store, provider), check_interval_seconds=60)
     results = scheduler.run_cycle(
@@ -93,7 +92,9 @@ def test_scheduler_only_offers_reply_to_the_person_addressed(tmp_path):
     )
 
     bob_result = next(item for item in results if item.character_id == "bob")
+    alice_result = next(item for item in results if item.character_id == "alice")
+    assert alice_result.status == "awaiting_other_turn"
     assert bob_result.status == "message_sent"
     assert bob_result.delivery.message.conversation_id == session.conversation_id
     assert bob_result.delivery.message.turn_number == 2
-    assert len(provider.requests) == 2
+    assert len(provider.requests) == 1
