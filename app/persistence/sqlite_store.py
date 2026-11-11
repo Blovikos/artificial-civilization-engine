@@ -10,6 +10,7 @@ from app.domain.models import (
     MemorySource,
     OwnershipRequest,
     SocialMessage,
+    SocialConflict,
     WorldEvent,
     WorldState,
 )
@@ -82,6 +83,19 @@ class SQLiteStore:
                     sent_at TEXT NOT NULL,
                     message_json TEXT NOT NULL
                 )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS social_conflicts (
+                    conflict_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    conflict_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_social_conflicts_world_time
+                ON social_conflicts(world_id, created_at)
             """)
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(social_messages)")}
             if "conversation_id" not in columns:
@@ -342,8 +356,9 @@ class SQLiteStore:
         conversation: ConversationSession | None = None,
         additional_memories: list[MemoryEntry] | None = None,
         additional_events: list[WorldEvent] | None = None,
+        conflicts: list[SocialConflict] | None = None,
     ) -> None:
-        """Atomically persist a message, participants, memories and interaction events."""
+        """Atomically persist a message, participants, memories, events and conflicts."""
         if sender.world_id != recipient.world_id or message.world_id != sender.world_id:
             raise ValueError("Message participants must belong to the same world.")
         if sender.character_id != message.sender_character_id:
@@ -370,6 +385,19 @@ class SQLiteStore:
             self._insert_event(connection, event)
             for extra_event in additional_events or []:
                 self._insert_event(connection, extra_event)
+            for conflict in conflicts or []:
+                if conflict.world_id != message.world_id:
+                    raise ValueError("Social conflict must belong to the message world.")
+                if set(conflict.participant_ids) != {sender.character_id, recipient.character_id}:
+                    raise ValueError("Message conflict participants must match the message participants.")
+                connection.execute(
+                    "INSERT INTO social_conflicts(conflict_id, world_id, created_at, status, conflict_json) VALUES (?, ?, ?, ?, ?)",
+                    (
+                        conflict.conflict_id, conflict.world_id,
+                        conflict.created_at.isoformat(), conflict.status.value,
+                        conflict.model_dump_json(),
+                    ),
+                )
             if conversation is not None:
                 connection.execute(
                     """INSERT INTO conversation_sessions(conversation_id, world_id, last_activity_at, session_json)
@@ -378,6 +406,27 @@ class SQLiteStore:
                     (conversation.conversation_id, conversation.world_id,
                      conversation.last_activity_at.isoformat(), conversation.model_dump_json()),
                 )
+
+    def load_social_conflict(self, conflict_id: str) -> SocialConflict | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT conflict_json FROM social_conflicts WHERE conflict_id = ?",
+                (conflict_id,),
+            ).fetchone()
+        return None if row is None else SocialConflict.model_validate_json(row["conflict_json"])
+
+    def list_social_conflicts(
+        self, world_id: str, status: str | None = None
+    ) -> list[SocialConflict]:
+        query = "SELECT conflict_json FROM social_conflicts WHERE world_id = ?"
+        params: list[str] = [world_id]
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status)
+        query += " ORDER BY created_at, conflict_id"
+        with self._connect() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [SocialConflict.model_validate_json(row["conflict_json"]) for row in rows]
 
     def save_conversation(self, conversation: ConversationSession) -> None:
         with self._connect() as connection:
