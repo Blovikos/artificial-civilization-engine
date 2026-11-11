@@ -112,6 +112,8 @@ class EventType(str, Enum):
     ENTERPRISE_SALE_COMPLETED = "enterprise.sale_completed"
     ENTERPRISE_EXPENSE_PAID = "enterprise.expense_paid"
     ENTERPRISE_STATUS_CHANGED = "enterprise.status_changed"
+    ORGANIZATION_SHIPMENT_DISPATCHED = "organization.shipment_dispatched"
+    ORGANIZATION_SHIPMENT_DELIVERED = "organization.shipment_delivered"
 
 
 class Location(ACEModel):
