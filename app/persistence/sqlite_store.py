@@ -34,6 +34,20 @@ class SQLiteStore:
     def initialize(self) -> None:
         with self._connect() as connection:
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS production_payroll_attributions (
+                    work_record_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    organization_id TEXT NOT NULL,
+                    order_id TEXT NOT NULL,
+                    contribution_id TEXT NOT NULL UNIQUE,
+                    paid_minor INTEGER NOT NULL CHECK(paid_minor>=0)
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_production_payroll_org
+                ON production_payroll_attributions(organization_id,order_id)
+            """)
+            connection.execute("""
                 CREATE TABLE IF NOT EXISTS world_snapshots (
                     world_id TEXT PRIMARY KEY,
                     schema_version INTEGER NOT NULL,
@@ -372,12 +386,20 @@ class SQLiteStore:
                     # The production contribution is tied uniquely to the committed work action.
                     organization_engine = OrganizationEngine.__new__(OrganizationEngine)
                     organization_engine.store = self
-                    organization_engine.contribute_labor_in_transaction(
+                    _, contribution = organization_engine.contribute_labor_in_transaction(
                         connection,
                         order.order_id, work_session["worker_character_id"],
                         work_record.duration_seconds, work_session["occurred_at"],
                         f"work:{work_record.work_record_id}",
                     )
+                    # The already-committed-in-this-transaction wage payment is
+                    # attributed to the actual validated production contribution.
+                    # Never infer a wage cost for unrelated or unpaid work.
+                    connection.execute("""INSERT INTO production_payroll_attributions
+                        (work_record_id,world_id,organization_id,order_id,contribution_id,paid_minor)
+                        VALUES(?,?,?,?,?,?)""",
+                        (work_record.work_record_id,world.world_id,order.organization_id,
+                         order.order_id,contribution.contribution_id,work_record.wage_paid_minor))
             if work_break is not None:
                 from app.simulation.employment import record_break_in_transaction
                 record_break_in_transaction(

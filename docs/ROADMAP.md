@@ -182,3 +182,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [ ] Enterprise historical cost-basis foundation: paid procurement carries integer inventory cost, cost is conserved through partial sales and labor-gated production, with explicit unknown-cost coverage and direct-material gross margin (pending CI). See [spec](specifications/ENTERPRISE_INVENTORY_COST_BASIS_V1.md).
 
 - [ ] Enterprise operating/financing cash bridge with ledger reconciliation and explicit unknown transaction categories (pending Python 3.11/3.12 CI). See [specification](specifications/ENTERPRISE_CASH_RECONCILIATION_V1.md).
+
+- [ ] Production payroll attribution v1: real work-to-order wage records, atomic paid labor mapping, remaining nonproductive wages and explicitly unattributed labor (CI pending). See [specification](specifications/PRODUCTION_PAYROLL_ATTRIBUTION_V1.md).
