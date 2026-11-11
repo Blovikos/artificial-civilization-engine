@@ -623,6 +623,7 @@ class SimulationEngine:
         world: WorldState,
         character: CharacterState,
         proposal: ActionProposal | None = None,
+        world_characters: list[CharacterState] | None = None,
     ) -> SimulationStep:
         # Work on private copies. The caller's live objects are updated only
         # after SQLite commits the complete step successfully.
@@ -824,12 +825,31 @@ class SimulationEngine:
 
         # One transaction covers snapshots, event history, memories and the
         # action ledger. If any write fails, none of them becomes durable.
+        # Advance every other inhabitant over the same elapsed world time.
+        # Their snapshots are committed atomically with the acting character.
+        other_working: dict[str, CharacterState] = {}
+        if world_characters is not None:
+            participant_ids = [item.character_id for item in world_characters]
+            if len(participant_ids) != len(set(participant_ids)):
+                raise ValueError("World character IDs must be unique.")
+            if any(item.world_id != working_world.world_id for item in world_characters):
+                raise ValueError("All world characters must belong to the stepped world.")
+            if character.character_id not in participant_ids:
+                raise ValueError("Acting character must be included in world_characters.")
+            for participant in world_characters:
+                if participant.character_id == character.character_id:
+                    continue
+                copy = participant.model_copy(deep=True)
+                self.needs_engine.advance(copy.body, duration_seconds)
+                other_working[participant.character_id] = copy
+
         self.store.commit_step(
             world=working_world,
             character=working_character,
             events=events,
             memories=memories,
             action_result=result,
+            additional_characters=list(other_working.values()),
         )
 
         # Publish the committed state to the caller's objects only after commit.
@@ -842,6 +862,10 @@ class SimulationEngine:
         character.beliefs = working_character.beliefs
         character.known_location_ids = working_character.known_location_ids
         character.known_exits = working_character.known_exits
+        for participant in (world_characters or []):
+            updated = other_working.get(participant.character_id)
+            if updated is not None:
+                participant.body = updated.body
 
         return SimulationStep(
             observation=observation,
