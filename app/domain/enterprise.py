@@ -70,7 +70,7 @@ class EnterpriseCashFlow(ACEModel):
 
 
 class EnterpriseDecision(ACEModel):
-    action: Literal["list", "buy", "expense", "assess", "no_action"]
+    action: Literal["list", "cancel", "reprice", "buy", "expense", "assess", "no_action"]
     stack_id: str | None = None
     offer_id: str | None = None
     quantity: int | None = Field(default=None, gt=0)
@@ -97,6 +97,7 @@ class EnterpriseRequest(ACEModel):
     active_orders: list[str]
     facility_ids: list[str]
     local_demand: list[dict] = Field(default_factory=list)
+    owned_active_offers: list[dict] = Field(default_factory=list)
 
 
 class EnterpriseDecisionProvider(Protocol):
