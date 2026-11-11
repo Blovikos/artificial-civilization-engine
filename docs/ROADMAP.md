@@ -37,6 +37,7 @@ Expand to a handful of inhabitants:
 - direct communication;
 - observation of others;
 - information transmission and distortion;
+- [x] direct-observation ownership awareness with evidence-backed, revisable beliefs;
 - initiative, refusal, and silence;
 - memory of interactions;
 - independent goals and conflicting interests.
