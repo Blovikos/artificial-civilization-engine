@@ -545,7 +545,6 @@ def record_work_in_transaction(
         if shift_row is None:
             raise LaborError("Work shift does not exist.")
         shift = WorkShift.model_validate_json(shift_row["shift_json"])
-        from datetime import timedelta
         session_started_at = occurred_at - timedelta(seconds=duration_seconds)
         if (
             shift.contract_id != contract_id
@@ -699,7 +698,6 @@ def record_break_in_transaction(
     duration_seconds: int, started_at: datetime,
 ) -> None:
     """Record an unpaid break inside the enclosing simulation-step transaction."""
-    from datetime import timedelta
     if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds < 1:
         raise LaborError("Break duration must be a positive integer.")
     row = connection.execute(
