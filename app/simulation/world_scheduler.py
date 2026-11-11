@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from app.domain.models import CharacterState, WorldState
 from app.simulation.engine import SimulationEngine, SimulationStep
 from app.simulation.social_scheduler import SocialScheduleResult, SocialScheduler
+from app.simulation.social_mobility import SocialMobilityResult, SocialMobilityScheduler
 from app.simulation.ownership_response import (
     OwnershipResponseScheduleResult,
     OwnershipResponseScheduler,
