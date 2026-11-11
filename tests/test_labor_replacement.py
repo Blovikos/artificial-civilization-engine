@@ -45,7 +45,18 @@ def test_local_applicant_and_employer_can_fill_released_slot(tmp_path):
     assert employment.get_job(contract.job_id).hired_count==1
     assert employment.get_job(contract.job_id).status==JobStatus.CLOSED
     assert employment.get_contract(result.contract_id).status==EmploymentStatus.ACTIVE
+    # Acceptance automatically and atomically grants production membership.
+    assert any(m.character_id==outsider.character_id for m in
+               orgs.list_members(org.organization_id))
     assert econ.get_account(wallet.account_id).balance_minor==0
+    # No synthetic wage or output: replacement must perform genuine work.
+    from test_organization_employment import work
+    world.simulation_time+=timedelta(days=4)
+    store.save_world(world)
+    step=work(store,world,manager,outsider,
+        employment.get_contract(result.contract_id),order)
+    assert step.result.accepted
+    assert econ.get_account(org.treasury_account_id).balance_minor==900
 
 
 def test_unauthorized_employer_cannot_recruit_and_remote_candidate_is_invisible(tmp_path):
