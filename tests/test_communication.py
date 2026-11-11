@@ -173,3 +173,67 @@ def test_duplicate_message_rolls_back_both_relationship_snapshots_and_event(tmp_
     assert sender.relationships == before_sender.relationships
     assert recipient.relationships == before_recipient.relationships
     assert len(store.list_events("world-1")) == 1
+
+
+def test_direct_message_can_trigger_independent_private_social_reactions(tmp_path):
+    from app.domain.models import Relationship, EventType
+    from app.simulation.social_reactions import SocialReaction, SocialReactionEngine
+
+    class Provider:
+        def __init__(self):
+            self.contexts = []
+
+        def assess(self, context):
+            self.contexts.append(context)
+            if context.subject_id == "alice":
+                return SocialReaction(trust_delta=0.03, affection_delta=0.02, note="I felt heard.")
+            return SocialReaction(trust_delta=-0.04, affection_delta=-0.01, note="I felt uncomfortable.")
+
+    store = SQLiteStore(tmp_path / "message-reactions.sqlite3")
+    store.initialize()
+    alice, bob = character("alice"), character("bob")
+    alice.relationships["bob"] = Relationship(target_character_id="bob", trust=0.5)
+    bob.relationships["alice"] = Relationship(target_character_id="alice", trust=0.5)
+    provider = Provider()
+    engine = CommunicationEngine(store, SocialReactionEngine(provider))
+
+    engine.send(alice, bob, "I can help you tomorrow.", message_id="react-1")
+
+    assert alice.relationships["bob"].trust == pytest.approx(0.53)
+    assert bob.relationships["alice"].trust == pytest.approx(0.46)
+    assert alice.relationships["bob"].affection == pytest.approx(0.02)
+    assert bob.relationships["alice"].affection == pytest.approx(0.0)
+    assert len(provider.contexts) == 2
+    assert {c.subject_id for c in provider.contexts} == {"alice", "bob"}
+    assert all(c.interaction_kind == "direct_message" for c in provider.contexts)
+    assert all(c.interaction_content == "I can help you tomorrow." for c in provider.contexts)
+    assert len(store.list_memories("alice")) == 1
+    assert len(store.list_memories("bob")) == 2
+    assert len([e for e in store.list_events("world-1") if e.event_type == EventType.RELATIONSHIP_UPDATED]) == 2
+    assert store.load_character("alice").relationships["bob"].trust == pytest.approx(0.53)
+    assert store.load_character("bob").relationships["alice"].trust == pytest.approx(0.46)
+
+
+def test_invalid_direct_message_reaction_aborts_delivery_atomically(tmp_path):
+    from app.domain.models import Relationship
+    from app.simulation.social_reactions import SocialReaction, SocialReactionEngine
+
+    class ExcessiveProvider:
+        def assess(self, context):
+            return SocialReaction(trust_delta=0.1)
+
+    store = SQLiteStore(tmp_path / "message-reaction-rollback.sqlite3")
+    store.initialize()
+    alice, bob = character("alice"), character("bob")
+    alice.relationships["bob"] = Relationship(target_character_id="bob", trust=0.98)
+    engine = CommunicationEngine(store, SocialReactionEngine(ExcessiveProvider()))
+
+    with pytest.raises(ValueError, match="outside"):
+        engine.send(alice, bob, "Hello", message_id="reject-reaction")
+
+    assert store.list_messages("bob") == []
+    assert store.list_events("world-1") == []
+    assert store.load_character("alice") is None
+    assert store.load_character("bob") is None
+    assert alice.relationships["bob"].trust == pytest.approx(0.98)
+    assert bob.relationships == {}
