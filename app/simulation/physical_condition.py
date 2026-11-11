@@ -10,6 +10,7 @@ class PhysicalCapabilityAssessment:
     fat_mass_kg: float
     strength_capacity: float
     endurance_capacity: float
+    acute_fatigue: float
     effective_strength: float
     effective_endurance: float
 
@@ -35,13 +36,15 @@ class PhysicalConditionEngine:
         )
         health_factor = body.health
         energy_factor = 0.35 + 0.65 * body.energy
-        current_factor = health_factor * energy_factor * acute_condition
+        fatigue_factor = max(0.0, 1.0 - 0.5 * condition.acute_fatigue)
+        current_factor = health_factor * energy_factor * acute_condition * fatigue_factor
 
         return PhysicalCapabilityAssessment(
             skeletal_muscle_mass_kg=condition.skeletal_muscle_mass_kg,
             fat_mass_kg=condition.fat_mass_kg,
             strength_capacity=condition.strength_capacity,
             endurance_capacity=condition.endurance_capacity,
+            acute_fatigue=condition.acute_fatigue,
             effective_strength=condition.strength_capacity * current_factor,
             effective_endurance=condition.endurance_capacity * current_factor,
         )
