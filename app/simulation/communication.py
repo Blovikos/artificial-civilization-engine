@@ -208,6 +208,7 @@ class CommunicationEngine:
                     participant_character_id=subject.character_id,
                     perceives_conflict=assessment.perceives_conflict,
                     perceived_severity=assessment.perceived_severity,
+                    tension=assessment.perceived_severity if assessment.perceives_conflict else 0.0,
                     stance=assessment.stance,
                     private_note=assessment.private_note,
                 )
