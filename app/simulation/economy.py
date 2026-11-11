@@ -590,6 +590,7 @@ class EconomicEngine:
             name=name, quantity=quantity, unit=unit,
             owner_character_id=owner_character_id, description=description,
             properties=properties or {},
+            is_carried=owner_character_id is not None,
         )
         with self.store._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -718,7 +719,7 @@ class EconomicEngine:
                     "is_carried": True, "updated_at": now,
                 })
                 connection.execute(
-                    "UPDATE resource_stacks SET owner_character_id = ?, stack_json = ? WHERE stack_id = ?",
+                    "UPDATE resource_stacks SET owner_character_id = ?, is_carried = 1, stack_json = ? WHERE stack_id = ?",
                     (receiver_character_id, transferred.model_dump_json(), stack_id),
                 )
             else:
@@ -740,11 +741,11 @@ class EconomicEngine:
                 connection.execute(
                     """INSERT INTO resource_stacks(
                         stack_id, world_id, location_id, owner_character_id,
-                        resource_type, quantity, stack_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        resource_type, quantity, stack_json, is_carried
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                     (transferred.stack_id, world_id, transferred.location_id,
                      receiver_character_id, transferred.resource_type,
-                     transferred.quantity, transferred.model_dump_json()),
+                     transferred.quantity, transferred.model_dump_json(), 1),
                 )
             self.store._insert_event(connection, WorldEvent(
                 world_id=world_id, event_type=EventType.RESOURCE_STACK_TRANSFERRED,
