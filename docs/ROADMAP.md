@@ -51,7 +51,7 @@ Introduce only the mechanisms required for a small community:
 - resources, ownership, exchange, and obligations;
 - organizations and voluntary coordination;
 - simple social norms;
-- life events and a limited biological lifecycle (initial virtual-time age progression and configurable life stages are implemented as a foundation).
+- life events and a limited biological lifecycle (virtual-time age progression, configurable life stages, and opt-in individualized physical growth are implemented as foundations).
 
 **Exit condition:** community-level outcomes arise from individual activity and resource constraints rather than manually authored sequences.
 
