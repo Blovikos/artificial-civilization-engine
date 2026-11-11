@@ -65,7 +65,7 @@ class SocialMobilityScheduler:
         opportunity_engine: SocialOpportunityEngine,
         encounter_provider: EncounterProvider,
         *,
-        check_interval_seconds: int = 1800,
+        check_interval_seconds: int = 60,
         memory_limit: int = 20,
     ):
         if check_interval_seconds < 1 or memory_limit < 1:
@@ -204,9 +204,10 @@ class SocialMobilityScheduler:
                 ))
                 continue
 
-            delivery = self.communication.send(
-                actor, selected, actor_decision.opening_message or "",
-                occurred_at=world.simulation_time,
+            session = self.communication.start_conversation([actor, selected])
+            delivery = self.communication.send_turn(
+                session.conversation_id, actor, selected,
+                actor_decision.opening_message or "",
                 source_motivation_id=opportunity.motivation_id,
             )
             results.append(SocialMobilityResult(
