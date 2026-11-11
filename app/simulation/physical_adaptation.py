@@ -43,9 +43,9 @@ class PhysicalAdaptationEngine:
         }
         condition.acute_fatigue *= exp(-self.rates.fatigue_recovery_per_hour * hours)
 
-        recovery_fraction = 1.0 - exp(
-            -self.rates.stimulus_conversion_per_recovery_hour * hours
-        )
+        recovery_fraction = (
+            1.0 - exp(-self.rates.stimulus_conversion_per_recovery_hour * hours)
+        ) * max(0.0, 1.0 - condition.acute_fatigue)
         strength_converted = condition.pending_strength_stimulus * recovery_fraction
         endurance_converted = condition.pending_endurance_stimulus * recovery_fraction
         condition.pending_strength_stimulus = max(
@@ -110,8 +110,8 @@ class PhysicalAdaptationEngine:
             raise ValueError("exercise_type must be 'strength' or 'endurance'.")
         if isinstance(intensity, bool) or not isinstance(intensity, (int, float)) or not 0 < intensity <= 1:
             raise ValueError("intensity must be greater than 0 and at most 1.")
-        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds < 1:
-            raise ValueError("duration_seconds must be a positive integer.")
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or not 1 <= duration_seconds <= 6 * 3600:
+            raise ValueError("duration_seconds must be an integer from 1 second to 6 hours.")
 
         hours = duration_seconds / 3600
         stimulus = float(intensity) * hours
