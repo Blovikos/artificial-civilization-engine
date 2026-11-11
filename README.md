@@ -192,3 +192,8 @@ World objects can be unowned or explicitly owned by an inhabitant. A character m
 ## Exercise and physical adaptation
 
 Inhabitants with an explicit physical-condition profile can perform strength or endurance exercise. Sessions add training stimulus and acute fatigue, consume normalized energy, and produce gradual recovery-linked changes to modeled capacity; all inhabitants recover over shared world time. The parameters are coarse experimental tuning values, not validated physiology. See [Exercise & Physical Adaptation v0](docs/specifications/PHYSICAL_ADAPTATION_V0.md).
+
+
+## Ownership requests
+
+Inhabitants can create persistent, co-located requests to the current owner of an object. The request is delivered as a reported personal memory to the owner, but it does not transfer the object. The owner must explicitly accept or decline; acceptance transfers ownership and decline leaves it unchanged. Both participants keep separate personal memories, and the request plus its resolution are persisted atomically. Silence leaves a request pending. This is currently an explicit service API, not yet autonomous decision-making. See [Ownership Requests v0](docs/specifications/OWNERSHIP_REQUESTS_V0.md).
