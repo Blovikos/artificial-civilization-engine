@@ -131,3 +131,8 @@ Before wider scaling, create a reproducible 3-settlement 30–50-resident, 6–1
 - [ ] Extended genuinely self-sustaining 90-day production/labor/freight cycle, full invariants, fault scenarios, multiple seeded comparisons, reproducible canonical event trace and long-run performance thresholds.
 
 See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
+
+
+- [x] First real optional Nemotron integration smoke passed, with explicit valid/rejected model outcome accounting (2026-11-11, Actions `43014845256`).
+- [ ] LLM Decision Reliability v1: strict structured output, one capped format-only repair attempt, and separate malformed/recovered/validated telemetry (this change awaiting CI).
+- [ ] Full 90-day scenario with genuine autonomous labor, production, freight and social telemetry; smoke success alone is not equivalent.
