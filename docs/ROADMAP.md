@@ -1,0 +1,107 @@
+# Development Roadmap
+
+**Document status:** Working plan  
+**Version:** 0.1
+
+This roadmap is a sequence of validation stages, not a delivery promise. Estimates are deliberately omitted until the first implementation reveals the actual pace and complexity.
+
+## Stage 0 — Engineering foundation
+
+- [x] Create repository.
+- [x] Establish product charter and initial architecture.
+- [ ] Set up local Python environment.
+- [ ] Add package structure, configuration, logging, and test runner.
+- [ ] Define initial domain models and event schema.
+- [ ] Document first architecture decisions.
+
+**Exit condition:** a clean project skeleton with clear boundaries and a runnable test command.
+
+## Stage 1 — One persistent inhabitant
+
+Implement:
+- world state and simulation clock;
+- one persistent inhabitant identity;
+- minimal body and psychological state;
+- needs and a small goal model;
+- observations and bounded perception;
+- episodic memory with provenance;
+- candidate decisions and action validation;
+- event log and save/restore.
+
+**Exit condition:** a complete, inspectable event-to-action loop survives application restart without losing identity or state.
+
+## Stage 2 — Small-scale social interaction
+
+Expand to a handful of inhabitants:
+- asymmetric relationships;
+- direct communication;
+- observation of others;
+- information transmission and distortion;
+- initiative, refusal, and silence;
+- memory of interactions;
+- independent goals and conflicting interests.
+
+**Exit condition:** inhabitants can develop different relationship histories and make decisions based on their own knowledge and experience.
+
+## Stage 3 — A minimal functioning community
+
+Introduce only the mechanisms required for a small community:
+- households and shared spaces;
+- work and basic production;
+- resources, ownership, exchange, and obligations;
+- organizations and voluntary coordination;
+- simple social norms;
+- life events and a limited biological lifecycle.
+
+**Exit condition:** community-level outcomes arise from individual activity and resource constraints rather than manually authored sequences.
+
+## Stage 4 — Institutional and economic complexity
+
+Potential additions:
+- more complete production chains;
+- firms and labor markets;
+- formal institutions and governance;
+- law and dispute resolution;
+- education, science, media, and culture;
+- political organization and collective conflict;
+- multiple settlements and regions.
+
+Each domain requires explicit models and validation. Do not add a subsystem merely because it appears on this list.
+
+## Stage 5 — Scale and research platform
+
+Long-term research directions:
+- larger populations and hierarchical simulation fidelity;
+- multiple cities and states;
+- advanced biological and cognitive models;
+- generations and long-term historical development;
+- provider/model benchmarking and optional self-hosted models;
+- experiment branching, population analytics, and visualization;
+- performance optimization based on measured bottlenecks.
+
+## Cross-stage validation requirements
+
+At every stage, test:
+
+- **Continuity:** identity and state survive save/restore.
+- **Epistemic boundaries:** no access to information unavailable to the inhabitant.
+- **Provenance:** memories distinguish experience, observation, report, and inference.
+- **Causality:** actions change the world only through valid rules.
+- **Agency:** inhabitants can initiate, decline, defer, or revise actions.
+- **Diversity:** identical initial conditions can produce different trajectories, while outcomes remain explainable.
+- **Consistency:** repeated processing does not accidentally duplicate effects.
+- **Observability:** important decisions and state transitions can be inspected.
+- **Cost control:** model calls are measured and bounded.
+
+## Explicitly deferred
+
+Until there is a working small-scale loop:
+- 10,000-agent population targets;
+- realistic modern Earth at full geographic and institutional detail;
+- full industrial supply chains;
+- custom foundation-model training;
+- distributed infrastructure;
+- production-grade 3D rendering;
+- autonomous connections to real-world services.
+
+The long-term ambition remains a full artificial civilization. Deferring these items is an engineering strategy, not a change in the project's purpose.
