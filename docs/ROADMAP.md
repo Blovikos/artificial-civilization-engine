@@ -179,8 +179,8 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [ ] Reserve-aware market and owned-food physiology: locally exact unreserved stocks, own offer cancellation/repricing and deduplicated transactional flour consumption integrated into wage-funded trial. Pending CI; [specification](specifications/RESERVE_AWARE_COMMERCE_AND_OWNED_FOOD_V1.md).
 - [ ] Autonomous resident food selection, purchase and physical consumption via ordinary actions, with cost-basis accounting and renewable household sustenance.
 
-- [ ] Enterprise historical cost-basis foundation: paid procurement carries integer inventory cost, cost is conserved through partial sales and labor-gated production, with explicit unknown-cost coverage and direct-material gross margin (pending CI). See [spec](specifications/ENTERPRISE_INVENTORY_COST_BASIS_V1.md).
+- [x] Enterprise historical cost-basis foundation: paid procurement carries integer inventory cost, cost is conserved through partial sales and labor-gated production, with explicit unknown-cost coverage and direct-material gross margin (PR CI Python 3.11/3.12 verified). See [spec](specifications/ENTERPRISE_INVENTORY_COST_BASIS_V1.md).
 
-- [ ] Enterprise operating/financing cash bridge with ledger reconciliation and explicit unknown transaction categories (pending Python 3.11/3.12 CI). See [specification](specifications/ENTERPRISE_CASH_RECONCILIATION_V1.md).
+- [x] Enterprise operating/financing cash bridge with ledger reconciliation and explicit unknown transaction categories (PR CI Python 3.11/3.12 verified). See [specification](specifications/ENTERPRISE_CASH_RECONCILIATION_V1.md).
 
-- [ ] Production payroll attribution v1: real work-to-order wage records, atomic paid labor mapping, remaining nonproductive wages and explicitly unattributed labor (CI pending). See [specification](specifications/PRODUCTION_PAYROLL_ATTRIBUTION_V1.md).
+- [x] Production payroll attribution v1: real work-to-order wage records, atomic paid labor mapping, remaining nonproductive wages and explicitly unattributed labor (PR CI Python 3.11/3.12 verified). See [specification](specifications/PRODUCTION_PAYROLL_ATTRIBUTION_V1.md).
