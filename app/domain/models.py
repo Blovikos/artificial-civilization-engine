@@ -81,6 +81,10 @@ class EventType(str, Enum):
     RESOURCE_STACK_TRANSFERRED = "inventory.stack_transferred"
     RESOURCE_OFFER_CREATED = "inventory.offer_created"
     RESOURCE_PURCHASE_COMPLETED = "inventory.purchase_completed"
+    PRODUCTION_STARTED = "production.started"
+    PRODUCTION_PROGRESS_UPDATED = "production.progress_updated"
+    PRODUCTION_COMPLETED = "production.completed"
+    PRODUCTION_CANCELLED = "production.cancelled"
 
 
 class Location(ACEModel):
