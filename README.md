@@ -80,3 +80,9 @@ The prototype tracks simplified hunger, thirst and energy values that change wit
 ## Goal lifecycle
 
 The prototype creates and maintains simple self-generated goals from urgent physiological needs, records goal lifecycle events, and persists goal state. See [Physiological Needs v0](docs/specifications/PHYSIOLOGICAL_NEEDS_V0.md).
+
+
+
+## Individual spatial knowledge
+
+Characters now maintain a minimal learned map based only on their own observations. Seeing an exit reveals its destination identifier, not the destination's contents or connections. A location's details and exits enter the character's knowledge only after they arrive and observe it. See [Spatial Knowledge v0](docs/specifications/SPATIAL_KNOWLEDGE_V0.md).
