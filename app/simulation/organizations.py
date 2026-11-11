@@ -198,7 +198,17 @@ class OrganizationEngine:
                     s=OrganizationResourceStack.model_validate_json(row["stack_json"])
                     if s.unit!=req.unit:continue
                     reserved=c.execute("SELECT COALESCE(SUM(quantity),0) n FROM organization_production_reservations WHERE stack_id=?",(s.stack_id,)).fetchone()["n"]
-                    take=min(max(s.quantity-int(reserved),0),remaining)
+                    # Enterprise offers reserve the same stock as production orders.
+                    offered=0
+                    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='enterprise_offers'").fetchone():
+                        from app.domain.enterprise import EnterpriseOffer
+                        offer_rows=c.execute(
+                            "SELECT offer_json FROM enterprise_offers WHERE stack_id=? AND status='active'",
+                            (s.stack_id,),
+                        ).fetchall()
+                        offered=sum(EnterpriseOffer.model_validate_json(row["offer_json"]).remaining_quantity
+                                    for row in offer_rows)
+                    take=min(max(s.quantity-int(reserved)-offered,0),remaining)
                     if take:reserves.append((s.stack_id,take));remaining-=take
                     if not remaining:break
                 if remaining:raise OrganizationError("Insufficient unreserved organization stock: "+req.resource_type)
