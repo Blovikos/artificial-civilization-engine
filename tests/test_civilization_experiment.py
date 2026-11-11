@@ -83,3 +83,18 @@ def test_civilization_smoke_keeps_money_stock_and_restart(tmp_path):
     assert result["provider_calls"]==0
     assert (tmp_path/"output"/"daily_metrics.csv").exists()
     assert (tmp_path/"output"/"manifest.json").exists()
+
+
+def test_experiment_reports_provider_outcomes(tmp_path):
+    report=run(ExperimentConfig(seed=19,residents=6,enterprises=3,days=1,
+        ticks_per_day=2),tmp_path/"outcomes.sqlite3",tmp_path/"report")
+    counts=report["enterprise_decision_outcomes"]
+    assert sum(counts.values())==3
+    assert set(counts)=={"executed","no_action","rejected"}
+
+
+def test_live_validation_flag_rejects_offline_simulation(tmp_path):
+    with pytest.raises(RuntimeError,match="no validated model decisions"):
+        run(ExperimentConfig(seed=20,residents=6,enterprises=3,days=1,
+            ticks_per_day=2),tmp_path/"strict.sqlite3",tmp_path/"strict-report",
+            require_llm_decisions=True)
