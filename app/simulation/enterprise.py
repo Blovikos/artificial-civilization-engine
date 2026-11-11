@@ -441,12 +441,20 @@ class EnterpriseEngine:
             active_orders=[OrganizationProductionOrder.model_validate_json(x["order_json"])
                 for x in c.execute("SELECT order_json FROM organization_production_orders WHERE organization_id=? AND status='active'",
                     (organization_id,))]
+        # Only demand deliberately published in this locality is observable.
+        # No private buyer wallets, identities or distant market state are read.
+        from app.simulation.household_market import HouseholdDemandMarket
+        with self.store._connect() as c:
+            local_demand=(HouseholdDemandMarket.visible_local(c,org.world_id,location_id)
+                          if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='household_demand_notices'").fetchone()
+                          else [])
         request=EnterpriseRequest(organization_id=organization_id,manager_character_id=manager_character_id,
             location_id=location_id,simulation_time=occurred_at,currency=org.currency,
             treasury_balance_minor=balance,organization_status=org.status.value,
             resources=[{"stack_id":s.stack_id,"resource_type":s.resource_type,"unit":s.unit,"quantity":s.quantity} for s in stocks],
             local_offers=self.list_offers(org.world_id,location_id),active_orders=[o.order_id for o in active_orders],
-            facility_ids=[row["facility_id"] for row in self._facilities(organization_id,location_id)])
+            facility_ids=[row["facility_id"] for row in self._facilities(organization_id,location_id)],
+            local_demand=local_demand)
         decision=EnterpriseDecision.model_validate(provider.decide(request))
         if decision.action=="no_action":
             return None

@@ -165,3 +165,7 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 - [x] Paired enterprise Qwen/Gemma test merged, Python 3.11/3.12 passed (316 each), and live RouterAI run [43089676740](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43089676740) completed: 5/5 valid operations each, Qwen 2 purchases, Gemma 0 purchases, both safe. [Full results](experiments/ANALYSIS_ROUTERAI_QWEN_GEMMA_PAIRED_V1.md)
 - [ ] Compare profit, repeated sales, and input availability after actual demand emerges; test more seeds and model settings with equal call budgets. Current five cases do not establish an overall model ranking.
+
+
+- [ ] Wage-funded 14-day trade: workers' explicit public local flour/ingot demand, 28 capped decisions per model, independent initial-state clones, payroll, real purchases and material-conserving inventory. Implementation pending CI; [trial protocol](experiments/ROUTERAI_FORTNIGHT_WAGE_DEMAND.md).
+- [ ] Turn privately owned purchased flour into real bodily sustenance through explicit physical actions; introduce earned wages, production input costing, valuation and consumption before measuring economic profit or self-sustaining households.

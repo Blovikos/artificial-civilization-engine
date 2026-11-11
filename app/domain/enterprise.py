@@ -96,6 +96,7 @@ class EnterpriseRequest(ACEModel):
     local_offers: list[EnterpriseOffer]
     active_orders: list[str]
     facility_ids: list[str]
+    local_demand: list[dict] = Field(default_factory=list)
 
 
 class EnterpriseDecisionProvider(Protocol):
