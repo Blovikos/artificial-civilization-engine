@@ -6,7 +6,7 @@ from typing import Protocol
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.models import (
-    CharacterState, EventType, MemoryEntry, MemorySource, SocialMotivation,
+    CharacterState, EventType, Goal, MemoryEntry, MemorySource, Relationship, SocialMotivation,
     SocialMotivationStatus, WorldEvent,
 )
 
@@ -28,8 +28,8 @@ class SocialMotivationContext(BaseModel):
     character_id: str
     character_name: str
     traits: dict[str, float]
-    goals: list
-    relationships: list
+    goals: list[Goal]
+    relationships: list[Relationship]
     current_motivations: list[SocialMotivation]
     recent_memories: list[MemoryEntry]
 
@@ -106,6 +106,16 @@ class SocialMotivationEngine:
         unknown = requested_terminal - set(active)
         if unknown:
             raise ValueError(f"Provider referenced unknown active motivation IDs: {sorted(unknown)}")
+        terminal_keys = {
+            (active[motivation_id].kind, active[motivation_id].target_character_id)
+            for motivation_id in requested_terminal
+        }
+        proposed_keys = {(item.kind, item.target_character_id) for item in assessment.motivations}
+        if terminal_keys & proposed_keys:
+            raise ValueError("A motivation cannot be updated and terminated in the same assessment.")
+        existing_keys = [(item.kind, item.target_character_id) for item in active.values()]
+        if len(existing_keys) != len(set(existing_keys)):
+            raise ValueError("Character has duplicate active social motivation keys.")
 
         events: list[WorldEvent] = []
         new_memories: list[MemoryEntry] = []
