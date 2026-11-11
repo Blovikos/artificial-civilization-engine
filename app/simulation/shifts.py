@@ -68,7 +68,7 @@ class ShiftEngine:
                     starts_at = self._shift_start(day, schedule, now.tzinfo)
                     if starts_at < contract.started_at:
                         continue
-                    ends_at = starts_at + timedelta(seconds=schedule.duration_seconds)
+                    ends_at = starts_at + timedelta(seconds=schedule.duration_seconds + schedule.break_duration_seconds)
                     shift = WorkShift(
                         world_id=contract.world_id,
                         contract_id=contract.contract_id,
@@ -196,8 +196,6 @@ class ShiftEngine:
         if shift.status != WorkShiftStatus.ACTIVE:
             raise LaborError("Work shift is not active.")
         schedule = self._schedule_for_contract(contract_id)
-        if shift.break_seconds >= schedule.break_duration_seconds and schedule.break_duration_seconds > 0:
-            pass
         if shift.continuous_work_seconds + duration_seconds > schedule.max_continuous_work_seconds:
             raise LaborError("A qualifying break is required before more continuous work.")
         completion = started_at + timedelta(seconds=duration_seconds)
