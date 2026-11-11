@@ -5,6 +5,7 @@ from datetime import timedelta
 from app.domain.models import (
     ActionProposal,
     ActionResult,
+    Belief,
     CharacterState,
     EventType,
     GoalStatus,
@@ -31,6 +32,73 @@ class KnowledgeEngine:
         for exit_id in observation.visible_exit_ids:
             if exit_id not in known:
                 known.append(exit_id)
+
+
+class BeliefEngine:
+    """Maintains narrowly scoped beliefs grounded in direct observations.
+
+    This baseline does not interpret natural-language descriptions or invent
+    causal explanations. It records only explicit, traceable observations.
+    """
+
+    def record_observation(
+        self,
+        character: CharacterState,
+        observation: Observation,
+        memory: MemoryEntry,
+    ) -> list[WorldEvent]:
+        if observation.character_id != character.character_id:
+            raise ValueError("Observation belongs to a different character.")
+        if memory.character_id != character.character_id:
+            raise ValueError("Evidence memory belongs to a different character.")
+        if memory.source != MemorySource.OBSERVED:
+            raise ValueError("Direct observation beliefs require observed memory.")
+
+        events: list[WorldEvent] = []
+        for object_id in observation.visible_object_ids:
+            statement = (
+                f"Object '{object_id}' was observed in location "
+                f"'{observation.location_id}'."
+            )
+            belief = next(
+                (item for item in character.beliefs if item.statement == statement),
+                None,
+            )
+            if belief is None:
+                belief = Belief(
+                    statement=statement,
+                    confidence=memory.confidence,
+                    source_memory_ids=[memory.memory_id],
+                    formed_at=observation.observed_at,
+                    last_updated_at=observation.observed_at,
+                    evidence_count=1,
+                )
+                character.beliefs.append(belief)
+                event_type = EventType.BELIEF_CREATED
+            else:
+                if memory.memory_id in belief.source_memory_ids:
+                    continue
+                belief.source_memory_ids.append(memory.memory_id)
+                belief.evidence_count = len(belief.source_memory_ids)
+                belief.confidence = max(belief.confidence, memory.confidence)
+                belief.last_updated_at = observation.observed_at
+                event_type = EventType.BELIEF_UPDATED
+
+            events.append(WorldEvent(
+                world_id=observation.world_id,
+                event_type=event_type,
+                actor_character_id=character.character_id,
+                occurred_at=observation.observed_at,
+                location_id=observation.location_id,
+                payload={
+                    "belief_id": belief.belief_id,
+                    "statement": belief.statement,
+                    "evidence_memory_id": memory.memory_id,
+                    "evidence_count": belief.evidence_count,
+                    "confidence": belief.confidence,
+                },
+            ))
+        return events
 
 
 class PerceptionError(ValueError):
@@ -410,6 +478,7 @@ class SimulationEngine:
         self.needs_engine = NeedsEngine()
         self.goal_engine = GoalEngine()
         self.knowledge_engine = KnowledgeEngine()
+        self.belief_engine = BeliefEngine()
 
     def step(
         self,
@@ -471,6 +540,9 @@ class SimulationEngine:
         )
         working_character.memory_ids.append(observed_memory.memory_id)
         memories.append(observed_memory)
+        events.extend(self.belief_engine.record_observation(
+            working_character, observation, observed_memory
+        ))
         events.append(WorldEvent(
             world_id=working_world.world_id,
             event_type=EventType.MEMORY_RECORDED,
@@ -563,6 +635,7 @@ class SimulationEngine:
         character.body = working_character.body
         character.memory_ids = working_character.memory_ids
         character.goals = working_character.goals
+        character.beliefs = working_character.beliefs
         character.known_location_ids = working_character.known_location_ids
         character.known_exits = working_character.known_exits
 
