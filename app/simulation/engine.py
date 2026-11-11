@@ -20,6 +20,7 @@ from app.domain.models import (
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.needs import NeedsEngine
 from app.simulation.biology import BiologicalEngine
+from app.simulation.physical_development import PhysicalDevelopmentEngine
 from app.simulation.goals import GoalEngine
 from app.simulation.memory import MemoryQuery, MemoryRetrievalEngine
 
@@ -616,6 +617,7 @@ class SimulationEngine:
         self.executor = executor or ActionExecutor()
         self.needs_engine = NeedsEngine()
         self.biological_engine = BiologicalEngine(self.needs_engine)
+        self.physical_development_engine = PhysicalDevelopmentEngine()
         self.goal_engine = GoalEngine()
         self.knowledge_engine = KnowledgeEngine()
         self.belief_engine = BeliefEngine()
@@ -813,6 +815,7 @@ class SimulationEngine:
             memories.append(failed_memory)
 
         # Advance bodily needs over the action duration on the private copy.
+        actor_age_before = working_character.body.age_days
         stage_change = self.biological_engine.advance(
             working_character.body, duration_seconds,
             working_world.properties.get("life_stage_thresholds_days"),
@@ -841,6 +844,20 @@ class SimulationEngine:
         if "energy_recovery" in effects:
             working_character.body.energy = min(1.0, working_character.body.energy + effects["energy_recovery"])
 
+        physical_update = self.physical_development_engine.advance(
+            working_character.body, actor_age_before
+        )
+        if physical_update is not None:
+            events.append(WorldEvent(
+                world_id=working_world.world_id,
+                event_type=EventType.PHYSICAL_DEVELOPMENT_UPDATED,
+                actor_character_id=working_character.character_id,
+                occurred_at=completion_time,
+                location_id=working_character.body.location_id,
+                payload=physical_update,
+                correlation_id=selected_proposal.action_id,
+            ))
+
         # Observations/events/memories above belong to the step's start time.
         working_world.simulation_time = completion_time
         working_world.simulation_tick += 1
@@ -862,6 +879,7 @@ class SimulationEngine:
                 if participant.character_id == character.character_id:
                     continue
                 copy = participant.model_copy(deep=True)
+                other_age_before = copy.body.age_days
                 other_stage_change = self.biological_engine.advance(
                     copy.body, duration_seconds,
                     working_world.properties.get("life_stage_thresholds_days"),
@@ -880,6 +898,19 @@ class SimulationEngine:
                             "age_days": copy.body.age_days,
                             "elapsed_seconds": duration_seconds,
                         },
+                        correlation_id=selected_proposal.action_id,
+                    ))
+                other_physical_update = self.physical_development_engine.advance(
+                    copy.body, other_age_before
+                )
+                if other_physical_update is not None:
+                    events.append(WorldEvent(
+                        world_id=working_world.world_id,
+                        event_type=EventType.PHYSICAL_DEVELOPMENT_UPDATED,
+                        actor_character_id=copy.character_id,
+                        occurred_at=completion_time,
+                        location_id=copy.body.location_id,
+                        payload=other_physical_update,
                         correlation_id=selected_proposal.action_id,
                     ))
                 other_working[participant.character_id] = copy
