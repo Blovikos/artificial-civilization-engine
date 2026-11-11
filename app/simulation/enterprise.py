@@ -440,10 +440,6 @@ class EnterpriseEngine:
                 return changed
             return org
 
-    def _active_reservations_for_request(self, stack_id):
-        with self.store._connect() as c:
-            return self._active_reservations(c,stack_id)
-
     def _facilities(self, organization_id, location_id):
         with self.store._connect() as c:
             return c.execute(
@@ -477,22 +473,28 @@ class EnterpriseEngine:
             local_demand=(HouseholdDemandMarket.visible_local(c,org.world_id,location_id)
                           if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='household_demand_notices'").fetchone()
                           else [])
+        with self.store._connect() as c:
+            visible_stocks=[]
+            for stock in stocks:
+                reserved=self._active_reservations(c,stock.stack_id)
+                visible_stocks.append({
+                    "stack_id":stock.stack_id,"resource_type":stock.resource_type,
+                    "unit":stock.unit,"quantity":stock.quantity,
+                    "reserved_quantity":reserved,
+                    "available_quantity":max(0,stock.quantity-reserved),
+                })
+        visible_offers=self.list_offers(org.world_id,location_id)
         request=EnterpriseRequest(organization_id=organization_id,manager_character_id=manager_character_id,
             location_id=location_id,simulation_time=occurred_at,currency=org.currency,
             treasury_balance_minor=balance,organization_status=org.status.value,
-            resources=[{
-                "stack_id":s.stack_id,"resource_type":s.resource_type,
-                "unit":s.unit,"quantity":s.quantity,
-                "reserved_quantity":self._active_reservations_for_request(s.stack_id),
-                "available_quantity":max(0,s.quantity-self._active_reservations_for_request(s.stack_id)),
-            } for s in stocks],
-            local_offers=self.list_offers(org.world_id,location_id),active_orders=[o.order_id for o in active_orders],
+            resources=visible_stocks,
+            local_offers=visible_offers,active_orders=[o.order_id for o in active_orders],
             facility_ids=[row["facility_id"] for row in self._facilities(organization_id,location_id)],
             local_demand=local_demand,
             owned_active_offers=[
                 {"offer_id":o.offer_id,"stack_id":o.stack_id,"resource_type":o.resource_type,
                  "remaining_quantity":o.remaining_quantity,"unit_price_minor":o.unit_price_minor}
-                for o in self.list_offers(org.world_id,location_id)
+                for o in visible_offers
                 if o.seller_organization_id==organization_id
             ])
         decision=EnterpriseDecision.model_validate(provider.decide(request))
