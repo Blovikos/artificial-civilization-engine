@@ -27,8 +27,8 @@ Long-term ambition includes a complete biological lifecycle, complex production 
 
 - Repository: `Blovikos/artificial-civilization-engine` (private GitHub repository).
 - Default branch: `main`.
-- Latest merged implementation commit: `9c78ea3e2f97ec4ba3ae1a17cbf0082f763e3746` (manual secret-backed Nemotron live smoke, PR #8).
-- Verified implementation PR CI: [43013149254](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43013149254), successful on Python 3.11 and 3.12 with offline civilization smoke. Manual live provider run has **not** been dispatched.
+- Latest merged implementation commit: `5edb6c8b2419dcbc174469b95191d1522afde219` (Nemotron live smoke diagnostic and reasoning budget fix, PR #9).
+- Verified implementation PR CI: [43014111430](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43014111430), successful on Python 3.11 and 3.12 with 290 tests each. Main CI for final handoff checked separately.
 - The test workflow runs on Python 3.11 and 3.12.
 - Stack: Python, Pydantic, SQLite, pytest; modular monolith.
 - Local development environment: Windows / PowerShell, project path historically `D:\\ase\\v2\\artificial-civilization-engine`, Python virtual environment `.venv`, VS Code and Git.
@@ -197,6 +197,6 @@ Added a runnable, parametrized 3-settlement/enterprise/population scenario with 
 Adds `.github/workflows/openrouter-live-smoke.yml`, a manual-only, capped `OPENROUTER_API_KEY`-backed live model smoke, plus per-run outcome counts and fail-closed success check if no valid model response occurs. It avoids uploading prompt/reasoning/secret data and is independent from offline Python 3.11/3.12 test workflows. Merged as PR #8 in `9c78ea3e2f97ec4ba3ae1a17cbf0082f763e3746`; PR CI run `43013149254` passed on Python 3.11 and 3.12. The live API has **not** been run merely by creating this workflow; run it via the Actions tab after merge.
 
 
-## 14. Nemotron live smoke diagnostics fix — pending CI
+## 14. Nemotron live smoke diagnostics fix — merged and offline CI verified
 
-Manual live Actions run `43013554821` verified the repository secret passed to the runner, but returned no validated LLM decisions. The original scheduler swallowed categorized request failure information. This stage adds sanitized provider HTTP/transport/JSON/reasoning-budget codes, limits reasoning tokens, increases the completion allowance, and preserves a failure manifest for debugging. The original run does not establish which provider condition failed; do not claim the live API passed until a new manually dispatched workflow succeeds. 
+Manual live Actions run `43013554821` verified the repository secret passed to the runner, but returned no validated LLM decisions. The original scheduler swallowed categorized request failure information. This stage adds sanitized provider HTTP/transport/JSON/reasoning-budget codes, limits reasoning tokens, increases the completion allowance, and preserves a failure manifest for debugging. The original run does not establish which provider condition failed. PR #9 merged at `5edb6c8b2419dcbc174469b95191d1522afde219`, 290 tests passed on each Python version in Actions run `43014111430`. Live-provider validation remains pending a separate manual dispatch. 
