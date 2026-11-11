@@ -341,3 +341,6 @@ The integrated experiment now explicitly seeds finite public food/water at the t
 ### Default OpenRouter model — Nemotron 3 Ultra (free)
 
 As of November 11, 2026, ACE's optional OpenRouter integration defaults to `nvidia/nemotron-3-ultra-550b-a55b:free` rather than the historical Nemotron 3.5 Super VL model. The provider adapter stays replaceable and offline CI never calls external models. The model ID is recorded in experiment manifests; earlier smoke results continue to refer to the old model. See the [OpenRouter runbook](docs/experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
+
+
+**Ultra endpoint diagnosis:** The first manual Nemotron 3 Ultra smoke returned two empty completions (no valid model decision). ACE now supports a single budgeted reasoning-disabled retry on empty output, with only allow-listed finish status and reported token-count telemetry. The feature is covered by fake-client tests; a successful real-provider rerun has not yet been verified. See [Nemotron runbook](docs/experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
