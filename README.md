@@ -245,3 +245,8 @@ An inhabitant can consider visiting a socially relevant location using only its 
 ## Autonomous Social Mobility & Encounters v0
 
 An optional world-level social mobility scheduler connects actor-specific opportunity discovery to movement along personally known routes and a mutually assessed, location-bounded encounter. Each participant independently receives only their own traits, relationship view, and recent memories; a message is delivered only when both choose to engage. Movement uses the authoritative simulation engine and virtual time. The scheduler is opt-in and has a persisted per-inhabitant cooldown. This v0 performs one known route step per eligible check; it does not yet model continuous travel, physical visibility, hearing, crowd density, or non-message encounters. See [Autonomous Social Mobility & Encounters v0](docs/specifications/AUTONOMOUS_SOCIAL_MOBILITY_ENCOUNTERS_V0.md).
+
+
+## Autonomous Daily Activity v0
+
+An optional provider-driven scheduler lets inhabitants choose locally available work, study, leisure, shopping, household, or other environment-defined activities, move toward destinations on their personally learned map, or do nothing. Activity execution uses the authoritative action pipeline, consumes virtual time, advances physiology, records events and memories, and persists a per-inhabitant cooldown. Activity categories are extensible labels: this does not yet implement wages, purchases, inventory exchange, employers, production, or recurring commitments. See [Autonomous Daily Activity v0](docs/specifications/AUTONOMOUS_DAILY_ACTIVITY_V0.md).
