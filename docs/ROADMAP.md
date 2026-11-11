@@ -158,3 +158,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 - [ ] RouterAI paid-provider migration: separate secret, non-thinking Qwen3 Instruct default, per-run selectable Gemma/DeepSeek, manual-only paid workflows. Under CI review; historical OpenRouter experiments remain distinct.
 - [ ] Matched-cost multi-model benchmarking of truthful, actionable enterprise decisions and long-run agent sustainability. Do not equate paid LLM response validity with increased productivity.
+
+
+- [ ] Paired enterprise model Qwen/Gemma evaluation: five identical local cases, separate authoritative SQLite state copies, bounded paid inference and explicit post-execution conservation checks. Pending PR CI and live outcome; see [protocol](experiments/ROUTERAI_QWEN_GEMMA_PAIRED_PROTOCOL.md).
