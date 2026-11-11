@@ -161,3 +161,7 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Paired enterprise model Qwen/Gemma evaluation: five identical local cases, separate authoritative SQLite state copies, bounded paid inference and explicit post-execution conservation checks. Pending PR CI and live outcome; see [protocol](experiments/ROUTERAI_QWEN_GEMMA_PAIRED_PROTOCOL.md).
+
+
+- [x] Paired enterprise Qwen/Gemma test merged, Python 3.11/3.12 passed (316 each), and live RouterAI run [43089676740](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43089676740) completed: 5/5 valid operations each, Qwen 2 purchases, Gemma 0 purchases, both safe. [Full results](experiments/ANALYSIS_ROUTERAI_QWEN_GEMMA_PAIRED_V1.md)
+- [ ] Compare profit, repeated sales, and input availability after actual demand emerges; test more seeds and model settings with equal call budgets. Current five cases do not establish an overall model ranking.
