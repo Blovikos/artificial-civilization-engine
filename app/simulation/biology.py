@@ -59,6 +59,8 @@ class BiologicalEngine:
         age_days: float,
         thresholds: Mapping[str, int | float] | None = None,
     ) -> str:
+        if isinstance(age_days, bool) or not isinstance(age_days, (int, float)) or not isfinite(age_days) or age_days < 0:
+            raise ValueError("age_days must be a finite non-negative number.")
         stages = self._validated_thresholds(thresholds)
         current = stages[0][0]
         for stage, minimum_age in stages:
@@ -79,6 +81,9 @@ class BiologicalEngine:
 
         self._validated_thresholds(thresholds)
         previous_stage = body.life_stage
+        if previous_stage is None:
+            previous_stage = self.stage_for_age(body.age_days, thresholds)
+            body.life_stage = previous_stage
         self.needs_engine.advance(body, duration_seconds)
         body.age_days += duration_seconds / 86400
         current_stage = self.stage_for_age(body.age_days, thresholds)
