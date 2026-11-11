@@ -54,6 +54,7 @@ class EventType(str, Enum):
     BELIEF_SUPERSEDED = "belief.superseded"
     MESSAGE_SENT = "social.message_sent"
     MESSAGE_DELIVERED = "social.message_delivered"
+    LIFE_STAGE_CHANGED = "biology.life_stage_changed"
 
 
 class Location(ACEModel):
@@ -84,7 +85,8 @@ class WorldState(ACEModel):
 
 
 class BodyState(ACEModel):
-    age_days: int = Field(default=18 * 365, ge=0)
+    age_days: float = Field(default=18 * 365, ge=0)
+    life_stage: str | None = None
     health: float = Field(default=1.0, ge=0.0, le=1.0)
     energy: float = Field(default=1.0, ge=0.0, le=1.0)
     hunger: float = Field(default=0.0, ge=0.0, le=1.0)
