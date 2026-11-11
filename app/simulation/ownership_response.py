@@ -19,6 +19,7 @@ from app.domain.models import (
 )
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.ownership_requests import OwnershipRequestEngine
+from app.simulation.social_reactions import SocialReactionEngine
 
 
 class OwnershipResponseCandidate(BaseModel):
@@ -101,6 +102,7 @@ class OwnershipResponseScheduler:
         *,
         check_interval_seconds: int = 900,
         memory_limit: int = 20,
+        reaction_engine: SocialReactionEngine | None = None,
     ):
         if check_interval_seconds < 1 or memory_limit < 1:
             raise ValueError("Ownership response scheduler limits must be positive.")
@@ -109,6 +111,7 @@ class OwnershipResponseScheduler:
         self.check_interval_seconds = check_interval_seconds
         self.memory_limit = memory_limit
         self.request_engine = OwnershipRequestEngine()
+        self.reaction_engine = reaction_engine
 
     def run_cycle(
         self, world: WorldState, characters: list[CharacterState]
@@ -205,6 +208,7 @@ class OwnershipResponseScheduler:
                 self.request_engine.respond_to_request(
                     world, owner, requester, request.request_id,
                     decision.action, self.store, note=decision.note,
+                    reaction_engine=self.reaction_engine,
                 )
             except ValueError:
                 results.append(OwnershipResponseScheduleResult(
