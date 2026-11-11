@@ -210,5 +210,7 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 - [ ] Integrate character-led nutrition/rest and public hiring responses in multi-seed crisis experiments; compare economic recovery against disciplinary-only baseline without artificial replenishment.
 
-- [ ] Actor-private fatigue choices and real-world-time sleep, with per-day idempotent recovery and offline 30-day resource/payroll/money stress checks (pending CI). [Specification](specifications/INDIVIDUAL_RECOVERY_AND_CRISIS_CAUSALITY_V1.md).
+- [x] Actor-private eating and actual physical sleep with once-per-day replay protection, 30-day trial and paired 90-day finite-food fatigue controls. PR #34, Python 3.11/3.12 CI #43122917204 successful. [Stress report](experiments/ANALYSIS_PRIVATE_CARE_90DAY_STRESS_V1.md). Sustainability remains unresolved. [Specification](specifications/INDIVIDUAL_RECOVERY_AND_CRISIS_CAUSALITY_V1.md).
 - [ ] GUI / observer client **after the core actor loop matures**: read-only map, inhabitants, private/public visibility boundaries, real-time events, company financial and ecological charts, and replayable offline experiments; actions later via permissioned API. Keep simulation headless and independent of rendering/provider.
+
+- [ ] Close the next economic coordination gap: manager-earned personal income, visibility-bounded new job discovery after vacancy reopening, actor-specific work/food/care plans and unified causal action time; verify recovery against matched finite-resource crisis controls.
