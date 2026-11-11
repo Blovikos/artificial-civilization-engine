@@ -78,6 +78,11 @@ class OpenRouterEnterpriseProvider:
         self.format_retries = 0
         self.recovered_format_errors = 0
         self.failed_format_attempts = 0
+        self.empty_content_attempts = 0
+        self.empty_content_retries = 0
+        self.recovered_empty_content = 0
+        self.empty_finish_reasons: dict[str, int] = {}
+        self.reported_reasoning_tokens = 0
         self._history: dict[str, list[dict]] = {}
         if client is None:
             key = os.getenv("OPENROUTER_API_KEY")
@@ -90,7 +95,7 @@ class OpenRouterEnterpriseProvider:
             client = OpenAI(base_url=DEFAULT_BASE_URL, api_key=key, timeout=60.0, max_retries=0)
         self.client = client
 
-    def _request(self, messages: list[dict]):
+    def _request(self, messages: list[dict], *, reasoning_enabled: bool = True):
         if self.calls >= self.max_calls or self.total_tokens >= self.max_total_tokens:
             raise ModelBudgetExceeded("OpenRouter request/token budget exhausted.")
         self.calls += 1  # Attempted requests include errors and timeouts.
@@ -101,7 +106,8 @@ class OpenRouterEnterpriseProvider:
                 max_tokens=self.max_output_tokens,
                 extra_body={
                     "provider": {"only": ["nvidia"], "allow_fallbacks": False},
-                    "reasoning": {"enabled": True, "max_tokens": min(512, max(1, self.max_output_tokens // 2))},
+                    "reasoning": ({"enabled": True, "max_tokens": min(512, max(1, self.max_output_tokens // 2))}
+                                  if reasoning_enabled else {"enabled": False}),
                 },
             )
         except Exception as exc:
@@ -113,6 +119,8 @@ class OpenRouterEnterpriseProvider:
             raise ModelProviderFailure(code) from None
         usage = getattr(result, "usage", None)
         used = int(getattr(usage, "total_tokens", 0) or 0)
+        detail = getattr(usage, "completion_tokens_details", None)
+        self.reported_reasoning_tokens += max(0, int(getattr(detail, "reasoning_tokens", 0) or 0))
         if used > 0:
             self.total_tokens += used
         else:
@@ -123,8 +131,14 @@ class OpenRouterEnterpriseProvider:
         choice = result.choices[0]
         message = choice.message
         if not (message.content or "").strip():
-            if getattr(choice, "finish_reason", None) == "length":
+            reason = getattr(choice, "finish_reason", None)
+            if reason == "length":
                 raise ModelProviderFailure("output_limit_reached")
+            # Never echo raw provider message or reasoning. Only allow-list
+            # finish reasons to prevent private or unexpected text in reports.
+            safe_reason = reason if reason in {"stop", "tool_calls", "content_filter"} else "unspecified"
+            self.empty_finish_reasons[safe_reason] = self.empty_finish_reasons.get(safe_reason, 0) + 1
+            self.empty_content_attempts += 1
             raise ModelProviderFailure("empty_content")
         return message
 
@@ -152,8 +166,24 @@ class OpenRouterEnterpriseProvider:
         )}
         messages = [system_message, *self._history.get(request.organization_id, []), user_message]
         recovered = False
+        recovered_empty = False
+        reasoning_enabled = True
         for attempt in range(self.max_format_retries + 1):
-            message = self._request(messages)
+            try:
+                message = self._request(messages, reasoning_enabled=reasoning_enabled)
+            except ModelProviderFailure as exc:
+                # Repair just one empty response. Retry the same actor-local
+                # observation without model reasoning, never its raw hidden output.
+                # The existing request budget is authoritative for the retry.
+                if (exc.code != "empty_content" or attempt >= self.max_format_retries
+                        or self.calls >= self.max_calls
+                        or self.total_tokens >= self.max_total_tokens):
+                    raise
+                self.empty_content_retries += 1
+                recovered_empty = True
+                reasoning_enabled = False
+                messages = [system_message, user_message]
+                continue
             try:
                 decision = _parse_decision(message.content)
             except ModelProviderFailure as exc:
@@ -179,6 +209,8 @@ class OpenRouterEnterpriseProvider:
                 continue
             if recovered:
                 self.recovered_format_errors += 1
+            if recovered_empty:
+                self.recovered_empty_content += 1
             if self.preserve_reasoning:
                 details = getattr(message, "reasoning_details", None)
                 if details is None:
