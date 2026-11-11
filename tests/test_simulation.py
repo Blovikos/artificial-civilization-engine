@@ -566,3 +566,39 @@ def test_simulation_persists_self_generated_goals_and_goal_events(tmp_path):
     restored = store.load_character(character.character_id)
     assert restored is not None
     assert any(goal.goal_id == generated[0].goal_id for goal in restored.goals)
+
+
+
+def test_character_learns_only_directly_observed_locations_and_exits(tmp_path):
+    store = SQLiteStore(tmp_path / "spatial-knowledge.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+
+    SimulationEngine(store).step(world, character)
+
+    assert character.known_location_ids == ["room"]
+    assert character.known_exits == {"room": ["garden"]}
+    restored = store.load_character(character.character_id)
+    assert restored is not None
+    assert restored.known_location_ids == ["room"]
+    assert restored.known_exits == {"room": ["garden"]}
+
+
+def test_character_learns_new_location_only_after_arriving_and_observing(tmp_path):
+    store = SQLiteStore(tmp_path / "spatial-learning.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    engine = SimulationEngine(store)
+
+    first = engine.step(world, character)
+    assert first.result.accepted is True
+    assert character.body.location_id == "garden"
+    # The destination ID was known as an exit, but its contents and exits
+    # are not learned until the character observes the destination.
+    assert character.known_location_ids == ["room"]
+    assert "garden" not in character.known_exits
+
+    second = engine.step(world, character)
+    assert second.observation.location_id == "garden"
+    assert character.known_location_ids == ["room", "garden"]
+    assert character.known_exits == {"room": ["garden"], "garden": ["room"]}
