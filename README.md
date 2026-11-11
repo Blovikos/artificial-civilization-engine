@@ -318,3 +318,8 @@ The OpenRouter adapter uses strict JSON decision parsing, a single optional boun
 ## Civilization Integration Experiment v2 (staffed economy)
 
 Use `python -m app.experiments.civilization --integrated-economy --days 90 --residents 40 --enterprises 8` to include actual employment contracts, staffed production, wage ledger transfers and market decisions alongside the existing ordinary world scheduler. This optional scenario enforces worker presence and resource/payroll constraints and audits stock changes against completed recipe inputs and outputs. The CI gate runs a short deterministic integrated smoke, **not** a completed 90-day scientific experiment. See [v2 experiment specification](docs/experiments/CIVILIZATION_INTEGRATION_V2.md).
+
+
+### Integrated economy timing and Nemotron comparison
+
+The integrated experiment now targets an **authoritative number of virtual days**, not a fixed count of agent actions: different actions advance virtual time by different durations. A manual, secret-backed [seven-day Nemotron comparison workflow](.github/workflows/civilization-nemotron-comparison.yml) runs matched deterministic and OpenRouter scenarios with the same seed and capped 3/5/10 model attempts. The real model is never called during PR CI. See [analysis of the first completed seed-77 long run](docs/experiments/ANALYSIS_SEED77_90D.md) for the previous 355-day timing confounder.
