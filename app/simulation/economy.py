@@ -673,7 +673,7 @@ class EconomicEngine:
             rows = connection.execute(
                 """SELECT stack_json FROM resource_stacks
                    WHERE world_id = ? AND location_id = ?
-                   ORDER BY resource_type, name, stack_id""",
+                   ORDER BY resource_type, stack_id""",
                 (world_id, location_id),
             ).fetchall()
         return [ResourceStack.model_validate_json(row["stack_json"]) for row in rows]
