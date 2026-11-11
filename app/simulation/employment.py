@@ -397,7 +397,7 @@ class EmploymentEngine:
         return [EmploymentContract.model_validate_json(row["contract_json"]) for row in rows]
 
     @staticmethod
-    def _release_occupied_position(connection, contract: EmploymentContract, occurred_at: datetime) -> None:
+    def _release_occupied_position(connection, contract: EmploymentContract, occurred_at: datetime, store: SQLiteStore) -> None:
         """Return exactly one active contract slot to its original public posting.
 
         Called only in the transaction changing ACTIVE -> TERMINATED. A manually
@@ -418,11 +418,13 @@ class EmploymentEngine:
         connection.execute("UPDATE job_postings SET status=?,job_json=? WHERE job_id=?",
                            (changed.status.value,changed.model_dump_json(),changed.job_id))
         if reopened:
-            connection.execute("UPDATE job_postings SET created_at=? WHERE job_id=?",
-                               (occurred_at.isoformat(),job.job_id))
-            # Public vacancy event contains no private disciplinary or health reason.
-            connection.execute("UPDATE job_postings SET job_json=? WHERE job_id=?",
-                               (changed.model_dump_json(),job.job_id))
+            # The vacancy is public, but why the previous contract ended is private.
+            store._insert_event(connection,WorldEvent(
+                world_id=job.world_id,event_type=EventType.JOB_VACANCY_REOPENED,
+                occurred_at=occurred_at,actor_character_id=contract.employer_character_id,
+                location_id=job.location_id,
+                payload={"job_id":job.job_id,
+                         "available_positions":job.positions-changed.hired_count}))
 
     def terminate(
         self, contract_id: str, actor_character_id: str, occurred_at: datetime,
@@ -451,7 +453,7 @@ class EmploymentEngine:
                 "UPDATE employment_contracts SET status = ?, contract_json = ? WHERE contract_id = ?",
                 (terminated.status.value, terminated.model_dump_json(), contract_id),
             )
-            self._release_occupied_position(connection,contract,occurred_at)
+            self._release_occupied_position(connection,contract,occurred_at,self.store)
             shift_table = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'work_shifts'"
             ).fetchone()
