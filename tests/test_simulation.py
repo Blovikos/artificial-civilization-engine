@@ -321,6 +321,9 @@ def test_eat_consumes_available_food_and_reduces_hunger(tmp_path):
 
     assert step.result.accepted is True
     assert world.objects["meal"].properties["quantity"] == 1
+    restored_world = store.load_world(world.world_id)
+    assert restored_world is not None
+    assert restored_world.objects["meal"].properties["quantity"] == 1
     assert character.body.hunger == pytest.approx(0.5 + 0.03 * (300 / 3600) - 0.3)
     assert step.events[-1].payload["action_type"] == "eat"
 
