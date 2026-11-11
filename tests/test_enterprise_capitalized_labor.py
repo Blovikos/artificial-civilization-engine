@@ -53,6 +53,8 @@ def test_paid_procurement_plus_paid_labor_is_valued_and_sold_exactly(tmp_path):
     produced=next(s for s in orgs.list_resources(buyer.organization_id) if s.resource_type=="flour")
     assert produced.inventory_cost_minor==170
     listing=market.post_offer(buyer.organization_id,"buyer",produced.stack_id,4,60,world.simulation_time)
+    intruder_wallet=econ.create_wallet(world.world_id,"intruder","RUB")
+    econ.fund_wallet(system.account_id,intruder_wallet.account_id,500,"fund-intruder",now)
     a=market.purchase(listing.offer_id,"customer",1,world.simulation_time,"sell-one")
     b=market.purchase(listing.offer_id,"intruder",3,world.simulation_time,"sell-three")
     assert a.seller_inventory_cost_minor+b.seller_inventory_cost_minor==170
