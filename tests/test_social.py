@@ -3,7 +3,7 @@ from app.simulation.social import (
     SocialClaim,
     SocialInformationEngine,
     ClaimEvaluator,
-    TestimonyVerdict,
+    ClaimVerdict,
     TrustModel,
 )
 
@@ -56,11 +56,11 @@ def test_testimony_evaluation_distinguishes_support_conflict_and_unknown():
         character, SocialClaim("market", "is_open", "true")
     )
 
-    assert contradicted.verdict == TestimonyVerdict.CONTRADICTED
+    assert contradicted.verdict == ClaimVerdict.CONTRADICTED
     assert contradicted.conflicting_belief_ids == (character.beliefs[0].belief_id,)
-    assert corroborated.verdict == TestimonyVerdict.CORROBORATED
+    assert corroborated.verdict == ClaimVerdict.CORROBORATED
     assert corroborated.matching_belief_ids == (character.beliefs[0].belief_id,)
-    assert unknown.verdict == TestimonyVerdict.UNKNOWN
+    assert unknown.verdict == ClaimVerdict.UNKNOWN
 
 
 def test_trust_updates_from_verified_outcomes_and_is_idempotent():
