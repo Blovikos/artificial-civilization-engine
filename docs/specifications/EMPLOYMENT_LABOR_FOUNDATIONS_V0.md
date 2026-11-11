@@ -1,5 +1,7 @@
 # Employment & Labor Foundations v0
 
+> **Implementation note:** This document describes the initial autonomous labor layer. Work is now also executed through the authoritative simulation action pipeline, with recurring shifts, attendance, breaks, bounded overtime, and atomic payroll/time progression. For current behavior and limitations, see [Labor Time, Shifts & Attendance v0](LABOR_TIME_SHIFTS_ATTENDANCE_V0.md).
+
 **Status:** Implemented experimental foundation  
 **Scope:** Local job postings, voluntary applications, skill requirements, employer decisions, employment contracts, explicit work records, and funded payroll.
 
