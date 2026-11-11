@@ -39,5 +39,6 @@ def summarize_local_opportunities(request: EnterpriseRequest) -> dict:
                                 "resource_type":offer.resource_type,
                                 "unit_price_minor":offer.unit_price_minor,
                                 "note":"Buy only if this input benefits your organization."})
-    return {"possible_actions":options[:8],
+    return {"visible_local_demand":request.local_demand,
+            "possible_actions":options[:8],
             "reason":"Candidates use known stock and public local offers only; no_action remains valid."}
