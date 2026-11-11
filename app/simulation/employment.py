@@ -385,6 +385,31 @@ class EmploymentEngine:
                 "UPDATE employment_contracts SET status = ?, contract_json = ? WHERE contract_id = ?",
                 (terminated.status.value, terminated.model_dump_json(), contract_id),
             )
+            shift_table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'work_shifts'"
+            ).fetchone()
+            if shift_table is not None:
+                shift_rows = connection.execute(
+                    "SELECT shift_json FROM work_shifts WHERE contract_id = ? AND status IN ('scheduled', 'active')",
+                    (contract_id,),
+                ).fetchall()
+                for shift_row in shift_rows:
+                    shift = WorkShift.model_validate_json(shift_row["shift_json"])
+                    cancelled_shift = shift.model_copy(update={
+                        "status": WorkShiftStatus.CANCELLED,
+                        "clocked_out_at": occurred_at,
+                    })
+                    connection.execute(
+                        "UPDATE work_shifts SET status = ?, shift_json = ? WHERE shift_id = ?",
+                        (cancelled_shift.status.value, cancelled_shift.model_dump_json(), shift.shift_id),
+                    )
+                    self.store._insert_event(connection, WorldEvent(
+                        world_id=contract.world_id, event_type=EventType.WORK_SHIFT_CANCELLED,
+                        occurred_at=occurred_at, actor_character_id=actor_character_id,
+                        location_id=contract.location_id,
+                        payload={"shift_id": shift.shift_id, "contract_id": contract_id,
+                                 "reason": "employment_terminated"},
+                    ))
             self.store._insert_event(connection, WorldEvent(
                 world_id=contract.world_id, event_type=EventType.EMPLOYMENT_TERMINATED,
                 occurred_at=occurred_at, actor_character_id=actor_character_id,
