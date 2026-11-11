@@ -65,3 +65,8 @@ See [the product charter](docs/PRODUCT_CHARTER.md) and [the architecture overvie
 ## Simulation time
 
 The current prototype uses a deterministic virtual clock. Each successfully committed simulation step advances the world by one minute by default. See [Simulation Time v0](docs/specifications/SIMULATION_TIME_V0.md).
+
+
+## Action durations
+
+Actions can consume different amounts of virtual time. Route-specific movement durations are configured in location properties. See [Action Duration v0](docs/specifications/ACTION_DURATION_V0.md).

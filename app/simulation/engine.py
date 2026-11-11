@@ -103,6 +103,7 @@ class ActionExecution:
 
     result: ActionResult
     event: WorldEvent | None = None
+    duration_seconds: int | None = None
 
 
 class ActionExecutor:
@@ -132,7 +133,7 @@ class ActionExecutor:
                 action_id=proposal.action_id,
                 accepted=True,
                 reason="Character waits; no world position changed.",
-            ))
+            ), duration_seconds=world.tick_duration_seconds)
 
         if proposal.action_type != "move":
             return ActionExecution(ActionResult(
@@ -164,13 +165,29 @@ class ActionExecutor:
                 reason="Destination is not reachable from the current location.",
             ))
 
+        travel_times = current_location.properties.get("travel_durations_seconds", {})
+        if not isinstance(travel_times, dict):
+            return ActionExecution(ActionResult(
+                action_id=proposal.action_id,
+                accepted=False,
+                reason="Location travel_durations_seconds must be a mapping.",
+            ))
+        duration_seconds = travel_times.get(destination_id, world.tick_duration_seconds)
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds < 1:
+            return ActionExecution(ActionResult(
+                action_id=proposal.action_id,
+                accepted=False,
+                reason="Travel duration must be a positive integer number of seconds.",
+            ))
+
         previous_location_id = character.body.location_id
         character.body.location_id = destination_id
+        completion_time = world.simulation_time + timedelta(seconds=duration_seconds)
         event = WorldEvent(
             world_id=world.world_id,
             event_type=EventType.ACTION_EXECUTED,
             actor_character_id=character.character_id,
-            occurred_at=world.simulation_time,
+            occurred_at=completion_time,
             location_id=destination_id,
             payload={
                 "action_id": proposal.action_id,
@@ -184,9 +201,9 @@ class ActionExecutor:
             accepted=True,
             reason="Movement completed.",
             resulting_event_ids=[event.event_id],
-            completed_at=world.simulation_time + timedelta(seconds=world.tick_duration_seconds),
+            completed_at=completion_time,
         )
-        return ActionExecution(result=result, event=event)
+        return ActionExecution(result=result, event=event, duration_seconds=duration_seconds)
 
 
 @dataclass
@@ -292,9 +309,9 @@ class SimulationEngine:
             working_world, working_character, selected_proposal
         )
         result = execution.result
-        result.completed_at = working_world.simulation_time + timedelta(
-            seconds=working_world.tick_duration_seconds
-        )
+        duration_seconds = execution.duration_seconds or working_world.tick_duration_seconds
+        completion_time = working_world.simulation_time + timedelta(seconds=duration_seconds)
+        result.completed_at = completion_time
 
         if result.accepted and execution.event is not None:
             events.append(execution.event)
@@ -306,8 +323,8 @@ class SimulationEngine:
                     f"to {execution.event.payload['to_location_id']}."
                 ),
                 event_id=execution.event.event_id,
-                occurred_at=working_world.simulation_time,
-                recorded_at=working_world.simulation_time,
+                occurred_at=completion_time,
+                recorded_at=completion_time,
             )
             working_character.memory_ids.append(movement_memory.memory_id)
             memories.append(movement_memory)
@@ -326,9 +343,7 @@ class SimulationEngine:
 
         # A successful step advances virtual time by one configured tick.
         # All observations/events/memories above belong to the step's start time.
-        working_world.simulation_time += timedelta(
-            seconds=working_world.tick_duration_seconds
-        )
+        working_world.simulation_time = completion_time
         working_world.simulation_tick += 1
 
         # One transaction covers snapshots, event history, memories and the

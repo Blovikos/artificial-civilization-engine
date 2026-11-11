@@ -23,7 +23,10 @@ def build_world_and_character():
         location_id="room",
         name="Room",
         description="A quiet room.",
-        properties={"exits": ["garden"]},
+        properties={
+            "exits": ["garden"],
+            "travel_durations_seconds": {"garden": 600},
+        },
     )
     garden = Location(
         location_id="garden",
@@ -206,10 +209,12 @@ def test_successful_step_advances_virtual_clock_by_one_tick(tmp_path):
     step = SimulationEngine(store).step(world, character)
 
     assert world.simulation_tick == 1
-    assert world.simulation_time == start_time + timedelta(minutes=1)
+    assert world.simulation_time == start_time + timedelta(minutes=10)
     assert step.observation.observed_at == start_time
-    assert all(event.occurred_at == start_time for event in step.events)
-    assert all(memory.occurred_at == start_time for memory in step.memories)
+    assert all(event.occurred_at == start_time for event in step.events[:-1])
+    assert step.events[-1].occurred_at == start_time + timedelta(minutes=10)
+    assert step.memories[0].occurred_at == start_time
+    assert step.memories[1].occurred_at == start_time + timedelta(minutes=10)
     assert step.result.completed_at == world.simulation_time
 
     restored = store.load_world(world.world_id)
@@ -264,3 +269,32 @@ def test_failed_step_does_not_advance_live_world_clock(tmp_path):
 
     assert world.simulation_time == original_time
     assert world.simulation_tick == original_tick
+
+
+
+def test_move_uses_travel_duration_defined_by_world_rules(tmp_path):
+    store = SQLiteStore(tmp_path / "travel-duration.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    start = world.simulation_time
+
+    step = SimulationEngine(store).step(world, character)
+
+    assert step.result.accepted is True
+    assert step.result.completed_at == start + timedelta(minutes=10)
+    assert step.events[-1].occurred_at == step.result.completed_at
+    assert world.simulation_time == step.result.completed_at
+
+
+def test_invalid_travel_duration_rejects_move_without_mutation(tmp_path):
+    store = SQLiteStore(tmp_path / "invalid-duration.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    world.locations["room"].properties["travel_durations_seconds"] = {"garden": -10}
+
+    step = SimulationEngine(store).step(world, character)
+
+    assert step.result.accepted is False
+    assert "positive integer" in step.result.reason
+    assert character.body.location_id == "room"
+    assert world.simulation_time == datetime(2026, 1, 1, 9, 1, tzinfo=timezone.utc)
