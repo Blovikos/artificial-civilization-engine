@@ -66,3 +66,38 @@ def test_world_scheduler_restores_round_robin_cursor_after_restart(tmp_path):
     second = restarted_scheduler.run_tick(world, [alice, bob])
     assert second.acting_character_id == "bob"
     assert store.load_scheduler_cursor("w") == "alice"
+
+
+
+def test_world_scheduler_advances_age_and_records_stage_changes_for_all(tmp_path):
+    store = SQLiteStore(tmp_path / "biology-world.sqlite3")
+    store.initialize()
+    world = WorldState(
+        world_id="biology-world",
+        name="Biology world",
+        tick_duration_seconds=864,
+        locations={"room": Location(location_id="room", name="Room")},
+        properties={"life_stage_thresholds_days": {"newborn": 0, "adult": 10}},
+    )
+    alice = CharacterState(
+        character_id="alice", world_id=world.world_id, name="Alice",
+        body=BodyState(location_id="room", age_days=9.99, life_stage="newborn"),
+    )
+    bob = CharacterState(
+        character_id="bob", world_id=world.world_id, name="Bob",
+        body=BodyState(location_id="room", age_days=9.99, life_stage="newborn"),
+    )
+
+    result = WorldSimulationScheduler(SimulationEngine(store)).run_tick(world, [alice, bob])
+
+    assert alice.body.age_days == 10.0
+    assert bob.body.age_days == 10.0
+    assert alice.body.life_stage == "adult"
+    assert bob.body.life_stage == "adult"
+    transitions = [
+        event for event in result.step.events
+        if event.event_type.value == "biology.life_stage_changed"
+    ]
+    assert {event.actor_character_id for event in transitions} == {"alice", "bob"}
+    persisted = store.list_events(world.world_id)
+    assert len([event for event in persisted if event.event_type.value == "biology.life_stage_changed"]) == 2
