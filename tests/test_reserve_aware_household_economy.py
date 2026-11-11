@@ -7,6 +7,7 @@ from app.domain.enterprise import EnterpriseDecision, EnterpriseOfferStatus
 from app.simulation.enterprise import EnterpriseError
 from app.simulation.enterprise_intentions import summarize_local_opportunities
 from app.simulation.household_market import HouseholdDemandMarket
+from app.simulation.enterprise_strategy import RuleBasedEnterpriseProvider, StrategyPolicy
 from test_enterprise_operations import scenario
 
 
@@ -37,6 +38,12 @@ def test_reserved_inventory_and_own_offers_visible_without_private_data(tmp_path
     suggestions=summarize_local_opportunities(choose.request)
     listing=next(x for x in suggestions["possible_actions"] if x["action"]=="list")
     assert listing["maximum_unreserved_quantity"]==8
+    policy=RuleBasedEnterpriseProvider({seller.organization_id:StrategyPolicy(
+        target_resources={"grain":0},sale_prices_minor={"grain":65},
+        max_offer_quantity=100)})
+    determined=policy.decide(choose.request)
+    assert determined.action=="list"
+    assert determined.quantity==8
     assert "buyer_character_id" not in str(choose.request.model_dump())
     assert "customer" not in str(choose.request.model_dump())
     # Engine retains authoritative checks irrespective of bounded provider cues.
