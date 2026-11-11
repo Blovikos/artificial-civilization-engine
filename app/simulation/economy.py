@@ -108,11 +108,17 @@ class EconomicEngine:
                     world_id TEXT NOT NULL,
                     location_id TEXT NOT NULL,
                     owner_character_id TEXT,
+                    is_carried INTEGER NOT NULL DEFAULT 1,
                     resource_type TEXT NOT NULL,
                     quantity INTEGER NOT NULL CHECK(quantity > 0),
                     stack_json TEXT NOT NULL
                 )
             """)
+            resource_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(resource_stacks)")
+            }
+            if "is_carried" not in resource_columns:
+                connection.execute("ALTER TABLE resource_stacks ADD COLUMN is_carried INTEGER NOT NULL DEFAULT 1")
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_resource_inventory_owner_location
                 ON resource_stacks(world_id, owner_character_id, location_id, resource_type)
@@ -609,10 +615,10 @@ class EconomicEngine:
             connection.execute(
                 """INSERT INTO resource_stacks(
                     stack_id, world_id, location_id, owner_character_id,
-                    resource_type, quantity, stack_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    resource_type, quantity, stack_json, is_carried
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (stack.stack_id, world_id, location_id, owner_character_id,
-                 resource_type, quantity, stack.model_dump_json()),
+                 resource_type, quantity, stack.model_dump_json(), int(stack.is_carried)),
             )
             self.store._insert_event(connection, WorldEvent(
                 world_id=world_id, event_type=EventType.RESOURCE_STACK_CREATED,
@@ -709,7 +715,7 @@ class EconomicEngine:
                 transferred = ResourceStack.model_validate({
                     **stack.model_dump(mode="python"),
                     "owner_character_id": receiver_character_id,
-                    "updated_at": now,
+                    "is_carried": True, "updated_at": now,
                 })
                 connection.execute(
                     "UPDATE resource_stacks SET owner_character_id = ?, stack_json = ? WHERE stack_id = ?",
@@ -725,7 +731,7 @@ class EconomicEngine:
                     **stack.model_dump(mode="python"),
                     "stack_id": new_id(), "quantity": quantity,
                     "owner_character_id": receiver_character_id,
-                    "created_at": now, "updated_at": now,
+                    "is_carried": True, "created_at": now, "updated_at": now,
                 })
                 connection.execute(
                     "UPDATE resource_stacks SET quantity = ?, stack_json = ? WHERE stack_id = ?",
@@ -792,6 +798,12 @@ class EconomicEngine:
             ).fetchone()["quantity"]
             if quantity + reserved > stack.quantity:
                 raise EconomicError("Offer quantity exceeds unreserved stack quantity.")
+            # Listing stock places it at this location rather than carrying it away.
+            stack.is_carried = False
+            connection.execute(
+                "UPDATE resource_stacks SET is_carried = 0, stack_json = ? WHERE stack_id = ?",
+                (stack.model_dump_json(), stack.stack_id),
+            )
             offer = ResourceOffer(
                 world_id=world_id, seller_character_id=seller_character_id,
                 seller_account_id=seller_account_id, stack_id=stack_id,
@@ -949,7 +961,7 @@ class EconomicEngine:
                 connection.execute("DELETE FROM resource_stacks WHERE stack_id = ?", (stack.stack_id,))
                 buyer_stack = ResourceStack.model_validate({
                     **stack.model_dump(mode="python"),
-                    "owner_character_id": buyer_character_id, "updated_at": now,
+                    "owner_character_id": buyer_character_id, "is_carried": True, "updated_at": now,
                 })
             else:
                 remaining = ResourceStack.model_validate({
@@ -959,7 +971,7 @@ class EconomicEngine:
                 buyer_stack = ResourceStack.model_validate({
                     **stack.model_dump(mode="python"),
                     "stack_id": new_id(), "quantity": offer.quantity,
-                    "owner_character_id": buyer_character_id, "created_at": now, "updated_at": now,
+                    "owner_character_id": buyer_character_id, "is_carried": True, "created_at": now, "updated_at": now,
                 })
                 connection.execute(
                     "UPDATE resource_stacks SET quantity = ?, stack_json = ? WHERE stack_id = ?",
@@ -968,11 +980,11 @@ class EconomicEngine:
             connection.execute(
                 """INSERT INTO resource_stacks(
                     stack_id, world_id, location_id, owner_character_id,
-                    resource_type, quantity, stack_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    resource_type, quantity, stack_json, is_carried
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (buyer_stack.stack_id, world_id, buyer_stack.location_id,
                  buyer_character_id, buyer_stack.resource_type, buyer_stack.quantity,
-                 buyer_stack.model_dump_json()),
+                 buyer_stack.model_dump_json(), 1),
             )
             offer = ResourceOffer.model_validate({
                 **offer.model_dump(mode="python"), "status": "sold",
