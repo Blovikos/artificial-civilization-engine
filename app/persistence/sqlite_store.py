@@ -332,16 +332,28 @@ class SQLiteStore:
             ))
 
 
-    def commit_message(self, message: SocialMessage, recipient: CharacterState, memory: MemoryEntry, conversation: ConversationSession | None = None) -> None:
-        """Atomically persist a delivered message, recipient memory and character snapshot."""
-        if message.world_id != recipient.world_id:
-            raise ValueError("Message and recipient must belong to the same world.")
+    def commit_message(
+        self,
+        message: SocialMessage,
+        sender: CharacterState,
+        recipient: CharacterState,
+        memory: MemoryEntry,
+        event: WorldEvent,
+        conversation: ConversationSession | None = None,
+    ) -> None:
+        """Atomically persist a message, both relationship snapshots, memory and event."""
+        if sender.world_id != recipient.world_id or message.world_id != sender.world_id:
+            raise ValueError("Message participants must belong to the same world.")
+        if sender.character_id != message.sender_character_id:
+            raise ValueError("Message sender does not match character.")
         if message.recipient_character_id != recipient.character_id:
             raise ValueError("Message recipient does not match character.")
-        if memory.character_id != recipient.character_id or memory.source_character_id != message.sender_character_id:
+        if memory.character_id != recipient.character_id or memory.source_character_id != sender.character_id:
             raise ValueError("Message memory provenance does not match participants.")
         if memory.source != MemorySource.REPORTED:
             raise ValueError("Delivered message must be stored as reported information.")
+        if event.world_id != message.world_id or event.correlation_id != message.message_id:
+            raise ValueError("Interaction event must refer to the delivered message.")
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO social_messages(message_id, world_id, sender_character_id, recipient_character_id, sent_at, message_json, conversation_id, turn_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -349,7 +361,9 @@ class SQLiteStore:
                  message.recipient_character_id, message.sent_at.isoformat(), message.model_dump_json(), message.conversation_id, message.turn_number),
             )
             self._insert_memory(connection, memory)
+            self._upsert_character(connection, sender)
             self._upsert_character(connection, recipient)
+            self._insert_event(connection, event)
             if conversation is not None:
                 connection.execute(
                     """INSERT INTO conversation_sessions(conversation_id, world_id, last_activity_at, session_json)
