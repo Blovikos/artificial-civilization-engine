@@ -144,6 +144,11 @@ def audit(store: SQLiteStore, world_id: str) -> dict:
         if any(x["quantity"]<0 for x in stacks):
             raise AssertionError("Negative resource inventory.")
         total_stock=sum(x["quantity"] for x in stacks)
+        resource_by_type={}
+        for row in stacks:
+            stack=OrganizationResourceStack.model_validate_json(row["stack_json"])
+            key=f"{stack.resource_type}:{stack.unit}"
+            resource_by_type[key]=resource_by_type.get(key,0)+stack.quantity
         completed_orders=[
             OrganizationProductionOrder.model_validate_json(row["order_json"])
             for row in c.execute(
@@ -155,16 +160,31 @@ def audit(store: SQLiteStore, world_id: str) -> dict:
             order.recipe.output_quantity-sum(input.quantity for input in order.recipe.inputs)
             for order in completed_orders
         )
+        production_delta_by_type={}
+        for order in completed_orders:
+            output=f"{order.recipe.output_resource_type}:{order.recipe.output_unit}"
+            production_delta_by_type[output]=production_delta_by_type.get(output,0)+order.recipe.output_quantity
+            for requirement in order.recipe.inputs:
+                key=f"{requirement.resource_type}:{requirement.unit}"
+                production_delta_by_type[key]=production_delta_by_type.get(key,0)-requirement.quantity
         if c.execute("SELECT 1 FROM sqlite_master WHERE name='organization_shipments'").fetchone():
             shipments=[OrganizationShipment.model_validate_json(x["shipment_json"])
                        for x in c.execute(
                            "SELECT shipment_json FROM organization_shipments WHERE world_id=?",(world_id,))]
             total_stock+=sum(s.quantity for s in shipments if s.status==ShipmentStatus.IN_TRANSIT)
+            for shipment in shipments:
+                if shipment.status==ShipmentStatus.IN_TRANSIT:
+                    key=f"{shipment.resource_type}:{shipment.unit}"
+                    resource_by_type[key]=resource_by_type.get(key,0)+shipment.quantity
         if c.execute("SELECT 1 FROM sqlite_master WHERE name='freight_agreements'").fetchone():
             freight=[FreightAgreement.model_validate_json(x["agreement_json"])
                      for x in c.execute(
                          "SELECT agreement_json FROM freight_agreements WHERE world_id=?",(world_id,))]
             total_stock+=sum(s.quantity for s in freight if s.status==FreightStatus.IN_TRANSIT)
+            for shipment in freight:
+                if shipment.status==FreightStatus.IN_TRANSIT:
+                    key=f"{shipment.resource_type}:{shipment.unit}"
+                    resource_by_type[key]=resource_by_type.get(key,0)+shipment.quantity
         population=c.execute(
             "SELECT COUNT(*) AS n FROM character_snapshots WHERE world_id=?",(world_id,)
         ).fetchone()["n"]
@@ -177,6 +197,8 @@ def audit(store: SQLiteStore, world_id: str) -> dict:
             "total_account_balance_minor":sum(x["balance_minor"] for x in accounts),
             "stock_and_transit_units":total_stock,
             "production_delta_units":production_delta_units,
+            "resources_by_type":resource_by_type,
+            "production_delta_by_type":production_delta_by_type,
             "completed_production_orders":len(completed_orders),
             "work_records":(
                 c.execute("SELECT COUNT(*) AS n FROM work_records WHERE world_id=?", (world_id,)).fetchone()["n"]
@@ -257,6 +279,14 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
                                +snapshot["production_delta_units"]-opening["production_delta_units"])
             if snapshot["stock_and_transit_units"]!=expected_inventory:
                 raise AssertionError("Commodity conservation violated.")
+            resource_types=(set(snapshot["resources_by_type"]) | set(opening["resources_by_type"])
+                            | set(snapshot["production_delta_by_type"]) | set(opening["production_delta_by_type"]))
+            for resource_type in resource_types:
+                expected=(opening["resources_by_type"].get(resource_type,0)
+                          +snapshot["production_delta_by_type"].get(resource_type,0)
+                          -opening["production_delta_by_type"].get(resource_type,0))
+                if snapshot["resources_by_type"].get(resource_type,0)!=expected:
+                    raise AssertionError("Resource conservation violated for a specific type and unit.")
             rows.append({
                 "day":(tick+1)//config.ticks_per_day,
                 "virtual_time":world.simulation_time.isoformat(),
@@ -268,6 +298,10 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     live_failed=(require_llm_decisions and (
         config.provider!="openrouter" or valid_model_responses==0
     ))
+    # CSV contains canonical JSON for the nested per-resource accounting fields.
+    for row in rows:
+        row["resources_by_type"]=json.dumps(row["resources_by_type"],sort_keys=True)
+        row["production_delta_by_type"]=json.dumps(row["production_delta_by_type"],sort_keys=True)
     columns=list(rows[0])
     with (output_dir/"daily_metrics.csv").open("w",newline="",encoding="utf-8") as fp:
         writer=csv.DictWriter(fp,fieldnames=columns)
