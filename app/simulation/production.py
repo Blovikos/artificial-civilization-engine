@@ -152,10 +152,11 @@ class ProductionEngine:
                 updated_at=world.simulation_time, idempotency_key=idempotency_key,
             )
             connection.execute(
-                """INSERT INTO production_orders(order_id, world_id, status, started_at, order_json)
-                   VALUES (?, ?, ?, ?, ?)""",
+                """INSERT INTO production_orders(
+                       order_id, world_id, status, started_at, idempotency_key, order_json
+                   ) VALUES (?, ?, ?, ?, ?, ?)""",
                 (order.order_id, world_id, order.status.value,
-                 order.started_at.isoformat(), order.model_dump_json()),
+                 order.started_at.isoformat(), idempotency_key, order.model_dump_json()),
             )
             connection.executemany(
                 "INSERT INTO production_reservations(order_id, stack_id, quantity) VALUES (?, ?, ?)",
