@@ -38,7 +38,8 @@ Expand to a handful of inhabitants:
 - observation of others;
 - information transmission and distortion;
 - [x] direct-observation ownership awareness with evidence-backed, revisable beliefs;
-- [x] persistent ownership requests with explicit owner acceptance or refusal; autonomous request/response decisions remain pending;
+- [x] persistent ownership requests with explicit owner acceptance or refusal;
+- [x] optional owner-side autonomous response decisions with private bounded context, defer/decline/accept outcomes, and persisted cooldown scheduling;
 - initiative, refusal, and silence;
 - memory of interactions;
 - independent goals and conflicting interests.
