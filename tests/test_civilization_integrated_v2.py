@@ -46,3 +46,20 @@ def test_integrated_economy_production_survives_longer_horizon_and_restart(tmp_p
         summary["initial"]["stock_and_transit_units"]+
         summary["final"]["production_delta_units"]
     )
+
+
+def test_integrated_horizon_is_virtual_days_not_action_count(tmp_path):
+    cfg=ExperimentConfig(seed=77,residents=12,enterprises=3,days=7,
+                         ticks_per_day=12,integrated_economy=True)
+    summary=run(cfg,tmp_path/"clock.sqlite3",tmp_path/"clock-report")
+    assert 7 <= summary["actual_virtual_days"] <= 8
+    assert summary["restart_performed"]
+    assert summary["scheduler_ticks_executed"] <= 7*12*4
+    assert summary["final"]["day"] >= 7
+    assert summary["final"]["virtual_days_elapsed"] <= 8
+    counts=summary["integrated_work_outcomes"]
+    assert counts["work_skipped"]==sum(counts[k] for k in (
+        "worker_absent","manager_absent","insufficient_treasury",
+        "production_unavailable","work_rejected"
+    ))
+    assert counts["work_accepted"]+counts["work_skipped"]>=7*3
