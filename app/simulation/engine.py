@@ -831,6 +831,7 @@ class SimulationEngine:
                     "age_days": working_character.body.age_days,
                     "elapsed_seconds": duration_seconds,
                 },
+                correlation_id=selected_proposal.action_id,
             ))
         effects = execution.body_effects or {}
         if "hunger_relief" in effects:
@@ -879,6 +880,7 @@ class SimulationEngine:
                             "age_days": copy.body.age_days,
                             "elapsed_seconds": duration_seconds,
                         },
+                        correlation_id=selected_proposal.action_id,
                     ))
                 other_working[participant.character_id] = copy
 
