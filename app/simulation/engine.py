@@ -454,6 +454,7 @@ class SimulationEngine:
         # Publish the committed state to the caller's objects only after commit.
         world.simulation_time = working_world.simulation_time
         world.simulation_tick = working_world.simulation_tick
+        world.objects = working_world.objects
         character.body = working_character.body
         character.memory_ids = working_character.memory_ids
 
