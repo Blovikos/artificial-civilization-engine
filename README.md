@@ -1,0 +1,57 @@
+# Artificial Civilization Engine
+
+**Artificial Civilization Engine (ACE)** is a research and engineering project exploring a persistent simulated world populated by autonomous artificial individuals and societies.
+
+The long-term objective is a world in which inhabitants can perceive their environment, accumulate individual experience, form goals and relationships, make decisions, and collectively develop social, economic, cultural, political, and technological structures.
+
+The developer defines the initial conditions and the rules of the world. The developer does **not** prescribe the world's history, social order, or destination.
+
+## Project status
+
+**Stage:** Engineering foundation / pre-prototype  
+**Version:** 0.1 (foundational documentation)  
+**Implementation status:** Not yet implemented
+
+This repository deliberately starts with a narrow technical foundation. The first prototype is an experiment, not a reduction of the long-term vision.
+
+## Core principles
+
+1. **Persistent world:** the simulation continues according to its own rules, whether or not it is being observed.
+2. **Individual continuity:** each inhabitant has a persistent identity and an individual history.
+3. **Bounded knowledge:** an inhabitant only knows what they could have perceived, learned, remembered, or inferred.
+4. **Emergent society:** institutions and social structures arise from inhabitants' actions and interactions rather than being assigned as a script.
+5. **Causal consistency:** actions have consequences governed by explicit world rules.
+6. **Separation of concerns:** the world state, biological state, cognition, social systems, and observation tools are distinct logical subsystems.
+7. **Model independence:** language models are replaceable cognitive components, not the source of truth for the simulated world.
+8. **Inspectable experiments:** state transitions and important decisions should be observable, reproducible where possible, and auditable.
+
+## What ACE is not
+
+- Not merely a chatbot or a collection of role-play agents.
+- Not a scripted story generator.
+- Not a conventional game whose inhabitants exist only to serve a player.
+- Not a claim that simulated inhabitants are conscious.
+- Not a literal, atom-by-atom simulation of reality.
+
+## First engineering milestone
+
+Build a small, testable vertical slice:
+
+`world event → perception → memory update → candidate decision → validation → state transition → event log`
+
+Initially this may involve one inhabitant and a deliberately small environment. It must demonstrate continuity, bounded knowledge, persistence, and causal state changes before the project expands in scale.
+
+## Repository map
+
+- `docs/PRODUCT_CHARTER.md` — purpose, scope, principles, and non-goals.
+- `docs/ARCHITECTURE.md` — logical architecture and simulation flow.
+- `docs/ROADMAP.md` — staged development plan.
+- `docs/decisions/` — architecture decision records.
+- `app/` — application code (initial skeleton).
+- `tests/` — automated tests.
+
+## Development philosophy
+
+Prefer a small working system over a large speculative architecture. Keep boundaries clear, write tests for important invariants, and document decisions when they become consequential. Do not introduce distributed infrastructure, costly model calls, or premature optimization before the prototype demonstrates a need.
+
+See [the product charter](docs/PRODUCT_CHARTER.md) and [the architecture overview](docs/ARCHITECTURE.md) for the current foundation.
