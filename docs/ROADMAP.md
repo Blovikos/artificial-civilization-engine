@@ -196,3 +196,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [ ] Expand from scenario-managed work and demand notices to genuine individual actor-proposed harvesting, employment and nutrition with verified multi-seed crisis recovery and sustained operating capital. [Stress findings](experiments/ANALYSIS_LOCAL_ADAPTIVE_90DAY_STRESS_V1.md).
 
 - [x] Individual replaceable local food choices and authoritative purchase/physiology; PR #29 passed Python 3.11/3.12 in Actions #43110303473. Extended 90-day scarce-input individual mode runs in standard CI. [Spec](specifications/INDIVIDUAL_HOUSEHOLD_FOOD_CHOICE_V1.md).
+
+- [ ] Individually chosen local paid work and bounded organization extraction with refusals; combined 30-day individual nutrition and conservation trial (pending CI). [Spec](specifications/INDIVIDUAL_ECONOMIC_WORK_AND_EXTRACTION_V1.md).

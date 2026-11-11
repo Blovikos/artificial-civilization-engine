@@ -13,6 +13,7 @@ from app.simulation.economy import EconomicEngine
 from app.simulation.organizations import OrganizationEngine, OrganizationError
 from app.simulation.engine import SimulationEngine
 from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.individual_economic_agency import NeedsAwareWorkProvider, WorkOpportunity, WorkChoice
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,8 @@ def seed_workplaces(store: SQLiteStore, world: WorldState,
 
 def work_opportunities(store: SQLiteStore, world: WorldState,
                        people: list[CharacterState], workplaces: list[EnterpriseWorkplace],
-                       *, day: int) -> dict[str,int]:
+                       *, day: int, individual_work: bool=False,
+                       work_provider=None) -> dict[str,int]:
     """Select bounded opportunities from observed local worker and owned inventory.
 
     This is an explicit, deterministic scenario policy. It cannot force absent
@@ -90,6 +92,7 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
     engine=SimulationEngine(store,employment_engine=EmploymentEngine(store,EconomicEngine(store)))
     person_by_id={p.character_id:p for p in people}
     outcomes={"work_accepted":0,"work_skipped":0,"orders_completed":0,
+              "voluntary_work_declines":0,
               "manager_absent":0,"worker_absent":0,"insufficient_treasury":0,
               "production_unavailable":0,"work_rejected":0}
     for job in workplaces:
@@ -115,6 +118,24 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
             outcomes[reason]+=1
             outcomes["work_skipped"]+=1
             continue
+        if individual_work:
+            with store._connect() as c:
+                personal=c.execute("""SELECT balance_minor FROM economic_accounts WHERE
+                    world_id=? AND account_type='character' AND owner_id=? AND currency='RUB'""",
+                    (world.world_id,worker.character_id)).fetchone()
+            req=WorkOpportunity(actor_id=worker.character_id,
+                location_id=worker.body.location_id,
+                workplace_location_id=facility["location_id"],
+                contract_id=job.contract_id,wage_minor=100,
+                wallet_minor=int(personal["balance_minor"]) if personal else 0,
+                hunger=worker.body.hunger,energy=worker.body.energy,
+                initiative=worker.traits.get("initiative",0.5),paid_duration_seconds=100)
+            decision=WorkChoice.model_validate(
+                (work_provider or NeedsAwareWorkProvider()).decide(req))
+            if decision.action!="work":
+                outcomes["voluntary_work_declines"]+=1
+                outcomes["work_skipped"]+=1
+                continue
         # Work is only attempted when an actually available owned resource can
         # be reserved; production start itself checks all competing claims.
         order=None
