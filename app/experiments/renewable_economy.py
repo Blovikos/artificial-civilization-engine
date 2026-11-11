@@ -96,12 +96,17 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         if world.simulation_time<scheduled:
             world.simulation_time=scheduled
             store.save_world(world)
+        care_started_at=world.simulation_time
         if recovery is not None:
             care=recovery.run_day(world,day,
                 [p for job in jobs for p in (job.manager_id,job.worker_id)])
         else:
             from app.simulation.daily_personal_recovery import RecoveryDay
             care=RecoveryDay(slept=0,declined=0,rejected=0)
+        # This already elapsed interval has been applied to everybody by
+        # SimulationEngine.step; the food-only daily needs checkpoint must
+        # charge only the rest of the virtual day.
+        already_elapsed=min(86400,int((world.simulation_time-care_started_at).total_seconds()))
         regenerated=harvested=0
         skipped_extraction=0
         for job,source_id in sources:
@@ -133,7 +138,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 harvested+=receipt.quantity
             else:
                 skipped_extraction+=1
-        needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time)
+        needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time,
+            already_elapsed_seconds=already_elapsed)
         persons=[store.load_character(f"resident-{i:03d}") for i in range(12)]
         labor=work_opportunities(store,world,persons,jobs,day=day,
             individual_work=individual_work_and_harvest,discipline=discipline)
