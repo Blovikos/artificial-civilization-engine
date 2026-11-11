@@ -149,7 +149,7 @@ class LaborDiscipline:
                 c.execute("""UPDATE employment_contracts SET status=?,contract_json=?
                     WHERE contract_id=?""",
                     (EmploymentStatus.TERMINATED.value,changed.model_dump_json(),contract_id))
-                EmploymentEngine._release_occupied_position(c,contract,at)
+                EmploymentEngine._release_occupied_position(c,contract,at,self.store)
                 if c.execute("""SELECT 1 FROM sqlite_master
                     WHERE type='table' AND name='work_shifts'""").fetchone():
                     rows=c.execute("""SELECT shift_json FROM work_shifts
