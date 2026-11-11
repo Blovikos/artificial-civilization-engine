@@ -293,4 +293,6 @@ class OwnershipRequestEngine:
         world.objects = working_world.objects
         owner.memory_ids = working_owner.memory_ids
         requester.memory_ids = working_requester.memory_ids
+        owner.relationships = working_owner.relationships
+        requester.relationships = working_requester.relationships
         return request
