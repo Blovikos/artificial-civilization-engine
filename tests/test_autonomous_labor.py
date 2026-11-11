@@ -246,3 +246,20 @@ def test_work_action_replay_does_not_duplicate_payroll_or_elapsed_time(tmp_path)
     assert employment.get_contract(contract.contract_id).accrued_work_seconds == 1800
     assert economy_wallet(store, worker.character_id) == 600
     assert len(employment.list_work_records(contract.contract_id)) == 1
+
+
+def test_employer_review_is_not_suppressed_by_worker_cooldown(tmp_path):
+    store, world, employer, worker, employment, job, now = setup(tmp_path)
+    provider = ScriptedLaborProvider(
+        worker_decisions=[WorkerLaborDecision(action="no_action")],
+        employer_decisions=[EmployerLaborDecision(action="accept")],
+    )
+    scheduler = AutonomousLaborScheduler(store, employment, provider)
+    scheduler.run_cycle(world, [employer, worker])
+    application = employment.apply(world.world_id, worker.character_id, job.job_id, now + timedelta(minutes=1))
+    world.simulation_time = now + timedelta(minutes=1)
+
+    results = scheduler.run_cycle(world, [employer, worker])
+
+    assert any(item.role == "worker" and item.status == "cooldown" for item in results)
+    assert any(item.role == "employer" and item.status == "hired" for item in results)
