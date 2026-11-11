@@ -16,6 +16,7 @@ class WorldTickResult:
     step: SimulationStep
     social_results: list[SocialScheduleResult]
     ownership_response_results: list[OwnershipResponseScheduleResult] = field(default_factory=list)
+    social_mobility_results: list[SocialMobilityResult] = field(default_factory=list)
 
 
 class WorldSimulationScheduler:
@@ -26,10 +27,12 @@ class WorldSimulationScheduler:
         engine: SimulationEngine,
         social_scheduler: SocialScheduler | None = None,
         ownership_response_scheduler: OwnershipResponseScheduler | None = None,
+        social_mobility_scheduler: SocialMobilityScheduler | None = None,
     ):
         self.engine = engine
         self.social_scheduler = social_scheduler
         self.ownership_response_scheduler = ownership_response_scheduler
+        self.social_mobility_scheduler = social_mobility_scheduler
         self._next_character_id_by_world: dict[str, str | None] = {}
         self._loaded_world_ids: set[str] = set()
 
@@ -62,4 +65,8 @@ class WorldSimulationScheduler:
             self.ownership_response_scheduler.run_cycle(world, characters)
             if self.ownership_response_scheduler else []
         )
-        return WorldTickResult(actor.character_id, step, social, ownership_responses)
+        mobility = (
+            self.social_mobility_scheduler.run_cycle(world, characters)
+            if self.social_mobility_scheduler else []
+        )
+        return WorldTickResult(actor.character_id, step, social, ownership_responses, mobility)
