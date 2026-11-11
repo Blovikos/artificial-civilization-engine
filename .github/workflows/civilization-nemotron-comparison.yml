@@ -1,12 +1,7 @@
-name: Civilization v2 RouterAI paid model comparison (explicit manual or one-shot)
+name: Civilization v2 RouterAI paid model comparison (manual)
 
 on:
-  # Single explicitly authorized paid evaluation. A normal code push cannot
-  # match this one-time marker. Remove this trigger after the run.
-  push:
-    branches: [main]
-    paths:
-      - .github/experiment-triggers/routerai-qwen-paid-seed77-7d-once.txt
+  # Paid calls require an explicit workflow dispatch.
   workflow_dispatch:
     inputs:
       max_calls:
