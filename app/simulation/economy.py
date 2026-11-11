@@ -499,10 +499,13 @@ class EconomicEngine:
                 raise EconomicError("Ledger transaction is not balanced.")
             item.owner_character_id = buyer_character_id
             self.store._upsert_world(connection, world)
-            offer.status = MarketOfferStatus.SOLD
-            offer.resolved_at = world.simulation_time
-            offer.buyer_character_id = buyer_character_id
-            offer.transaction_id = transaction.transaction_id
+            offer = MarketOffer.model_validate({
+                **offer.model_dump(mode="python"),
+                "status": MarketOfferStatus.SOLD,
+                "resolved_at": world.simulation_time,
+                "buyer_character_id": buyer_character_id,
+                "transaction_id": transaction.transaction_id,
+            })
             connection.execute(
                 "UPDATE market_offers SET status = ?, offer_json = ? WHERE offer_id = ? AND status = 'active'",
                 (offer.status.value, offer.model_dump_json(), offer.offer_id),
