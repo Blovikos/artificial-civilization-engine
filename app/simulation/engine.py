@@ -739,6 +739,9 @@ class ActionExecutor:
             duration = proposal.parameters.get("duration_seconds")
             intensity = proposal.parameters.get("intensity", 0.5)
             shift_id = proposal.parameters.get("shift_id")
+            production_order_id = proposal.parameters.get("production_order_id")
+            if production_order_id is not None and (not isinstance(production_order_id, str) or not production_order_id.strip()):
+                return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="Invalid production order ID.", failure_code="invalid_production_order"))
             if not isinstance(contract_id, str) or not contract_id.strip():
                 return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="Work requires a contract_id.", failure_code="invalid_contract"))
             if isinstance(duration, bool) or not isinstance(duration, int) or not 1 <= duration <= 24 * 3600:
@@ -770,7 +773,8 @@ class ActionExecutor:
                     "worker_character_id": character.character_id,
                     "duration_seconds": duration, "occurred_at": completion_time,
                     "idempotency_key": f"simulation-work:{proposal.action_id}",
-                    "shift_id": shift_id},
+                    "shift_id": shift_id,
+                    "production_order_id": production_order_id},
             )
 
         if proposal.action_type == "work_break":

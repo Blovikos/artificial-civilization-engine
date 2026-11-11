@@ -225,69 +225,74 @@ class OrganizationEngine:
         return [OrganizationProductionOrder.model_validate_json(r["order_json"]) for r in rows]
 
     def contribute_labor(self,order_id,character_id,duration_seconds,occurred_at,idempotency_key):
-        if isinstance(duration_seconds,bool) or not isinstance(duration_seconds,int) or not 0<duration_seconds<=86400:
-            raise OrganizationError("Labor duration must be between 1 second and 24 hours.")
-        if not idempotency_key:raise OrganizationError("Labor idempotency key is required.")
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            old=c.execute("SELECT contribution_json FROM organization_labor_contributions WHERE order_id=? AND idempotency_key=?",(order_id,idempotency_key)).fetchone()
-            if old:
-                contribution=OrganizationLaborContribution.model_validate_json(old["contribution_json"])
-                return self.get_order(order_id),contribution
-            r=c.execute("SELECT order_json FROM organization_production_orders WHERE order_id=?",(order_id,)).fetchone()
-            if not r:raise OrganizationError("Production order does not exist.")
-            o=OrganizationProductionOrder.model_validate_json(r["order_json"])
-            if o.status!=OrganizationProductionStatus.ACTIVE:raise OrganizationError("Production order is not active.")
-            self._member(c,o.organization_id,character_id)
-            fr=c.execute("SELECT facility_json FROM organization_facilities WHERE facility_id=? AND active=1",(o.facility_id,)).fetchone()
-            if not fr:raise OrganizationError("Production facility is inactive.")
-            f=OrganizationFacility.model_validate_json(fr["facility_json"])
-            cr=c.execute("SELECT state_json FROM character_snapshots WHERE world_id=? AND character_id=?",(o.world_id,character_id)).fetchone()
-            if not cr:raise OrganizationError("Worker is not persisted in this world.")
-            worker=CharacterState.model_validate_json(cr["state_json"])
-            if worker.body.location_id!=f.location_id:raise OrganizationError("Worker must be physically present at the facility.")
-            skill=1.0
-            if o.required_skill:
-                skill=float(worker.skills.get(o.required_skill,0.0))
-                if skill<o.minimum_skill_level:raise OrganizationError("Worker does not meet the required skill level.")
-            credited=min(max(1,int(duration_seconds*(0.5+skill))),o.required_labor_seconds-o.completed_labor_seconds)
-            contribution=OrganizationLaborContribution(world_id=o.world_id,organization_id=o.organization_id,
-             order_id=order_id,character_id=character_id,duration_seconds=duration_seconds,
-             credited_labor_seconds=credited,occurred_at=occurred_at,idempotency_key=idempotency_key)
-            total=o.completed_labor_seconds+credited;done=total==o.required_labor_seconds
-            changed=OrganizationProductionOrder.model_validate({**o.model_dump(mode="python"),
-             "completed_labor_seconds":total,"updated_at":occurred_at,
-             "status":OrganizationProductionStatus.COMPLETED if done else OrganizationProductionStatus.ACTIVE,
-             "completed_at":occurred_at if done else None})
-            c.execute("UPDATE organization_production_orders SET status=?,order_json=? WHERE order_id=?",(changed.status.value,changed.model_dump_json(),order_id))
-            c.execute("INSERT INTO organization_labor_contributions VALUES(?,?,?,?,?)",
-             (contribution.contribution_id,o.world_id,order_id,idempotency_key,contribution.model_dump_json()))
-            self.store._insert_event(c,WorldEvent(world_id=o.world_id,event_type=EventType.ORGANIZATION_LABOR_CONTRIBUTED,
+            return self.contribute_labor_in_transaction(c,order_id,character_id,duration_seconds,occurred_at,idempotency_key)
+
+    def contribute_labor_in_transaction(self,c,order_id,character_id,duration_seconds,occurred_at,idempotency_key):
+        """Credit production in the same transaction as authoritative work/payroll."""
+        if isinstance(duration_seconds,bool) or not isinstance(duration_seconds,int) or not 0<duration_seconds<=86400:
+            raise OrganizationError("Labor duration must be between 1 second and 24 hours.")
+        if not idempotency_key:
+            raise OrganizationError("Labor idempotency key is required.")
+        old=c.execute("SELECT contribution_json FROM organization_labor_contributions WHERE order_id=? AND idempotency_key=?",(order_id,idempotency_key)).fetchone()
+        if old:
+            contribution=OrganizationLaborContribution.model_validate_json(old["contribution_json"])
+            return OrganizationProductionOrder.model_validate_json(c.execute("SELECT order_json FROM organization_production_orders WHERE order_id=?", (order_id,)).fetchone()["order_json"]), contribution
+        r=c.execute("SELECT order_json FROM organization_production_orders WHERE order_id=?",(order_id,)).fetchone()
+        if not r:raise OrganizationError("Production order does not exist.")
+        o=OrganizationProductionOrder.model_validate_json(r["order_json"])
+        if o.status!=OrganizationProductionStatus.ACTIVE:raise OrganizationError("Production order is not active.")
+        self._member(c,o.organization_id,character_id)
+        fr=c.execute("SELECT facility_json FROM organization_facilities WHERE facility_id=? AND active=1",(o.facility_id,)).fetchone()
+        if not fr:raise OrganizationError("Production facility is inactive.")
+        f=OrganizationFacility.model_validate_json(fr["facility_json"])
+        cr=c.execute("SELECT state_json FROM character_snapshots WHERE world_id=? AND character_id=?",(o.world_id,character_id)).fetchone()
+        if not cr:raise OrganizationError("Worker is not persisted in this world.")
+        worker=CharacterState.model_validate_json(cr["state_json"])
+        if worker.body.location_id!=f.location_id:raise OrganizationError("Worker must be physically present at the facility.")
+        skill=1.0
+        if o.required_skill:
+            skill=float(worker.skills.get(o.required_skill,0.0))
+            if skill<o.minimum_skill_level:raise OrganizationError("Worker does not meet the required skill level.")
+        credited=min(max(1,int(duration_seconds*(0.5+skill))),o.required_labor_seconds-o.completed_labor_seconds)
+        contribution=OrganizationLaborContribution(world_id=o.world_id,organization_id=o.organization_id,
+         order_id=order_id,character_id=character_id,duration_seconds=duration_seconds,
+         credited_labor_seconds=credited,occurred_at=occurred_at,idempotency_key=idempotency_key)
+        total=o.completed_labor_seconds+credited;done=total==o.required_labor_seconds
+        changed=OrganizationProductionOrder.model_validate({**o.model_dump(mode="python"),
+         "completed_labor_seconds":total,"updated_at":occurred_at,
+         "status":OrganizationProductionStatus.COMPLETED if done else OrganizationProductionStatus.ACTIVE,
+         "completed_at":occurred_at if done else None})
+        c.execute("UPDATE organization_production_orders SET status=?,order_json=? WHERE order_id=?",(changed.status.value,changed.model_dump_json(),order_id))
+        c.execute("INSERT INTO organization_labor_contributions VALUES(?,?,?,?,?)",
+         (contribution.contribution_id,o.world_id,order_id,idempotency_key,contribution.model_dump_json()))
+        self.store._insert_event(c,WorldEvent(world_id=o.world_id,event_type=EventType.ORGANIZATION_LABOR_CONTRIBUTED,
+         occurred_at=occurred_at,actor_character_id=character_id,location_id=f.location_id,
+         payload={"organization_id":o.organization_id,"order_id":order_id,"duration_seconds":duration_seconds,
+          "credited_labor_seconds":credited,"completed_labor_seconds":total,"required_labor_seconds":o.required_labor_seconds}))
+        if done:
+            rows=c.execute("SELECT stack_id,quantity FROM organization_production_reservations WHERE order_id=?",(order_id,)).fetchall()
+            for res in rows:
+                sr=c.execute("SELECT stack_json FROM organization_resources WHERE stack_id=?",(res["stack_id"],)).fetchone()
+                if not sr:raise OrganizationError("Reserved organization stock disappeared.")
+                s=OrganizationResourceStack.model_validate_json(sr["stack_json"]);left=s.quantity-int(res["quantity"])
+                if left<0:raise OrganizationError("Reserved organization stock is insufficient.")
+                if left:
+                    changed_stack=s.model_copy(update={"quantity":left,"updated_at":occurred_at})
+                    c.execute("UPDATE organization_resources SET quantity=?,stack_json=? WHERE stack_id=?",(left,changed_stack.model_dump_json(),s.stack_id))
+                else:c.execute("DELETE FROM organization_resources WHERE stack_id=?",(s.stack_id,))
+            c.execute("DELETE FROM organization_production_reservations WHERE order_id=?",(order_id,))
+            out=OrganizationResourceStack(world_id=o.world_id,organization_id=o.organization_id,
+             location_id=f.location_id,resource_type=o.recipe.output_resource_type,name=o.recipe.output_name,
+             quantity=o.recipe.output_quantity,unit=o.recipe.output_unit,created_at=occurred_at,updated_at=occurred_at)
+            c.execute("INSERT INTO organization_resources VALUES(?,?,?,?,?,?,?)",
+             (out.stack_id,out.world_id,out.organization_id,out.location_id,out.resource_type,out.quantity,out.model_dump_json()))
+            self.store._insert_event(c,WorldEvent(world_id=o.world_id,event_type=EventType.ORGANIZATION_PRODUCTION_COMPLETED,
              occurred_at=occurred_at,actor_character_id=character_id,location_id=f.location_id,
-             payload={"organization_id":o.organization_id,"order_id":order_id,"duration_seconds":duration_seconds,
-              "credited_labor_seconds":credited,"completed_labor_seconds":total,"required_labor_seconds":o.required_labor_seconds}))
-            if done:
-                rows=c.execute("SELECT stack_id,quantity FROM organization_production_reservations WHERE order_id=?",(order_id,)).fetchall()
-                for res in rows:
-                    sr=c.execute("SELECT stack_json FROM organization_resources WHERE stack_id=?",(res["stack_id"],)).fetchone()
-                    if not sr:raise OrganizationError("Reserved organization stock disappeared.")
-                    s=OrganizationResourceStack.model_validate_json(sr["stack_json"]);left=s.quantity-int(res["quantity"])
-                    if left<0:raise OrganizationError("Reserved organization stock is insufficient.")
-                    if left:
-                        changed_stack=s.model_copy(update={"quantity":left,"updated_at":occurred_at})
-                        c.execute("UPDATE organization_resources SET quantity=?,stack_json=? WHERE stack_id=?",(left,changed_stack.model_dump_json(),s.stack_id))
-                    else:c.execute("DELETE FROM organization_resources WHERE stack_id=?",(s.stack_id,))
-                c.execute("DELETE FROM organization_production_reservations WHERE order_id=?",(order_id,))
-                out=OrganizationResourceStack(world_id=o.world_id,organization_id=o.organization_id,
-                 location_id=f.location_id,resource_type=o.recipe.output_resource_type,name=o.recipe.output_name,
-                 quantity=o.recipe.output_quantity,unit=o.recipe.output_unit,created_at=occurred_at,updated_at=occurred_at)
-                c.execute("INSERT INTO organization_resources VALUES(?,?,?,?,?,?,?)",
-                 (out.stack_id,out.world_id,out.organization_id,out.location_id,out.resource_type,out.quantity,out.model_dump_json()))
-                self.store._insert_event(c,WorldEvent(world_id=o.world_id,event_type=EventType.ORGANIZATION_PRODUCTION_COMPLETED,
-                 occurred_at=occurred_at,actor_character_id=character_id,location_id=f.location_id,
-                 payload={"organization_id":o.organization_id,"order_id":order_id,"output_stack_id":out.stack_id,
-                  "resource_type":out.resource_type,"quantity":out.quantity,"unit":out.unit}))
-            return changed,contribution
+             payload={"organization_id":o.organization_id,"order_id":order_id,"output_stack_id":out.stack_id,
+              "resource_type":out.resource_type,"quantity":out.quantity,"unit":out.unit}))
+        return changed,contribution
 
     def cancel_production(self,order_id,actor_id,occurred_at):
         with self.store._connect() as c:

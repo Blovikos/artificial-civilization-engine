@@ -90,6 +90,7 @@ class JobPosting(ACEModel):
     world_id: str
     employer_character_id: str
     employer_account_id: str
+    employer_organization_id: str | None = None
     location_id: str
     title: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=2000)
@@ -133,6 +134,7 @@ class EmploymentContract(ACEModel):
     employer_character_id: str
     worker_character_id: str
     employer_account_id: str
+    employer_organization_id: str | None = None
     worker_account_id: str
     location_id: str
     currency: str = Field(min_length=3, max_length=3)
