@@ -1,11 +1,12 @@
-"""OpenRouter integration uses fake SDK; CI never calls or needs a real API key."""
+"""RouterAI integration uses fake SDK; CI never makes paid API requests."""
 from datetime import datetime, timezone
 from types import SimpleNamespace
 import pytest
 
 from app.domain.enterprise import EnterpriseRequest
 from app.simulation.openrouter_provider import (
-    OpenRouterEnterpriseProvider, ModelBudgetExceeded, ModelProviderFailure,
+    OpenRouterEnterpriseProvider, RouterAIEnterpriseProvider, DEFAULT_MODEL, DEFAULT_BASE_URL,
+    ModelBudgetExceeded, ModelProviderFailure,
 )
 from app.experiments.civilization import ExperimentConfig, run
 
@@ -33,19 +34,17 @@ class FakeOpenRouter:
                                usage=SimpleNamespace(total_tokens=80))
 
 
-def test_openrouter_request_is_nvidia_only_and_reasoning_is_replayed_unchanged():
+def test_explicit_reasoning_mode_replays_only_organization_history():
     client=FakeOpenRouter()
-    provider=OpenRouterEnterpriseProvider(client=client,max_calls=2)
+    provider=RouterAIEnterpriseProvider(client=client,max_calls=2,
+                                        model="google/gemma-4-31b-it",enable_reasoning=True)
     assert provider.decide(request()).action=="no_action"
     assert provider.decide(request()).action=="no_action"
     assert provider.calls==2
     assert provider.total_tokens==160
     assert len(client.requests)==2
-    assert client.requests[0]["model"]=="nvidia/nemotron-3-ultra-550b-a55b:free"
-    assert client.requests[0]["extra_body"]=={
-        "provider":{"only":["nvidia"],"allow_fallbacks":False},
-        "reasoning":{"enabled":True,"max_tokens":512},
-    }
+    assert client.requests[0]["model"]=="google/gemma-4-31b-it"
+    assert client.requests[0]["extra_body"]=={"reasoning":{"enabled":True,"max_tokens":512}}
     assert client.requests[1]["messages"][-2]["reasoning_details"]==[
         {"type":"reasoning.text","text":"test reasoning"}
     ]
@@ -54,10 +53,14 @@ def test_openrouter_request_is_nvidia_only_and_reasoning_is_replayed_unchanged()
         provider.decide(request())
 
 
-def test_openrouter_refuses_placeholder_or_missing_key(monkeypatch):
-    monkeypatch.setenv("OPENROUTER_API_KEY","apishka")
-    with pytest.raises(ValueError,match="real OPENROUTER_API_KEY"):
-        OpenRouterEnterpriseProvider()
+def test_routerai_refuses_placeholder_or_missing_key_even_if_old_key_exists(monkeypatch):
+    monkeypatch.delenv("ROUTERAI_API_KEY",raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY","historic-only-key")
+    with pytest.raises(ValueError,match="real ROUTERAI_API_KEY"):
+        RouterAIEnterpriseProvider()
+    monkeypatch.setenv("ROUTERAI_API_KEY","apishka")
+    with pytest.raises(ValueError,match="real ROUTERAI_API_KEY"):
+        RouterAIEnterpriseProvider()
 
 
 def test_rejected_structured_output_never_authorizes_world_mutation():
@@ -231,7 +234,7 @@ def test_ultra_empty_reasoning_only_response_gets_one_budgeted_nonreasoning_retr
         client.requests.append(kwargs)
         return next(responses)
     client.chat.completions.create=respond
-    provider=OpenRouterEnterpriseProvider(client=client,max_calls=2)
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=2,enable_reasoning=True)
     assert provider.decide(request()).action=="no_action"
     assert provider.calls==2
     assert provider.total_tokens==520
@@ -289,7 +292,7 @@ def test_empty_response_second_failure_ends_after_one_repair():
             message=SimpleNamespace(content=None,reasoning_details=None),
             finish_reason="stop")],usage=SimpleNamespace(total_tokens=40))
     client.chat.completions.create=empty
-    provider=OpenRouterEnterpriseProvider(client=client,max_calls=5)
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=5,enable_reasoning=True)
     with pytest.raises(ModelProviderFailure,match="empty_content"):
         provider.decide(request())
     assert provider.calls==2
@@ -321,3 +324,53 @@ def test_manifest_exposes_only_aggregate_model_diagnostics(tmp_path):
     assert result["model_recovered_empty_content"]==0
     assert result["model_empty_finish_reasons"]=={}
     assert result["model_reported_reasoning_tokens"]==0
+
+
+def test_default_routerai_model_has_no_nvidia_routing_or_thinking_requests():
+    client=FakeOpenRouter()
+    provider=RouterAIEnterpriseProvider(client=client,max_calls=1)
+    assert DEFAULT_MODEL=="qwen/qwen3-30b-a3b-instruct-2507"
+    assert DEFAULT_BASE_URL=="https://routerai.ru/api/v1"
+    assert provider.decide(request()).action=="no_action"
+    assert client.requests[0]["model"]==DEFAULT_MODEL
+    assert "extra_body" not in client.requests[0]
+    assert not provider._history
+    assert RouterAIEnterpriseProvider is OpenRouterEnterpriseProvider
+
+
+def test_routerai_key_and_url_configure_openai_sdk_without_real_requests(monkeypatch):
+    import sys
+    fake=SimpleNamespace()
+    def factory(**kwargs):
+        fake.arguments=kwargs
+        return FakeOpenRouter()
+    monkeypatch.setitem(sys.modules,"openai",SimpleNamespace(OpenAI=factory))
+    monkeypatch.setenv("ROUTERAI_API_KEY","routerai-test-value")
+    monkeypatch.setenv("OPENROUTER_API_KEY","wrong-service-value")
+    provider=RouterAIEnterpriseProvider()
+    assert fake.arguments["base_url"]=="https://routerai.ru/api/v1"
+    assert fake.arguments["api_key"]=="routerai-test-value"
+    assert fake.arguments["max_retries"]==0
+    assert provider.decide(request()).action=="no_action"
+
+
+def test_no_extra_paid_retry_when_non_thinking_model_returns_empty():
+    client=FakeOpenRouter()
+    def empty(**kwargs):
+        client.requests.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content="",reasoning_details=None),
+            finish_reason="stop")],usage=SimpleNamespace(total_tokens=35))
+    client.chat.completions.create=empty
+    provider=RouterAIEnterpriseProvider(client=client,max_calls=3)
+    with pytest.raises(ModelProviderFailure,match="empty_content"):
+        provider.decide(request())
+    assert provider.calls==1
+    assert provider.empty_content_retries==0
+
+
+def test_config_supports_reproducible_model_selection():
+    assert ExperimentConfig(provider="routerai").llm_model==DEFAULT_MODEL
+    assert ExperimentConfig(provider="routerai",llm_model="google/gemma-4-31b-it").llm_model=="google/gemma-4-31b-it"
+    with pytest.raises(ValueError,match="Invalid RouterAI model"):
+        ExperimentConfig(llm_model="invalid model")
