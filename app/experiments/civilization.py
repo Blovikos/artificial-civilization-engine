@@ -249,6 +249,9 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
         "enterprise_decision_outcomes":enterprise_outcomes,
         "enterprise_rejection_codes":rejection_reasons,
         "validated_model_responses":valid_model_responses,
+        "model_format_retry_attempts":getattr(provider,"format_retries",0),
+        "model_recovered_format_errors":getattr(provider,"recovered_format_errors",0),
+        "model_failed_format_attempts":getattr(provider,"failed_format_attempts",0),
         "caveat":"System experiment, not proof of sustainable autonomous civilization.",
     }
     (output_dir/"manifest.json").write_text(
