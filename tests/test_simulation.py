@@ -666,7 +666,11 @@ def test_observation_creates_belief_with_memory_provenance(tmp_path):
 
     assert len(character.beliefs) == 1
     belief = character.beliefs[0]
-    assert belief.statement == "Object 'lamp' was observed in location 'room'."
+    assert belief.statement == "Object 'lamp' is currently located in 'room'."
+    assert belief.subject_id == "lamp"
+    assert belief.predicate == "current_location"
+    assert belief.object_value == "room"
+    assert belief.is_current is True
     assert belief.confidence == 1.0
     assert belief.evidence_count == 1
     assert len(belief.source_memory_ids) == 1
@@ -1007,3 +1011,94 @@ def test_unreachable_movement_failure_updates_learned_map_and_allows_relearning(
     assert restored_step.proposal.parameters == {"destination_id": "garden"}
     assert restored_step.result.accepted is True
 
+def test_direct_observation_supersedes_outdated_current_location_belief():
+    from app.domain.models import MemoryEntry, MemorySource, Observation
+    from app.simulation.engine import BeliefEngine
+
+    world, character = build_world_and_character()
+    engine = BeliefEngine()
+    first_observation = Observation(
+        world_id=world.world_id,
+        character_id=character.character_id,
+        location_id="room",
+        location_name="Room",
+        visible_object_ids=["lamp"],
+        observed_at=world.simulation_time,
+    )
+    first_memory = MemoryEntry(
+        character_id=character.character_id,
+        source=MemorySource.OBSERVED,
+        content="I saw the lamp in the room.",
+        occurred_at=world.simulation_time,
+    )
+    created = engine.record_observation(character, first_observation, first_memory)
+    old_belief = character.beliefs[0]
+
+    later_time = world.simulation_time + timedelta(hours=1)
+    second_observation = Observation(
+        world_id=world.world_id,
+        character_id=character.character_id,
+        location_id="garden",
+        location_name="Garden",
+        visible_object_ids=["lamp"],
+        observed_at=later_time,
+    )
+    second_memory = MemoryEntry(
+        character_id=character.character_id,
+        source=MemorySource.OBSERVED,
+        content="I saw the lamp in the garden.",
+        occurred_at=later_time,
+    )
+    revised = engine.record_observation(character, second_observation, second_memory)
+
+    assert len(character.beliefs) == 2
+    new_belief = next(item for item in character.beliefs if item.object_value == "garden")
+    assert old_belief.is_current is False
+    assert old_belief.superseded_by_belief_id == new_belief.belief_id
+    assert old_belief.source_memory_ids == [first_memory.memory_id]
+    assert new_belief.is_current is True
+    assert new_belief.source_memory_ids == [second_memory.memory_id]
+    assert created[0].event_type == EventType.BELIEF_CREATED
+    assert [event.event_type for event in revised] == [
+        EventType.BELIEF_SUPERSEDED,
+        EventType.BELIEF_CREATED,
+    ]
+    assert revised[0].payload["previous_value"] == "room"
+    assert revised[0].payload["new_value"] == "garden"
+
+
+def test_repeated_observation_does_not_supersede_same_current_location():
+    from app.domain.models import MemoryEntry, MemorySource, Observation
+    from app.simulation.engine import BeliefEngine
+
+    world, character = build_world_and_character()
+    engine = BeliefEngine()
+    observation = Observation(
+        world_id=world.world_id,
+        character_id=character.character_id,
+        location_id="room",
+        location_name="Room",
+        visible_object_ids=["lamp"],
+    )
+    first_memory = MemoryEntry(
+        character_id=character.character_id,
+        source=MemorySource.OBSERVED,
+        content="Saw lamp.",
+    )
+    engine.record_observation(character, observation, first_memory)
+    belief_id = character.beliefs[0].belief_id
+
+    second_memory = MemoryEntry(
+        character_id=character.character_id,
+        source=MemorySource.OBSERVED,
+        content="Saw lamp again.",
+    )
+    events = engine.record_observation(character, observation, second_memory)
+
+    assert len(character.beliefs) == 1
+    assert character.beliefs[0].belief_id == belief_id
+    assert character.beliefs[0].is_current is True
+    assert character.beliefs[0].evidence_count == 2
+    assert len(events) == 1
+    assert events[0].event_type == EventType.BELIEF_UPDATED
+\n
