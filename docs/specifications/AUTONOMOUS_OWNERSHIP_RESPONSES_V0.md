@@ -26,3 +26,10 @@ The provider does not receive the requester's private memories, goals, beliefs, 
 ## Limitations
 
 This is a decision interface and scheduling primitive, not a validated human decision model. It does not infer generosity, obligation, fear, reciprocity, bargaining, or social pressure unless those are represented in the owner's supplied context and interpreted by a future provider. The initial implementation has no production LLM provider and makes no model calls by default. Cooldown is per owner, not per individual request.
+
+
+## Optional social consequence assessment
+
+The response scheduler may be configured with a separate social reaction engine. When present, it requests two independent assessments: one from the owner's perspective and one from the requester's perspective. Each provider context contains only the subject's personal traits, goals, relationship views, and recent memories, plus the shared event facts. The provider returns bounded deltas for familiarity, trust, affection, and respect. A reaction that would move a value outside [0, 1] is rejected before commit.
+
+Both relationship updates, private reaction memories, events, the resolved request, and world ownership state are committed atomically. If no reaction engine is configured, ownership responses do not automatically modify relationship values. This avoids universal assumptions such as acceptance always increasing affection or refusal always reducing trust.
