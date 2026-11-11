@@ -209,6 +209,7 @@ class SocialMobilityScheduler:
                 session.conversation_id, actor, selected,
                 actor_decision.opening_message or "",
                 source_motivation_id=opportunity.motivation_id,
+                occurred_at=world.simulation_time,
             )
             results.append(SocialMobilityResult(
                 actor.character_id, "encounter_started", opportunity, movement,
