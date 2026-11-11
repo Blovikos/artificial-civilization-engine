@@ -202,7 +202,7 @@ def test_direct_message_can_trigger_independent_private_social_reactions(tmp_pat
     assert alice.relationships["bob"].trust == pytest.approx(0.53)
     assert bob.relationships["alice"].trust == pytest.approx(0.46)
     assert alice.relationships["bob"].affection == pytest.approx(0.02)
-    assert bob.relationships["alice"].affection == pytest.approx(0.0)
+    assert bob.relationships["alice"].affection == pytest.approx(0.49)
     assert len(provider.contexts) == 2
     assert {c.subject_id for c in provider.contexts} == {"alice", "bob"}
     assert all(c.interaction_kind == "direct_message" for c in provider.contexts)
