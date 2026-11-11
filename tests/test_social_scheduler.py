@@ -32,6 +32,8 @@ def test_scheduler_checks_each_character_once_per_interval_and_persists_cooldown
     provider = SequenceProvider(
         DialogueDecision(action="no_action"),
         DialogueDecision(action="no_action"),
+        DialogueDecision(action="no_action"),
+        DialogueDecision(action="no_action"),
     )
     dialogue = DialogueEngine(store, provider)
     scheduler = SocialScheduler(store, dialogue, check_interval_seconds=600)
