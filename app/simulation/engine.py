@@ -33,6 +33,20 @@ class KnowledgeEngine:
                 known.append(exit_id)
 
 
+class KnowledgeEngine:
+    """Integrates direct observations into an inhabitant's limited world knowledge."""
+
+    def learn_from(self, character: CharacterState, observation: Observation) -> None:
+        if observation.character_id != character.character_id:
+            raise ValueError("Observation belongs to a different character.")
+        if observation.location_id not in character.known_location_ids:
+            character.known_location_ids.append(observation.location_id)
+        known = character.known_exits.setdefault(observation.location_id, [])
+        for exit_id in observation.visible_exit_ids:
+            if exit_id not in known:
+                known.append(exit_id)
+
+
 class PerceptionError(ValueError):
     """Raised when an inhabitant cannot perceive its current location."""
 
@@ -363,6 +377,7 @@ class SimulationEngine:
         self.executor = executor or ActionExecutor()
         self.needs_engine = NeedsEngine()
         self.goal_engine = GoalEngine()
+        self.knowledge_engine = KnowledgeEngine()
 
     def step(
         self,
@@ -380,6 +395,7 @@ class SimulationEngine:
         )
         observation = self.perception.observe(working_world, working_character)
         observation.observed_at = working_world.simulation_time
+        self.knowledge_engine.learn_from(working_character, observation)
         selected_proposal = proposal or self.decision_policy.decide(
             working_world, working_character, observation
         )
@@ -515,6 +531,8 @@ class SimulationEngine:
         character.body = working_character.body
         character.memory_ids = working_character.memory_ids
         character.goals = working_character.goals
+        character.known_location_ids = working_character.known_location_ids
+        character.known_exits = working_character.known_exits
 
         return SimulationStep(
             observation=observation,
