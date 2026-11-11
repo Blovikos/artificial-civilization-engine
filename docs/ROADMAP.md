@@ -198,3 +198,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [x] Individual replaceable local food choices and authoritative purchase/physiology; PR #29 passed Python 3.11/3.12 in Actions #43110303473. Extended 90-day scarce-input individual mode runs in standard CI. [Spec](specifications/INDIVIDUAL_HOUSEHOLD_FOOD_CHOICE_V1.md).
 
 - [x] Individually chosen local paid work and bounded organization extraction with refusals; combined 30-day nutrition and conservation trial (PR #30, Python 3.11/3.12 Actions #43111688877 successful). [Spec](specifications/INDIVIDUAL_ECONOMIC_WORK_AND_EXTRACTION_V1.md).
+
+- [x] Individual work, harvest and food choice integration passed Python 3.11/3.12; **90-day crisis experiments produced only 5 paid jobs and 4 purchases per case**, while resource/money audits remained correct. [Field report](experiments/ANALYSIS_INDIVIDUAL_AGENCY_90DAY_V1.md).
+- [ ] Fix observed voluntary-work and extraction collapse through individually motivated nutrition/rest, visible job/harvest opportunities, learning from refusal and local coordination; re-run paired multi-seed controls without forced successful outcomes.
