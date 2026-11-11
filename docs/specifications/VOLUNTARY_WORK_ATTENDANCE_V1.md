@@ -23,3 +23,8 @@ The 90-day, multi-seed stability experiment is separate; this stage does not cla
 
 ## Still missing
 Endogenous job discovery from individual memories, home/household economies, regular rest schedules, attendance obligations and penalties, planner-mediated shifts, workplace negotiations and transport costs. The current initiative and wage-based policy is explicit scenario scaffolding that respects actor autonomy rather than a fully learned behavioral model.
+
+
+## First field result and corrected needs prerequisite
+
+The initial seven-day run [43023376108](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43023376108) produced 0 commute attempts, 112 voluntary stays, 80 due to health/urgent needs and 8 due to unlearned routes; no increase in the 8 production orders was observed. To avoid incorrectly characterizing this as improved labor participation, the experiment is extended with **finite, explicitly endowed public provisions**, real local food/water consumption actions and per-day source depletion audit. No character receives global access to a remote pantry, and food/water do not auto-regenerate. The longer-term issue of adequate rest, travel learning and livelihood generation remains open.
