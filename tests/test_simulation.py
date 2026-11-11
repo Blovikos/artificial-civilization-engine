@@ -131,6 +131,7 @@ def test_simulation_step_perceives_remembers_moves_and_persists(tmp_path):
     assert [event.event_type for event in step.events] == [
         EventType.OBSERVATION_RECORDED,
         EventType.MEMORY_RECORDED,
+        EventType.BELIEF_CREATED,
         EventType.ACTION_PROPOSED,
         EventType.ACTION_EXECUTED,
     ]
@@ -653,3 +654,90 @@ def test_decision_policy_does_not_invent_routes_without_known_frontiers():
     proposal = SimpleDecisionPolicy().decide(world, character, observation)
 
     assert proposal.action_type == "wait"
+
+
+
+def test_observation_creates_belief_with_memory_provenance(tmp_path):
+    store = SQLiteStore(tmp_path / "beliefs.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+
+    step = SimulationEngine(store).step(world, character)
+
+    assert len(character.beliefs) == 1
+    belief = character.beliefs[0]
+    assert belief.statement == "Object 'lamp' was observed in location 'room'."
+    assert belief.confidence == 1.0
+    assert belief.evidence_count == 1
+    assert len(belief.source_memory_ids) == 1
+    assert belief.source_memory_ids[0] in {
+        memory.memory_id for memory in step.memories
+    }
+    assert any(event.event_type == EventType.BELIEF_CREATED for event in step.events)
+
+    restored = store.load_character(character.character_id)
+    assert restored is not None
+    assert restored.beliefs[0].belief_id == belief.belief_id
+    assert restored.beliefs[0].source_memory_ids == belief.source_memory_ids
+
+
+def test_belief_engine_adds_new_evidence_without_duplicate_beliefs():
+    from app.domain.models import MemoryEntry, MemorySource, Observation
+    from app.simulation.engine import BeliefEngine
+
+    world, character = build_world_and_character()
+    observation = Observation(
+        world_id=world.world_id,
+        character_id=character.character_id,
+        location_id="room",
+        location_name="Room",
+        visible_object_ids=["lamp"],
+    )
+    engine = BeliefEngine()
+    first_memory = MemoryEntry(
+        character_id=character.character_id,
+        source=MemorySource.OBSERVED,
+        content="Saw the lamp.",
+    )
+    second_memory = MemoryEntry(
+        character_id=character.character_id,
+        source=MemorySource.OBSERVED,
+        content="Saw the lamp again.",
+    )
+
+    first_events = engine.record_observation(character, observation, first_memory)
+    second_events = engine.record_observation(character, observation, second_memory)
+
+    assert len(character.beliefs) == 1
+    assert len(first_events) == 1
+    assert first_events[0].event_type == EventType.BELIEF_CREATED
+    assert len(second_events) == 1
+    assert second_events[0].event_type == EventType.BELIEF_UPDATED
+    assert character.beliefs[0].evidence_count == 2
+    assert character.beliefs[0].source_memory_ids == [
+        first_memory.memory_id, second_memory.memory_id
+    ]
+
+
+def test_belief_engine_rejects_memory_from_another_character():
+    from app.domain.models import MemoryEntry, MemorySource, Observation
+    from app.simulation.engine import BeliefEngine
+
+    world, character = build_world_and_character()
+    observation = Observation(
+        world_id=world.world_id,
+        character_id=character.character_id,
+        location_id="room",
+        location_name="Room",
+        visible_object_ids=["lamp"],
+    )
+    foreign_memory = MemoryEntry(
+        character_id="someone-else",
+        source=MemorySource.OBSERVED,
+        content="Saw the lamp.",
+    )
+
+    with pytest.raises(ValueError, match="different character"):
+        BeliefEngine().record_observation(character, observation, foreign_memory)
+
+    assert character.beliefs == []
