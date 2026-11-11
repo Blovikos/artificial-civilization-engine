@@ -136,3 +136,8 @@ When a movement attempt is rejected because a remembered exit is no longer reach
 ## Social cognition
 
 Characters can receive structured testimony as reported personal memories, compare claims with their current beliefs, and update source-specific trust from explicitly verified outcomes. Disagreement with a belief is not treated as proof of deception. See [Social Cognition v0](docs/specifications/SOCIAL_COGNITION_V0.md).
+
+
+## Direct social communication
+
+Inhabitants can exchange direct messages when they occupy the same location. Delivery creates source-attributed reported memory for the recipient and atomically persists the message, memory, and recipient snapshot. This is a communication primitive, not yet a model of hearing, attention, language, or dialogue. See [Direct Communication v0](docs/specifications/DIRECT_COMMUNICATION_V0.md).
