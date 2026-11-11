@@ -51,6 +51,7 @@ class EventType(str, Enum):
     GOAL_COMPLETED = "goal.completed"
     BELIEF_CREATED = "belief.created"
     BELIEF_UPDATED = "belief.updated"
+    BELIEF_SUPERSEDED = "belief.superseded"
 
 
 class Location(ACEModel):
@@ -103,6 +104,12 @@ class Belief(ACEModel):
     formed_at: datetime = Field(default_factory=utc_now)
     last_updated_at: datetime = Field(default_factory=utc_now)
     evidence_count: int = Field(default=0, ge=0)
+    # Structured proposition fields allow revision without parsing prose.
+    subject_id: str | None = None
+    predicate: str | None = None
+    object_value: str | None = None
+    is_current: bool = True
+    superseded_by_belief_id: str | None = None
 
 
 class Goal(ACEModel):
