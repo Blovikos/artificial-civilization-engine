@@ -24,7 +24,7 @@ The existing paid market delivers flour as an actual personally owned `ResourceS
 
 Inside **one SQLite immediate transaction**, ACE decrements/deletes exactly one owned stack unit, reduces hunger by 0.55, creates a uniqueness-constrained daily consumption record and appends an `action.executed` event. No other owner's food is accessible; replay after a restart cannot duplicate material reduction or physiological relief. This action is currently a domain service rather than an `ActionProposal` routed through SimulationEngine.step, and does **not** advance the world clock. Those limits are explicit.
 
-The two-week scenario also advances each registered buyer's basic needs by one elapsed virtual day using the existing NeedsEngine. It records an idempotent daily needs checkpoint and a causal `activity.completed` event with elapsed seconds. It is **scenario-controlled**, not independent household cognition, and currently advances hunger, thirst and energy without an endogenous sleep/drinking household policy.
+The two-week scenario advances each registered buyer's **hunger only** by one elapsed virtual day using the configured NeedsEngine hunger rate. It deliberately does not invent sleep, drinking or energy replenishment; those other needs remain governed by their own action policies. It records an idempotent daily needs checkpoint and a causal `activity.completed` event with elapsed seconds. It is **scenario-controlled**, not independent household cognition, and currently advances hunger without an endogenous sleeping/drinking household policy.
 
 Per-resource material audit uses:
 
