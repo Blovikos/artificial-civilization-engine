@@ -11,7 +11,7 @@ After the action commit, the optional social scheduler is invoked at the resulti
 ## Limits
 
 - One action is dispatched per tick; this is a deterministic baseline, not parallel or simultaneous action resolution.
-- Round-robin cursor is currently in-memory and resets when the scheduler is recreated. Persistent fairness across process restarts is not yet implemented.
+- The next-character cursor is stored per world in SQLite in the same transaction as the action step. A recreated scheduler restores the cursor and continues round-robin order. If the next character is no longer active, dispatch resumes from the first character in stable ID order.
 - Social checks occur after the action and its time advancement.
 - This does not yet model overlapping actions, duration reservations, interruption, or concurrent resource conflicts.
 - Callers must supply the complete active inhabitant list to ensure everyone's needs advance.
