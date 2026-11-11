@@ -56,3 +56,12 @@ def test_30_day_renewable_economy_with_individual_food_choices(tmp_path):
     assert result["money_conserved"]
     assert sum(d["paid_orders"] for d in result["daily"])>0
     assert all(b["reconciles"] for b in result["enterprise_cash_bridges"])
+
+
+def test_90_day_individual_households_balance_and_daily_food(tmp_path):
+    result=renewable_trial(output=tmp_path/"individual-90",seed=77,days=90,
+        adaptive=True,individual_households=True,regeneration_per_day=1)
+    assert result["money_conserved"]
+    assert sum(d["paid_orders"] for d in result["daily"])>0
+    assert all(0<=d["flour_eaten"]<=3 for d in result["daily"])
+    assert sum(d["flour_eaten"] for d in result["daily"])==result["consumed_by_type"].get("flour:units",0)

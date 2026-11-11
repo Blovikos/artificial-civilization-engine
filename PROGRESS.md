@@ -353,3 +353,8 @@ PR #28 merged as `25a7fa99cf3e71f25a6ebebc22c4eccee305d9c9`. [GitHub Actions 431
 ## 42. Individual food purchase and consumption choices (pending CI)
 
 A per-resident provider can now choose whether to purchase local food, eat personally owned paid-for food or decline, using only the resident's hunger, own finances, owned food and local market offers. All effects still use authoritative market and physiology services, and a per-world/day journal avoids duplicated independent decisions. An opt-in renewable trial replaces only scripted daily public demand fulfillment, leaving labor and extraction orchestration explicitly unchanged. The transition to generalized actor ActionProposal, employment choice and autonomous extraction remains open. CI verification and merge pending.
+
+
+## 43. Individual food decisions integrated; extended 90-day CI
+
+PR #29 merged at `b287a4b6ae366c1d81823cb7f530f98d1e858c2e` after GitHub Actions [43110303473](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43110303473) passed both Python 3.11 and 3.12, including a 30-day opt-in individual food-choice test and the existing full simulation matrix. A further regression now checks 90-day individual food choices under low ecological regeneration and exactly reconciles *daily* eaten units against the authoritative consumption journal. The ongoing main verification must pass before this additional 90-day coverage is considered proven. Broader individual work choice, unscripted notice formation and resident-initiated harvesting remain open.

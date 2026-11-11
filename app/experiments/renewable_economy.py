@@ -132,9 +132,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                         # is visible, never converted into a successful sale.
                         pass
         if self_directed is not None:
+            eaten_before=household.consumed_by_type(world.world_id).get("flour:units",0)
             bought=self_directed.run_day(world.world_id,day,world.simulation_time,
                 [job.worker_id for job in jobs])
-            eaten=household.consumed_by_type(world.world_id).get("flour:units",0)
+            eaten=household.consumed_by_type(world.world_id).get("flour:units",0)-eaten_before
         else:
             bought=household.fill_day(world.world_id,day,world.simulation_time)
             eaten=sum(household.consume_owned_flour(world.world_id,job.worker_id,day,
