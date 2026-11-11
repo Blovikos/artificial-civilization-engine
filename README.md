@@ -101,3 +101,8 @@ The cognition layer now has a deterministic, explainable lexical retrieval basel
 ## Memory-informed decisions
 
 The baseline decision policy can prefer a currently visible consumable that the inhabitant successfully used before. The preference is grounded in personal memory tags and never overrides current visibility or authoritative availability. See [Memory-Informed Decision Making v0](docs/specifications/MEMORY_INFORMED_DECISIONS_V0.md).
+
+
+## Learning from action outcomes
+
+Characters now record rejected attempts as personal experienced memories, including the action, target, location, and rejection reason. This records an outcome with provenance; it does not yet mean the decision policy can interpret every failure or generalize from it. See [Action Outcome Learning v0](docs/specifications/ACTION_OUTCOME_LEARNING_V0.md).
