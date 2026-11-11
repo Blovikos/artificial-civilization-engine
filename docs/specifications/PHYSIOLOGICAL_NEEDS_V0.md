@@ -45,3 +45,18 @@ Food and water must be present in the character's current location. Consumption 
 - Scientific calibration of rates.
 
 Those features should be added only after this time-based state update is stable.
+
+
+## Needs-driven action selection v0
+
+The baseline deterministic decision policy now considers basic needs before goal-directed movement:
+
+1. If thirst is at least 0.6 and visible water with remaining quantity exists, choose `drink`.
+2. Otherwise, if hunger is at least 0.6 and visible food with remaining quantity exists, choose `eat`.
+3. Otherwise, if energy is at most 0.2, choose `sleep`.
+4. Otherwise, pursue the highest-priority active goal when its destination is a currently visible exit.
+5. If none of these choices is available, choose `wait`.
+
+Only objects included in the current observation are considered. The policy does not inspect hidden locations or infer that an unseen resource exists. If a need is urgent but no matching resource is visible, the policy can still pursue an active goal; it does not yet plan a search for resources.
+
+This is a transparent baseline for testing the autonomous decision loop, not a complete model of human motivation. Thresholds and priorities are prototype rules and should become configurable and more nuanced in later iterations.
