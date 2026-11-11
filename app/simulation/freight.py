@@ -136,6 +136,8 @@ class FreightEngine:
             world=self._clock(c,seller.world_id,at)
             source=SupplyChainEngine._facility(c,seller_id,source_facility_id)
             dest=SupplyChainEngine._facility(c,buyer_id,destination_facility_id)
+            if not isinstance(route,list) or len(route)<2:
+                raise FreightError("Freight route needs at least two locations.")
             if source.location_id==dest.location_id or route[0]!=source.location_id or route[-1]!=dest.location_id:
                 raise FreightError("Freight destinations must be remote and match route endpoints.")
             manager=SupplyChainEngine._actor(c,seller.world_id,seller_manager_id)
@@ -271,6 +273,11 @@ class FreightEngine:
             self._event(c,changed,EventType.FREIGHT_CANCELLED,seller_manager_id,at)
             return changed
 
+    def _assert_escrow(self,c,agreement):
+        escrow=self.enterprise._account(c,agreement.escrow_account_id)
+        if escrow.account_type!=EconomicAccountType.SYSTEM or escrow.owner_id!=f"freight-escrow:{agreement.agreement_id}" or escrow.balance_minor!=agreement.total_minor:
+            raise FreightError("Contract escrow has an invalid balance or owner.")
+
     def advance_world(self,world_id,at):
         """Enforce deadlines and settle due receipts without creating wealth or goods."""
         delivered=[]
@@ -290,6 +297,7 @@ class FreightEngine:
                                 {"reason":"acceptance_deadline"})
                 elif a.status==FreightStatus.FUNDED and at>a.dispatch_deadline:
                     buyer=OrganizationEngine._org(c,a.buyer_organization_id)
+                    self._assert_escrow(c,a)
                     self.enterprise._settle(c,world_id,a.escrow_account_id,buyer.treasury_account_id,
                         a.total_minor,"freight_refund",f"freight-refund:{a.agreement_id}",at,a.agreement_id)
                     changed=a.model_copy(update={"status":FreightStatus.DEFAULTED,"defaulted_at":at})
@@ -310,6 +318,7 @@ class FreightEngine:
                          received.resource_type,received.quantity,received.model_dump_json()))
                     seller=OrganizationEngine._org(c,a.seller_organization_id)
                     carrier=OrganizationEngine._org(c,a.carrier_organization_id)
+                    self._assert_escrow(c,a)
                     self.enterprise._settle(c,world_id,a.escrow_account_id,seller.treasury_account_id,
                         a.goods_price_minor,"freight_goods",f"freight-goods:{a.agreement_id}",at,a.agreement_id)
                     if a.freight_fee_minor:
