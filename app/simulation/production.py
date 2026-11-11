@@ -29,6 +29,7 @@ class ProductionEngine:
                     world_id TEXT NOT NULL,
                     status TEXT NOT NULL,
                     started_at TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL,
                     order_json TEXT NOT NULL,
                     UNIQUE(world_id, idempotency_key)
                 )
