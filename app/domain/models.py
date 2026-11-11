@@ -196,5 +196,6 @@ class ActionResult(ACEModel):
     action_id: str
     accepted: bool
     reason: str
+    failure_code: str | None = None
     resulting_event_ids: list[str] = Field(default_factory=list)
     completed_at: datetime = Field(default_factory=utc_now)
