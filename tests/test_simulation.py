@@ -914,3 +914,55 @@ def test_decision_policy_reconsiders_consumable_after_configuration_changes():
 
     assert proposal.action_type == "drink"
     assert proposal.parameters == {"object_id": "water"}
+
+
+def test_goal_navigation_routes_over_character_learned_map():
+    world, character = build_world_and_character()
+    character.body.location_id = "room"
+    character.known_location_ids = ["room", "hall", "garden"]
+    character.known_exits = {
+        "room": ["hall"],
+        "hall": ["room", "garden"],
+        "garden": ["hall"],
+    }
+    world.locations["room"].properties["exits"] = ["hall"]
+    world.locations["hall"] = Location(
+        location_id="hall", name="Hall", properties={"exits": ["room", "garden"]}
+    )
+    observation = PerceptionEngine().observe(world, character)
+
+    proposal = SimpleDecisionPolicy().decide(world, character, observation)
+
+    assert proposal.action_type == "move"
+    assert proposal.parameters == {"destination_id": "hall"}
+    assert "previously observed route" in proposal.rationale
+
+
+def test_goal_navigation_does_not_use_unobserved_shortcut():
+    world, character = build_world_and_character()
+    character.goals[0].target_conditions["destination_id"] = "garden"
+    character.known_location_ids = ["room", "garden"]
+    character.known_exits = {"room": ["hall"]}
+    world.locations["room"].properties["exits"] = ["hall"]
+    world.locations["hall"] = Location(
+        location_id="hall", name="Hall", properties={"exits": ["garden"]}
+    )
+    observation = PerceptionEngine().observe(world, character)
+
+    proposal = SimpleDecisionPolicy().decide(world, character, observation)
+
+    # The goal location is known, but the character has not learned a route to it.
+    # Exploration may take the known frontier step; it must not invent a route.
+    assert proposal.action_type == "move"
+    assert proposal.parameters == {"destination_id": "hall"}
+    assert "previously observed route" not in proposal.rationale
+
+
+def test_goal_navigation_returns_no_route_when_destination_is_current():
+    world, character = build_world_and_character()
+    character.known_location_ids = ["room"]
+    character.known_exits = {"room": ["garden"]}
+
+    assert SimpleDecisionPolicy._find_known_route_step(
+        character, "room", "room"
+    ) is None
