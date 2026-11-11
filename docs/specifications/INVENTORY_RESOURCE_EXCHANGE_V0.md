@@ -8,6 +8,7 @@
 - A stack represents one resource type/name, an integer quantity, a declared unit, a world location, an optional character owner, and simple properties.
 - Quantities are integers in the declared unit. Examples include pieces, grams, millilitres, or simulation-specific units. Unit conversion is not implicit.
 - Scenario provisioning is an explicit API operation requiring a source reason; it creates a persistent stack and an auditable world event.
+- Unowned loose stacks can be claimed only by an inhabitant physically present at their location; claiming makes the stack carried.
 - A character-owned stack may be carried. Carried stacks follow the owner's location as part of the same SQLite transaction that commits movement.
 - A listed stack becomes stored at its listing location and no longer follows the seller.
 
