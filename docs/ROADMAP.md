@@ -136,3 +136,7 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [x] First real optional Nemotron integration smoke passed, with explicit valid/rejected model outcome accounting (2026-11-11, Actions `43014845256`).
 - [ ] LLM Decision Reliability v1: strict structured output, one capped format-only repair attempt, and separate malformed/recovered/validated telemetry (this change awaiting CI).
 - [ ] Full 90-day scenario with genuine autonomous labor, production, freight and social telemetry; smoke success alone is not equivalent.
+
+
+- [ ] Civilization integration v2: real staffed employment/production/wages, deterministic conditional opportunities, per-day stock-flow and ledger audits, and CI smoke (implementation under review).
+- [ ] Full 90-day multi-seed comparison, real sustained production/consumption, complex social cycle, fleet logistics and stress scenarios; do not conflate unit smoke with this milestone.

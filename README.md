@@ -313,3 +313,8 @@ An opt-in **OpenRouter Nemotron live smoke (manual)** workflow is available from
 
 ## LLM decision reliability
 The OpenRouter adapter uses strict JSON decision parsing, a single optional bounded format-repair request, isolated transient reasoning continuation, and usage accounting for all attempts. Only validated proposals may reach the authoritative enterprise engine. See [LLM Decision Reliability v1](docs/specifications/LLM_DECISION_RELIABILITY_V1.md). The first real Nemotron live smoke passed on November 11, 2026 but produced only a `no_action` and one rejected response, not a successful commercial action.
+
+
+## Civilization Integration Experiment v2 (staffed economy)
+
+Use `python -m app.experiments.civilization --integrated-economy --days 90 --residents 40 --enterprises 8` to include actual employment contracts, staffed production, wage ledger transfers and market decisions alongside the existing ordinary world scheduler. This optional scenario enforces worker presence and resource/payroll constraints and audits stock changes against completed recipe inputs and outputs. The CI gate runs a short deterministic integrated smoke, **not** a completed 90-day scientific experiment. See [v2 experiment specification](docs/experiments/CIVILIZATION_INTEGRATION_V2.md).

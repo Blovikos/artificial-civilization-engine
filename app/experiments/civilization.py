@@ -31,6 +31,8 @@ from app.simulation.enterprise_strategy import RuleBasedEnterpriseProvider, Stra
 from app.simulation.finance import EnterpriseFinanceEngine
 from app.simulation.freight import FreightEngine
 from app.simulation.supply_chain import SupplyChainEngine
+from app.domain.organization import OrganizationProductionOrder
+from app.experiments.economic_activity import seed_workplaces, work_opportunities
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class ExperimentConfig:
     provider: str = "deterministic"
     llm_max_calls: int = 25
     llm_max_tokens: int = 100_000
+    integrated_economy: bool = False
 
     def __post_init__(self):
         if not 3 <= self.residents <= 200 or not 3 <= self.enterprises <= self.residents:
@@ -51,6 +54,8 @@ class ExperimentConfig:
             raise ValueError("Days and ticks-per-day must be in the supported range.")
         if self.provider not in ("deterministic", "openrouter"):
             raise ValueError("Unknown provider.")
+        if self.integrated_economy and self.residents < 2*self.enterprises:
+            raise ValueError("Integrated scenario requires at least two residents per enterprise.")
         if 86400 % self.ticks_per_day:
             raise ValueError("Ticks-per-day must divide 86400 evenly.")
 
@@ -104,8 +109,8 @@ def initialize(config: ExperimentConfig, store: SQLiteStore):
             "Initial experiment resource endowment",world.simulation_time)
         organizations.append(org)
         policies[org.organization_id]=StrategyPolicy(
-            target_resources={"grain":10,"ore":10},
-            sale_prices_minor={"grain":25,"ore":40},
+            target_resources={"grain":10,"ore":10,"flour":3,"ingot":3},
+            sale_prices_minor={"grain":25,"ore":40,"flour":70,"ingot":90},
             reserve_minor=300, max_offer_quantity=5, max_purchase_quantity=3,
         )
     return world,people,organizations,policies
@@ -139,16 +144,47 @@ def audit(store: SQLiteStore, world_id: str) -> dict:
         if any(x["quantity"]<0 for x in stacks):
             raise AssertionError("Negative resource inventory.")
         total_stock=sum(x["quantity"] for x in stacks)
+        resource_by_type={}
+        for row in stacks:
+            stack=OrganizationResourceStack.model_validate_json(row["stack_json"])
+            key=f"{stack.resource_type}:{stack.unit}"
+            resource_by_type[key]=resource_by_type.get(key,0)+stack.quantity
+        completed_orders=[
+            OrganizationProductionOrder.model_validate_json(row["order_json"])
+            for row in c.execute(
+                "SELECT order_json FROM organization_production_orders WHERE world_id=? AND status='completed'",
+                (world_id,),
+            )
+        ]
+        production_delta_units=sum(
+            order.recipe.output_quantity-sum(input.quantity for input in order.recipe.inputs)
+            for order in completed_orders
+        )
+        production_delta_by_type={}
+        for order in completed_orders:
+            output=f"{order.recipe.output_resource_type}:{order.recipe.output_unit}"
+            production_delta_by_type[output]=production_delta_by_type.get(output,0)+order.recipe.output_quantity
+            for requirement in order.recipe.inputs:
+                key=f"{requirement.resource_type}:{requirement.unit}"
+                production_delta_by_type[key]=production_delta_by_type.get(key,0)-requirement.quantity
         if c.execute("SELECT 1 FROM sqlite_master WHERE name='organization_shipments'").fetchone():
             shipments=[OrganizationShipment.model_validate_json(x["shipment_json"])
                        for x in c.execute(
                            "SELECT shipment_json FROM organization_shipments WHERE world_id=?",(world_id,))]
             total_stock+=sum(s.quantity for s in shipments if s.status==ShipmentStatus.IN_TRANSIT)
+            for shipment in shipments:
+                if shipment.status==ShipmentStatus.IN_TRANSIT:
+                    key=f"{shipment.resource_type}:{shipment.unit}"
+                    resource_by_type[key]=resource_by_type.get(key,0)+shipment.quantity
         if c.execute("SELECT 1 FROM sqlite_master WHERE name='freight_agreements'").fetchone():
             freight=[FreightAgreement.model_validate_json(x["agreement_json"])
                      for x in c.execute(
                          "SELECT agreement_json FROM freight_agreements WHERE world_id=?",(world_id,))]
             total_stock+=sum(s.quantity for s in freight if s.status==FreightStatus.IN_TRANSIT)
+            for shipment in freight:
+                if shipment.status==FreightStatus.IN_TRANSIT:
+                    key=f"{shipment.resource_type}:{shipment.unit}"
+                    resource_by_type[key]=resource_by_type.get(key,0)+shipment.quantity
         population=c.execute(
             "SELECT COUNT(*) AS n FROM character_snapshots WHERE world_id=?",(world_id,)
         ).fetchone()["n"]
@@ -160,6 +196,16 @@ def audit(store: SQLiteStore, world_id: str) -> dict:
             "accounts":len(accounts), "ledger_transactions":len(transactions),
             "total_account_balance_minor":sum(x["balance_minor"] for x in accounts),
             "stock_and_transit_units":total_stock,
+            "production_delta_units":production_delta_units,
+            "resources_by_type":resource_by_type,
+            "production_delta_by_type":production_delta_by_type,
+            "completed_production_orders":len(completed_orders),
+            "work_records":(
+                c.execute("SELECT COUNT(*) AS n FROM work_records WHERE world_id=?", (world_id,)).fetchone()["n"]
+                if c.execute("SELECT 1 FROM sqlite_master WHERE name='work_records'").fetchone()
+                else 0
+            ),
+            "enterprise_purchases":c.execute("SELECT COUNT(*) AS n FROM enterprise_purchases WHERE world_id=?", (world_id,)).fetchone()["n"],
             "population":population,"active_enterprises":active_orgs,
             "cash_in_organizations_minor":sum(x["balance_minor"] for x in accounts
                                               if x["account_type"]=="organization"),
@@ -175,6 +221,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     store=SQLiteStore(db_path)
     store.initialize()
     world,people,organizations,policies=initialize(config,store)
+    workplaces=seed_workplaces(store,world,people,organizations) if config.integrated_economy else []
     market=EnterpriseEngine(store)
     if config.provider=="openrouter":
         from app.simulation.openrouter_provider import OpenRouterEnterpriseProvider
@@ -200,6 +247,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     enterprise_outcomes={"executed":0,"no_action":0,"rejected":0}
     rejection_reasons={}
     total_ticks=config.days*config.ticks_per_day
+    work_totals={"work_accepted":0,"work_skipped":0,"orders_completed":0}
     for tick in range(total_ticks):
         if restart_midway and tick==total_ticks//2:
             # Reload every authoritative entity from persisted snapshots.
@@ -212,6 +260,10 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
                 store,market,provider,check_interval_seconds=86400
             )
             scheduler=make_scheduler(store)
+        if workplaces and tick%config.ticks_per_day==0:
+            scheduled=work_opportunities(store,world,people,workplaces,day=tick//config.ticks_per_day)
+            for name,count in scheduled.items():
+                work_totals[name]+=count
         result=scheduler.run_tick(world,people)
         for outcome in result.enterprise_results:
             enterprise_outcomes[outcome.status]=enterprise_outcomes.get(outcome.status,0)+1
@@ -223,18 +275,33 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
                 raise AssertionError("Money conservation violated.")
             # In this initial scenario inventory is only sold/transferred.
             # Explicit production scenarios will need resource input/output accounting.
-            if snapshot["stock_and_transit_units"]!=opening["stock_and_transit_units"]:
+            expected_inventory=(opening["stock_and_transit_units"]
+                               +snapshot["production_delta_units"]-opening["production_delta_units"])
+            if snapshot["stock_and_transit_units"]!=expected_inventory:
                 raise AssertionError("Commodity conservation violated.")
+            resource_types=(set(snapshot["resources_by_type"]) | set(opening["resources_by_type"])
+                            | set(snapshot["production_delta_by_type"]) | set(opening["production_delta_by_type"]))
+            for resource_type in resource_types:
+                expected=(opening["resources_by_type"].get(resource_type,0)
+                          +snapshot["production_delta_by_type"].get(resource_type,0)
+                          -opening["production_delta_by_type"].get(resource_type,0))
+                if snapshot["resources_by_type"].get(resource_type,0)!=expected:
+                    raise AssertionError("Resource conservation violated for a specific type and unit.")
             rows.append({
                 "day":(tick+1)//config.ticks_per_day,
                 "virtual_time":world.simulation_time.isoformat(),
                 "world_tick":world.simulation_tick,
+                "virtual_days_elapsed":round((world.simulation_time-datetime(2035,1,1,tzinfo=timezone.utc)).total_seconds()/86400,3),
                 **snapshot,
             })
     valid_model_responses=getattr(provider,"successful_responses",0)
     live_failed=(require_llm_decisions and (
         config.provider!="openrouter" or valid_model_responses==0
     ))
+    # CSV contains canonical JSON for the nested per-resource accounting fields.
+    for row in rows:
+        row["resources_by_type"]=json.dumps(row["resources_by_type"],sort_keys=True)
+        row["production_delta_by_type"]=json.dumps(row["production_delta_by_type"],sort_keys=True)
     columns=list(rows[0])
     with (output_dir/"daily_metrics.csv").open("w",newline="",encoding="utf-8") as fp:
         writer=csv.DictWriter(fp,fieldnames=columns)
@@ -248,6 +315,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
         "provider_reported_tokens":getattr(provider,"total_tokens",0),
         "enterprise_decision_outcomes":enterprise_outcomes,
         "enterprise_rejection_codes":rejection_reasons,
+        "integrated_work_outcomes":work_totals,
         "validated_model_responses":valid_model_responses,
         "model_format_retry_attempts":getattr(provider,"format_retries",0),
         "model_recovered_format_errors":getattr(provider,"recovered_format_errors",0),
@@ -274,6 +342,7 @@ def main() -> None:
     parser.add_argument("--enterprises",type=int,default=8)
     parser.add_argument("--ticks-per-day",type=int,default=12)
     parser.add_argument("--seed",type=int,default=42)
+    parser.add_argument("--integrated-economy",action="store_true",help="Enable staffed production, wages and economic activity.")
     parser.add_argument("--provider",choices=("deterministic","openrouter"),default="deterministic")
     parser.add_argument("--llm-max-calls",type=int,default=25)
     parser.add_argument("--llm-max-tokens",type=int,default=100000)
@@ -284,7 +353,8 @@ def main() -> None:
     args=parser.parse_args()
     cfg=ExperimentConfig(seed=args.seed,residents=args.residents,
         enterprises=args.enterprises,days=args.days,ticks_per_day=args.ticks_per_day,
-        provider=args.provider,llm_max_calls=args.llm_max_calls,
+        provider=args.provider,integrated_economy=args.integrated_economy,
+        llm_max_calls=args.llm_max_calls,
         llm_max_tokens=args.llm_max_tokens)
     print(json.dumps(run(cfg,args.database,args.output,
                          require_llm_decisions=args.require_llm_decisions),

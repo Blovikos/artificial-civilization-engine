@@ -1,0 +1,135 @@
+"""Optional real labor -> production -> wages cycle for civilization experiments.
+
+The scenario supplies inputs and opportunity rules, not scripted production
+outcomes. Work and output are committed through authoritative ACE actions.
+"""
+from dataclasses import dataclass
+
+from app.domain.models import ActionProposal, WorldState, CharacterState
+from app.domain.production import ProductionRecipe, ResourceRequirement
+from app.domain.organization import OrganizationRole, OrganizationProductionStatus, Organization
+from app.simulation.employment import EmploymentEngine
+from app.simulation.economy import EconomicEngine
+from app.simulation.organizations import OrganizationEngine, OrganizationError
+from app.simulation.engine import SimulationEngine
+from app.persistence.sqlite_store import SQLiteStore
+
+
+@dataclass(frozen=True)
+class EnterpriseWorkplace:
+    organization_id: str
+    manager_id: str
+    worker_id: str
+    facility_id: str
+    contract_id: str
+    recipe: ProductionRecipe
+
+
+def seed_workplaces(store: SQLiteStore, world: WorldState,
+                    people: list[CharacterState], organizations: list) -> list[EnterpriseWorkplace]:
+    """Explicit consensual scenario hiring, at workers' own starting locations."""
+    if len(people) < 2 * len(organizations):
+        raise ValueError("Integrated economy requires two residents per enterprise.")
+    economy=EconomicEngine(store)
+    labor=EmploymentEngine(store,economy)
+    organizations_engine=OrganizationEngine(store)
+    result=[]
+    for index,org in enumerate(organizations):
+        manager=people[index]
+        # Find an unused local worker, rather than teleporting a distant person.
+        eligible=[person for person in people[len(organizations):]
+                  if person.body.location_id==manager.body.location_id
+                  and person.character_id not in {w.worker_id for w in result}]
+        if not eligible:
+            raise ValueError("Not enough co-located workers for the experiment scenario.")
+        worker=eligible[0]
+        with store._connect() as c:
+            row=c.execute(
+                "SELECT facility_id FROM organization_facilities WHERE organization_id=? AND location_id=? AND active=1",
+                (org.organization_id,manager.body.location_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Organization lacks initial local facility.")
+            facility_id=row["facility_id"]
+        economy.create_wallet(world.world_id,worker.character_id,"RUB")
+        organizations_engine.add_member(org.organization_id,manager.character_id,
+                                         worker.character_id,OrganizationRole.WORKER,
+                                         world.simulation_time)
+        posting=labor.post_job(world,manager.character_id,org.treasury_account_id,
+            "Production worker",3600,"RUB",
+            employer_organization_id=org.organization_id,
+            workplace_location_id=manager.body.location_id)
+        application=labor.apply(world.world_id,worker.character_id,posting.job_id,world.simulation_time)
+        contract=labor.decide_application(application.application_id,manager.character_id,True,
+                                           world.simulation_time)
+        kind="grain" if index%2==0 else "ore"
+        output="flour" if kind=="grain" else "ingot"
+        recipe=ProductionRecipe(
+            recipe_id=f"scenario-{kind}",name=f"Process {kind}",
+            inputs=[ResourceRequirement(resource_type=kind,quantity=2,unit="units")],
+            output_resource_type=output,output_name=output.title(),
+            output_quantity=1,output_unit="units",duration_seconds=100,
+            required_facility_type="workshop",
+        )
+        result.append(EnterpriseWorkplace(
+            org.organization_id,manager.character_id,worker.character_id,
+            facility_id,contract.contract_id,recipe,
+        ))
+    return result
+
+
+def work_opportunities(store: SQLiteStore, world: WorldState,
+                       people: list[CharacterState], workplaces: list[EnterpriseWorkplace],
+                       *, day: int) -> dict[str,int]:
+    """Select bounded opportunities from observed local worker and owned inventory.
+
+    This is an explicit, deterministic scenario policy. It cannot force absent
+    workers to report, generate input stock, or bypass payroll affordability.
+    """
+    orgs=OrganizationEngine(store)
+    engine=SimulationEngine(store,employment_engine=EmploymentEngine(store,EconomicEngine(store)))
+    person_by_id={p.character_id:p for p in people}
+    outcomes={"work_accepted":0,"work_skipped":0,"orders_completed":0}
+    for job in workplaces:
+        worker=person_by_id[job.worker_id]
+        manager=person_by_id[job.manager_id]
+        with store._connect() as c:
+            facility=c.execute("SELECT location_id FROM organization_facilities WHERE facility_id=? AND active=1",
+                               (job.facility_id,)).fetchone()
+            org=c.execute("SELECT organization_json FROM organizations WHERE organization_id=?",
+                          (job.organization_id,)).fetchone()
+            treasury=c.execute("SELECT balance_minor FROM economic_accounts WHERE account_id=?",
+                               (Organization.model_validate_json(org["organization_json"]).treasury_account_id,)).fetchone()
+        if (not facility or worker.body.location_id!=facility["location_id"]
+                or manager.body.location_id!=facility["location_id"]
+                or treasury["balance_minor"]<100):
+            outcomes["work_skipped"]+=1
+            continue
+        # Work is only attempted when an actually available owned resource can
+        # be reserved; production start itself checks all competing claims.
+        order=None
+        try:
+            order=orgs.start_production(
+                job.organization_id,job.manager_id,job.facility_id,job.recipe,
+                required_labor_seconds=100,idempotency_key=f"experiment:{day}:{job.organization_id}",
+                occurred_at=world.simulation_time,
+            )
+        except OrganizationError:
+            outcomes["work_skipped"]+=1
+            continue
+        proposal=ActionProposal(
+            world_id=world.world_id,actor_character_id=worker.character_id,
+            action_type="work",parameters={
+                "contract_id":job.contract_id,"duration_seconds":100,
+                "production_order_id":order.order_id,
+            },proposed_at=world.simulation_time,
+        )
+        step=engine.step(world,worker,proposal=proposal,world_characters=people)
+        if step.result.accepted:
+            outcomes["work_accepted"]+=1
+            if orgs.get_order(order.order_id).status==OrganizationProductionStatus.COMPLETED:
+                outcomes["orders_completed"]+=1
+        else:
+            orgs.cancel_production(order.order_id,job.manager_id,world.simulation_time)
+            outcomes["work_skipped"]+=1
+    return outcomes

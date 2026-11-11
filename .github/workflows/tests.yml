@@ -23,10 +23,14 @@ jobs:
         run: python -m pytest -q
       - name: Offline civilization experiment smoke (no API calls)
         run: python -m app.experiments.civilization --days 2 --residents 6 --enterprises 3 --ticks-per-day 2 --database "${{ runner.temp }}/civilization.sqlite3" --output "${{ runner.temp }}/civilization_report"
+      - name: Integrated economy smoke (real wages and production, no LLM)
+        run: python -m app.experiments.civilization --days 2 --residents 9 --enterprises 3 --ticks-per-day 2 --integrated-economy --database "${{ runner.temp }}/integrated.sqlite3" --output "${{ runner.temp }}/integrated_report"
       - name: Upload smoke metrics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: civilization-smoke-py${{ matrix.python-version }}
-          path: ${{ runner.temp }}/civilization_report/
+          path: |
+            ${{ runner.temp }}/civilization_report/
+            ${{ runner.temp }}/integrated_report/
           if-no-files-found: ignore
