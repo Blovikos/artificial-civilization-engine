@@ -80,12 +80,18 @@ class EconomicEngine:
                 CREATE TABLE IF NOT EXISTS market_offers (
                     offer_id TEXT PRIMARY KEY,
                     world_id TEXT NOT NULL,
+                    object_id TEXT NOT NULL,
                     location_id TEXT NOT NULL,
                     status TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     offer_json TEXT NOT NULL
                 )
             """)
+            market_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(market_offers)")
+            }
+            if "object_id" not in market_columns:
+                connection.execute("ALTER TABLE market_offers ADD COLUMN object_id TEXT")
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_market_offers_local_status
                 ON market_offers(world_id, location_id, status, created_at)
@@ -358,10 +364,10 @@ class EconomicEngine:
                     raise EconomicError("Persisted object ownership or location has changed.")
             connection.execute(
                 """INSERT INTO market_offers(
-                    offer_id, world_id, location_id, status, created_at, offer_json
-                ) VALUES (?, ?, ?, ?, ?, ?)""",
-                (offer.offer_id, offer.world_id, offer.location_id, offer.status.value,
-                 offer.created_at.isoformat(), offer.model_dump_json()),
+                    offer_id, world_id, object_id, location_id, status, created_at, offer_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (offer.offer_id, offer.world_id, offer.object_id, offer.location_id,
+                 offer.status.value, offer.created_at.isoformat(), offer.model_dump_json()),
             )
             self.store._insert_event(connection, event)
         return offer
