@@ -235,3 +235,8 @@ Characters can maintain their own evolving social intentions, such as reconnecti
 ## Autonomous Social Initiative v0
 
 Dialogue providers receive each actor's active social motivations and may cite one when proposing a message. The engine validates that the motivation is active, belongs to the actor, and—when target-specific—matches the selected recipient. The originating motivation ID is recorded on the interaction event. Motivations inform but never force contact; spontaneous dialogue remains possible. See `docs/specifications/AUTONOMOUS_SOCIAL_INITIATIVE_V0.md`.
+
+
+## Social Opportunity Discovery v0
+
+An inhabitant can consider visiting a socially relevant location using only its own learned map, active social motivations, relationship records, and bounded personal memories. Suggestions are validated against known reachable routes and known acquaintances. Discovery is a proposal only: it does not move the inhabitant or guarantee an encounter or response. See [Social Opportunity Discovery v0](docs/specifications/SOCIAL_OPPORTUNITY_DISCOVERY_V0.md).
