@@ -36,7 +36,7 @@ def enterprise(tmp_path, funded=1000):
     orgs.issue_resource(org.organization_id,manager.character_id,facility.facility_id,"grain","Grain",10,"kg","Scenario",now)
     system = economy.create_system_account(world.world_id,"seed","RUB")
     if funded:
-        economy.fund_wallet(system.account_id,org.treasury_account_id,funded,"seed-enterprise",now)
+        economy._transfer(world.world_id,system.account_id,org.treasury_account_id,funded,"seed-enterprise","system_funding",now)
     employment = EmploymentEngine(store,economy)
     job = employment.post_job(world,manager.character_id,org.treasury_account_id,"Miller",3600,"RUB",
         required_skills={"milling":0.5},employer_organization_id=org.organization_id,
@@ -77,9 +77,10 @@ def test_organization_work_pays_from_treasury_and_completes_production(tmp_path)
 
 def test_insufficient_treasury_rolls_back_work_time_and_production(tmp_path):
     store,world,manager,worker,_,economy,orgs,org,employment,contract,order,wallet=enterprise(tmp_path,funded=0)
+    now=world.simulation_time
     original=world.simulation_time
     with pytest.raises(ValueError,match="insufficient funds"):
-        work(store,world,manager,worker,contract,order)
+        employment.record_work(contract.contract_id,worker.character_id,100,now,"unfunded")
     assert world.simulation_time==original
     assert employment.get_contract(contract.contract_id).accrued_work_seconds==0
     assert orgs.get_order(order.order_id).completed_labor_seconds==0
