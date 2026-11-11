@@ -180,3 +180,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [ ] Autonomous resident food selection, purchase and physical consumption via ordinary actions, with cost-basis accounting and renewable household sustenance.
 
 - [ ] Enterprise historical cost-basis foundation: paid procurement carries integer inventory cost, cost is conserved through partial sales and labor-gated production, with explicit unknown-cost coverage and direct-material gross margin (pending CI). See [spec](specifications/ENTERPRISE_INVENTORY_COST_BASIS_V1.md).
+
+- [ ] Enterprise operating/financing cash bridge with ledger reconciliation and explicit unknown transaction categories (pending Python 3.11/3.12 CI). See [specification](specifications/ENTERPRISE_CASH_RECONCILIATION_V1.md).

@@ -297,3 +297,7 @@ Workers in the wage-funded market can now actually **eat purchased and personall
 ## 31. Enterprise paid-inventory historical cost basis — proposed
 
 Dependent implementation on PR #22 adds integer inventory cost provenance to organization stacks, explicit unknown cost for endowed resources, ledger-paid procurement cost propagation, conservation through partial sale and production, and direct-material realized gross-margin reporting. Payroll, freight, interest, overhead, and initial capital remain outside this valuation. See `docs/specifications/ENTERPRISE_INVENTORY_COST_BASIS_V1.md`. This is not a claim of net profit or long-run economic sustainability. CI validation and merge pending.
+
+## 32. Ledger-verified operating vs financing cash bridge — proposed
+
+A separate read-only per-enterprise report isolates actual operating treasury payments from externally funded starting capital and loans, preserves unknown transaction kinds, reconciles to authoritative account balance, and reports direct-material cost coverage without claiming a net profit. See `docs/specifications/ENTERPRISE_CASH_RECONCILIATION_V1.md`. Pending CI; no paid provider runs or merge completed.
