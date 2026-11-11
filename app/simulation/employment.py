@@ -1,0 +1,508 @@
+"""Persistent employment, hiring, work accounting, and atomic payroll."""
+from datetime import datetime
+
+from app.domain.economy import (
+    EconomicAccount, EconomicAccountType, EconomicLedgerEntry, EconomicTransaction,
+)
+from app.domain.labor import (
+    ApplicationStatus, EmploymentContract, EmploymentStatus,
+    JobApplication, JobPosting, JobStatus, WorkRecord,
+)
+from app.domain.models import EventType, WorldEvent, WorldState, CharacterState
+from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.economy import EconomicEngine, EconomicError
+
+
+class LaborError(ValueError):
+    """A hiring, contract, or work request violates labor rules."""
+
+
+class EmploymentEngine:
+    """Scenario-created vacancies with voluntary applications and funded payroll."""
+
+    def __init__(self, store: SQLiteStore, economy: EconomicEngine):
+        self.store = store
+        self.economy = economy
+        self._initialize_schema()
+
+    def _initialize_schema(self) -> None:
+        with self.store._connect() as connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS job_postings (
+                    job_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    location_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    job_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_jobs_local_status
+                ON job_postings(world_id, location_id, status, created_at)
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS job_applications (
+                    application_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    job_id TEXT NOT NULL,
+                    applicant_character_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    application_json TEXT NOT NULL,
+                    UNIQUE(job_id, applicant_character_id)
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS employment_contracts (
+                    contract_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    job_id TEXT NOT NULL,
+                    employer_character_id TEXT NOT NULL,
+                    worker_character_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    contract_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_contracts_worker_status
+                ON employment_contracts(world_id, worker_character_id, status)
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS work_records (
+                    work_record_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    contract_id TEXT NOT NULL,
+                    idempotency_key TEXT NOT NULL,
+                    record_json TEXT NOT NULL,
+                    UNIQUE(world_id, idempotency_key)
+                )
+            """)
+
+    @staticmethod
+    def _character(connection, world_id: str, character_id: str) -> CharacterState:
+        row = connection.execute(
+            "SELECT state_json FROM character_snapshots WHERE world_id = ? AND character_id = ?",
+            (world_id, character_id),
+        ).fetchone()
+        if row is None:
+            raise LaborError("Character must be persisted in this world.")
+        return CharacterState.model_validate_json(row["state_json"])
+
+    @staticmethod
+    def _account(connection, account_id: str) -> EconomicAccount:
+        row = connection.execute(
+            "SELECT account_json FROM economic_accounts WHERE account_id = ?", (account_id,)
+        ).fetchone()
+        if row is None:
+            raise LaborError("Required economic account does not exist.")
+        return EconomicAccount.model_validate_json(row["account_json"])
+
+    def post_job(
+        self, world: WorldState, employer_character_id: str, employer_account_id: str,
+        title: str, hourly_wage_minor: int, currency: str, positions: int = 1,
+        required_skills: dict[str, float] | None = None, description: str = "",
+    ) -> JobPosting:
+        if isinstance(hourly_wage_minor, bool) or not isinstance(hourly_wage_minor, int) or hourly_wage_minor <= 0:
+            raise LaborError("Hourly wage must be a positive integer in minor currency units.")
+        with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            employer = self._character(connection, world.world_id, employer_character_id)
+            account = self._account(connection, employer_account_id)
+            location_id = employer.body.location_id
+            if location_id not in world.locations:
+                raise LaborError("Employer must be at a valid world location.")
+            if (
+                account.world_id != world.world_id
+                or account.account_type != EconomicAccountType.CHARACTER
+                or account.owner_id != employer_character_id
+                or account.currency != currency
+            ):
+                raise LaborError("Employer wallet must belong to the employer and match the job currency.")
+            job = JobPosting(
+                world_id=world.world_id, employer_character_id=employer_character_id,
+                employer_account_id=employer_account_id, location_id=location_id,
+                title=title, description=description, currency=currency,
+                hourly_wage_minor=hourly_wage_minor, positions=positions,
+                required_skills=required_skills or {},
+            )
+            connection.execute(
+                "INSERT INTO job_postings VALUES (?, ?, ?, ?, ?, ?)",
+                (job.job_id, job.world_id, job.location_id, job.status.value,
+                 job.created_at.isoformat(), job.model_dump_json()),
+            )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=world.world_id, event_type=EventType.JOB_POSTED,
+                occurred_at=job.created_at, actor_character_id=employer_character_id,
+                location_id=location_id,
+                payload={"job_id": job.job_id, "title": job.title,
+                         "hourly_wage_minor": hourly_wage_minor, "currency": currency,
+                         "positions": positions, "required_skills": job.required_skills},
+            ))
+            return job
+
+    def list_open_jobs(self, world_id: str, location_id: str | None = None) -> list[JobPosting]:
+        query = "SELECT job_json FROM job_postings WHERE world_id = ? AND status = 'open'"
+        params: list = [world_id]
+        if location_id is not None:
+            query += " AND location_id = ?"
+            params.append(location_id)
+        query += " ORDER BY created_at, job_id"
+        with self.store._connect() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [JobPosting.model_validate_json(row["job_json"]) for row in rows]
+
+    def get_job(self, job_id: str) -> JobPosting | None:
+        with self.store._connect() as connection:
+            row = connection.execute("SELECT job_json FROM job_postings WHERE job_id = ?", (job_id,)).fetchone()
+        return None if row is None else JobPosting.model_validate_json(row["job_json"])
+
+    def apply(self, world_id: str, applicant_character_id: str, job_id: str, occurred_at: datetime) -> JobApplication:
+        with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT job_json FROM job_postings WHERE job_id = ? AND world_id = ?",
+                (job_id, world_id),
+            ).fetchone()
+            if row is None:
+                raise LaborError("Job posting does not exist in this world.")
+            job = JobPosting.model_validate_json(row["job_json"])
+            if job.status != JobStatus.OPEN:
+                raise LaborError("Job posting is not open.")
+            applicant = self._character(connection, world_id, applicant_character_id)
+            if applicant.body.location_id != job.location_id:
+                raise LaborError("Applicant must be at the job's location to apply.")
+            existing = connection.execute(
+                "SELECT application_json FROM job_applications WHERE job_id = ? AND applicant_character_id = ?",
+                (job_id, applicant_character_id),
+            ).fetchone()
+            if existing is not None:
+                application = JobApplication.model_validate_json(existing["application_json"])
+                if application.status == ApplicationStatus.PENDING:
+                    return application
+                raise LaborError("This character has already applied to this posting.")
+            application = JobApplication(
+                world_id=world_id, job_id=job_id,
+                applicant_character_id=applicant_character_id, applied_at=occurred_at,
+            )
+            connection.execute(
+                "INSERT INTO job_applications VALUES (?, ?, ?, ?, ?, ?)",
+                (application.application_id, world_id, job_id, applicant_character_id,
+                 application.status.value, application.model_dump_json()),
+            )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=world_id, event_type=EventType.JOB_APPLICATION_SUBMITTED,
+                occurred_at=occurred_at, actor_character_id=applicant_character_id,
+                location_id=job.location_id,
+                payload={"job_id": job_id, "application_id": application.application_id},
+            ))
+            return application
+
+    def decide_application(
+        self, application_id: str, employer_character_id: str,
+        accept: bool, occurred_at: datetime, response_note: str = "",
+    ) -> EmploymentContract | JobApplication:
+        with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            app_row = connection.execute(
+                "SELECT application_json FROM job_applications WHERE application_id = ?",
+                (application_id,),
+            ).fetchone()
+            if app_row is None:
+                raise LaborError("Application does not exist.")
+            application = JobApplication.model_validate_json(app_row["application_json"])
+            if application.status != ApplicationStatus.PENDING:
+                raise LaborError("Only pending applications can be decided.")
+            job_row = connection.execute(
+                "SELECT job_json FROM job_postings WHERE job_id = ?", (application.job_id,)
+            ).fetchone()
+            job = JobPosting.model_validate_json(job_row["job_json"])
+            if job.employer_character_id != employer_character_id:
+                raise LaborError("Only the posting employer can decide this application.")
+            if not accept:
+                declined = JobApplication.model_validate({
+                    **application.model_dump(mode="python"),
+                    "status": ApplicationStatus.DECLINED,
+                    "resolved_at": occurred_at, "response_note": response_note,
+                })
+                connection.execute(
+                    "UPDATE job_applications SET status = ?, application_json = ? WHERE application_id = ?",
+                    (declined.status.value, declined.model_dump_json(), application_id),
+                )
+                self.store._insert_event(connection, WorldEvent(
+                    world_id=job.world_id, event_type=EventType.JOB_APPLICATION_SUBMITTED,
+                    occurred_at=occurred_at, actor_character_id=employer_character_id,
+                    location_id=job.location_id,
+                    payload={"application_id": application_id, "job_id": job.job_id, "decision": "declined"},
+                ))
+                return declined
+
+            if job.status != JobStatus.OPEN or job.hired_count >= job.positions:
+                raise LaborError("No position is available.")
+            worker = self._character(connection, job.world_id, application.applicant_character_id)
+            employer = self._character(connection, job.world_id, employer_character_id)
+            employer_account = self._account(connection, job.employer_account_id)
+            worker_wallet_row = connection.execute(
+                """SELECT account_json FROM economic_accounts
+                   WHERE world_id = ? AND account_type = 'character'
+                   AND owner_id = ? AND currency = ?""",
+                (job.world_id, worker.character_id, job.currency),
+            ).fetchone()
+            if worker_wallet_row is None:
+                raise LaborError("Worker must have a wallet in the job currency before hiring.")
+            worker_account = EconomicAccount.model_validate_json(worker_wallet_row["account_json"])
+            if employer.body.location_id != job.location_id:
+                raise LaborError("Employer must be at the job location to hire.")
+            if worker.body.location_id != job.location_id:
+                raise LaborError("Worker must be at the job location when hired.")
+            for skill, minimum in job.required_skills.items():
+                if worker.skills.get(skill, 0.0) < minimum:
+                    raise LaborError(f"Worker does not meet required skill: {skill}.")
+            active = connection.execute(
+                """SELECT 1 FROM employment_contracts
+                   WHERE world_id = ? AND worker_character_id = ? AND status = 'active' AND job_id = ?""",
+                (job.world_id, worker.character_id, job.job_id),
+            ).fetchone()
+            if active:
+                raise LaborError("Worker already has an active contract for this job.")
+            if employer_account.account_type != EconomicAccountType.CHARACTER or employer_account.owner_id != employer_character_id:
+                raise LaborError("Employer wallet does not belong to the employer.")
+            contract = EmploymentContract(
+                world_id=job.world_id, job_id=job.job_id,
+                employer_character_id=employer_character_id,
+                worker_character_id=worker.character_id,
+                employer_account_id=job.employer_account_id,
+                worker_account_id=worker_account.account_id,
+                location_id=job.location_id, currency=job.currency,
+                hourly_wage_minor=job.hourly_wage_minor, started_at=occurred_at,
+            )
+            accepted = JobApplication.model_validate({
+                **application.model_dump(mode="python"),
+                "status": ApplicationStatus.ACCEPTED,
+                "resolved_at": occurred_at, "response_note": response_note,
+            })
+            hired_count = job.hired_count + 1
+            changed_job = JobPosting.model_validate({
+                **job.model_dump(mode="python"),
+                "hired_count": hired_count,
+                "status": JobStatus.CLOSED if hired_count >= job.positions else JobStatus.OPEN,
+            })
+            connection.execute(
+                "UPDATE job_applications SET status = ?, application_json = ? WHERE application_id = ?",
+                (accepted.status.value, accepted.model_dump_json(), application_id),
+            )
+            connection.execute(
+                "UPDATE job_postings SET status = ?, job_json = ? WHERE job_id = ?",
+                (changed_job.status.value, changed_job.model_dump_json(), job.job_id),
+            )
+            connection.execute(
+                "INSERT INTO employment_contracts VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (contract.contract_id, contract.world_id, contract.job_id,
+                 contract.employer_character_id, contract.worker_character_id,
+                 contract.status.value, contract.model_dump_json()),
+            )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=job.world_id, event_type=EventType.EMPLOYMENT_STARTED,
+                occurred_at=occurred_at, actor_character_id=employer_character_id,
+                location_id=job.location_id,
+                payload={"contract_id": contract.contract_id, "job_id": job.job_id,
+                         "worker_character_id": worker.character_id,
+                         "hourly_wage_minor": job.hourly_wage_minor, "currency": job.currency},
+            ))
+            return contract
+
+    def get_contract(self, contract_id: str) -> EmploymentContract | None:
+        with self.store._connect() as connection:
+            row = connection.execute(
+                "SELECT contract_json FROM employment_contracts WHERE contract_id = ?",
+                (contract_id,),
+            ).fetchone()
+        return None if row is None else EmploymentContract.model_validate_json(row["contract_json"])
+
+    def list_contracts(
+        self, world_id: str, character_id: str | None = None,
+        status: EmploymentStatus | None = None,
+    ) -> list[EmploymentContract]:
+        query = "SELECT contract_json FROM employment_contracts WHERE world_id = ?"
+        params: list = [world_id]
+        if character_id is not None:
+            query += " AND (worker_character_id = ? OR employer_character_id = ?)"
+            params.extend([character_id, character_id])
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status.value)
+        query += " ORDER BY rowid"
+        with self.store._connect() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [EmploymentContract.model_validate_json(row["contract_json"]) for row in rows]
+
+    def terminate(
+        self, contract_id: str, actor_character_id: str, occurred_at: datetime,
+    ) -> EmploymentContract:
+        with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT contract_json FROM employment_contracts WHERE contract_id = ?",
+                (contract_id,),
+            ).fetchone()
+            if row is None:
+                raise LaborError("Employment contract does not exist.")
+            contract = EmploymentContract.model_validate_json(row["contract_json"])
+            if actor_character_id not in {contract.employer_character_id, contract.worker_character_id}:
+                raise LaborError("Only the employer or worker can terminate this contract.")
+            if contract.status != EmploymentStatus.ACTIVE:
+                raise LaborError("Employment contract is not active.")
+            terminated = EmploymentContract.model_validate({
+                **contract.model_dump(mode="python"),
+                "status": EmploymentStatus.TERMINATED, "terminated_at": occurred_at,
+            })
+            connection.execute(
+                "UPDATE employment_contracts SET status = ?, contract_json = ? WHERE contract_id = ?",
+                (terminated.status.value, terminated.model_dump_json(), contract_id),
+            )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=contract.world_id, event_type=EventType.EMPLOYMENT_TERMINATED,
+                occurred_at=occurred_at, actor_character_id=actor_character_id,
+                location_id=contract.location_id,
+                payload={"contract_id": contract_id, "worker_character_id": contract.worker_character_id},
+            ))
+            return terminated
+
+    def record_work(
+        self, contract_id: str, worker_character_id: str, duration_seconds: int,
+        occurred_at: datetime, idempotency_key: str,
+    ) -> WorkRecord:
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or not 0 < duration_seconds <= 24 * 60 * 60:
+            raise LaborError("Work duration must be an integer between 1 second and 24 hours.")
+        if not idempotency_key or len(idempotency_key) > 200:
+            raise LaborError("A non-empty work idempotency key is required.")
+        with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT record_json FROM work_records WHERE world_id = ? AND idempotency_key = ?",
+                (self._world_for_contract(connection, contract_id), idempotency_key),
+            ).fetchone()
+            if existing is not None:
+                record = WorkRecord.model_validate_json(existing["record_json"])
+                if record.contract_id != contract_id or record.worker_character_id != worker_character_id or record.duration_seconds != duration_seconds:
+                    raise LaborError("Work idempotency key was already used for a different session.")
+                return record
+            row = connection.execute(
+                "SELECT contract_json FROM employment_contracts WHERE contract_id = ?",
+                (contract_id,),
+            ).fetchone()
+            if row is None:
+                raise LaborError("Employment contract does not exist.")
+            contract = EmploymentContract.model_validate_json(row["contract_json"])
+            if contract.status != EmploymentStatus.ACTIVE or contract.worker_character_id != worker_character_id:
+                raise LaborError("Worker does not hold an active contract.")
+            worker = self._character(connection, contract.world_id, worker_character_id)
+            if worker.body.location_id != contract.location_id:
+                raise LaborError("Worker must be physically at the contracted workplace.")
+            employer_account = self._account(connection, contract.employer_account_id)
+            worker_account = self._account(connection, contract.worker_account_id)
+            if employer_account.currency != contract.currency or worker_account.currency != contract.currency:
+                raise LaborError("Payroll account currency does not match contract.")
+            if employer_account.balance_minor < 0:
+                raise LaborError("Employer account has an invalid negative balance.")
+            total_seconds = contract.accrued_work_seconds + duration_seconds
+            total_due = (contract.hourly_wage_minor * total_seconds) // 3600
+            wage_due = total_due - contract.paid_amount_minor
+            transaction = None
+            if wage_due > 0:
+                if employer_account.balance_minor < wage_due and not employer_account.allow_overdraft:
+                    raise EconomicError("Employer has insufficient funds for payroll.")
+                transaction_key = f"payroll:{idempotency_key}"
+                prior_tx = connection.execute(
+                    "SELECT transaction_json FROM economic_transactions WHERE world_id = ? AND idempotency_key = ?",
+                    (contract.world_id, transaction_key),
+                ).fetchone()
+                if prior_tx is not None:
+                    raise LaborError("Payroll transaction key already exists without its work record.")
+                transaction = EconomicTransaction(
+                    world_id=contract.world_id, kind="wage_payment",
+                    currency=contract.currency, amount_minor=wage_due,
+                    debit_account_id=employer_account.account_id,
+                    credit_account_id=worker_account.account_id,
+                    reference_id=contract_id, idempotency_key=transaction_key,
+                    created_at=occurred_at,
+                )
+                employer_account.balance_minor -= wage_due
+                worker_account.balance_minor += wage_due
+                for account in (employer_account, worker_account):
+                    connection.execute(
+                        "UPDATE economic_accounts SET balance_minor = ?, account_json = ? WHERE account_id = ?",
+                        (account.balance_minor, account.model_dump_json(), account.account_id),
+                    )
+                entries = [
+                    EconomicLedgerEntry(
+                        transaction_id=transaction.transaction_id, world_id=contract.world_id,
+                        account_id=employer_account.account_id, amount_minor=-wage_due,
+                        currency=contract.currency, occurred_at=occurred_at,
+                    ),
+                    EconomicLedgerEntry(
+                        transaction_id=transaction.transaction_id, world_id=contract.world_id,
+                        account_id=worker_account.account_id, amount_minor=wage_due,
+                        currency=contract.currency, occurred_at=occurred_at,
+                    ),
+                ]
+                connection.execute(
+                    "INSERT INTO economic_transactions VALUES (?, ?, ?, ?, ?)",
+                    (transaction.transaction_id, contract.world_id, transaction_key,
+                     occurred_at.isoformat(), transaction.model_dump_json()),
+                )
+                for entry in entries:
+                    connection.execute(
+                        """INSERT INTO economic_ledger_entries(
+                            entry_id, transaction_id, world_id, account_id,
+                            amount_minor, currency, entry_json
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (entry.entry_id, entry.transaction_id, entry.world_id, entry.account_id,
+                         entry.amount_minor, entry.currency, entry.model_dump_json()),
+                    )
+                self.store._insert_event(connection, WorldEvent(
+                    world_id=contract.world_id, event_type=EventType.WAGE_PAID,
+                    occurred_at=occurred_at, actor_character_id=contract.employer_character_id,
+                    location_id=contract.location_id,
+                    payload={"contract_id": contract_id, "worker_character_id": worker_character_id,
+                             "transaction_id": transaction.transaction_id,
+                             "amount_minor": wage_due, "currency": contract.currency},
+                ))
+            changed_contract = EmploymentContract.model_validate({
+                **contract.model_dump(mode="python"),
+                "accrued_work_seconds": total_seconds,
+                "paid_amount_minor": contract.paid_amount_minor + wage_due,
+            })
+            record = WorkRecord(
+                world_id=contract.world_id, contract_id=contract_id,
+                worker_character_id=worker_character_id, location_id=contract.location_id,
+                duration_seconds=duration_seconds, occurred_at=occurred_at,
+                wage_paid_minor=wage_due,
+                transaction_id=transaction.transaction_id if transaction else None,
+                idempotency_key=idempotency_key,
+            )
+            connection.execute(
+                "UPDATE employment_contracts SET contract_json = ? WHERE contract_id = ?",
+                (changed_contract.model_dump_json(), contract_id),
+            )
+            connection.execute(
+                "INSERT INTO work_records VALUES (?, ?, ?, ?, ?)",
+                (record.work_record_id, record.world_id, record.contract_id,
+                 idempotency_key, record.model_dump_json()),
+            )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=contract.world_id, event_type=EventType.WORK_RECORDED,
+                occurred_at=occurred_at, actor_character_id=worker_character_id,
+                location_id=contract.location_id,
+                payload={"contract_id": contract_id, "duration_seconds": duration_seconds,
+                         "wage_paid_minor": wage_due, "currency": contract.currency},
+            ))
+            return record
+
+    @staticmethod
+    def _world_for_contract(connection, contract_id: str) -> str:
+        row = connection.execute(
+            "SELECT world_id FROM employment_contracts WHERE contract_id = ?", (contract_id,)
+        ).fetchone()
+        if row is None:
+            raise LaborError("Employment contract does not exist.")
+        return row["world_id"]
