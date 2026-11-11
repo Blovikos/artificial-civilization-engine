@@ -2,7 +2,7 @@ from app.domain.models import Belief, CharacterState, BodyState, Relationship
 from app.simulation.social import (
     SocialClaim,
     SocialInformationEngine,
-    TestimonyEvaluator,
+    ClaimEvaluator,
     TestimonyVerdict,
     TrustModel,
 )
@@ -44,7 +44,7 @@ def test_testimony_evaluation_distinguishes_support_conflict_and_unknown():
             is_current=True,
         )
     ]
-    evaluator = TestimonyEvaluator()
+    evaluator = ClaimEvaluator()
 
     contradicted = evaluator.evaluate(
         character, SocialClaim("bridge", "is_open", "false")
