@@ -199,6 +199,27 @@ class EmploymentEngine:
             ))
             return application
 
+    def get_application(self, application_id: str) -> JobApplication | None:
+        with self.store._connect() as connection:
+            row = connection.execute(
+                "SELECT application_json FROM job_applications WHERE application_id = ?",
+                (application_id,),
+            ).fetchone()
+        return None if row is None else JobApplication.model_validate_json(row["application_json"])
+
+    def list_applications(
+        self, job_id: str, status: ApplicationStatus | None = None,
+    ) -> list[JobApplication]:
+        query = "SELECT application_json FROM job_applications WHERE job_id = ?"
+        params: list = [job_id]
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status.value)
+        query += " ORDER BY applied_at, application_id"
+        with self.store._connect() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [JobApplication.model_validate_json(row["application_json"]) for row in rows]
+
     def decide_application(
         self, application_id: str, employer_character_id: str,
         accept: bool, occurred_at: datetime, response_note: str = "",
@@ -517,6 +538,14 @@ class EmploymentEngine:
                          "wage_paid_minor": wage_due, "currency": contract.currency},
             ))
             return record
+
+    def list_work_records(self, contract_id: str) -> list[WorkRecord]:
+        with self.store._connect() as connection:
+            rows = connection.execute(
+                "SELECT record_json FROM work_records WHERE contract_id = ? ORDER BY rowid",
+                (contract_id,),
+            ).fetchall()
+        return [WorkRecord.model_validate_json(row["record_json"]) for row in rows]
 
     @staticmethod
     def _world_for_contract(connection, contract_id: str) -> str:
