@@ -304,6 +304,7 @@ class SQLiteStore:
         additional_characters: list[CharacterState] | None = None,
         scheduler_next_character_id: str | None = None,
         work_session: dict | None = None,
+        work_break: dict | None = None,
     ) -> None:
         """Atomically persist one completed step, including optional work and payroll."""
         if world.world_id != character.world_id:
@@ -343,6 +344,16 @@ class SQLiteStore:
                     work_session["duration_seconds"],
                     work_session["occurred_at"],
                     work_session["idempotency_key"],
+                    work_session.get("shift_id"),
+                )
+            if work_break is not None:
+                from app.simulation.employment import record_break_in_transaction
+                record_break_in_transaction(
+                    self, connection,
+                    work_break["shift_id"],
+                    work_break["worker_character_id"],
+                    work_break["duration_seconds"],
+                    work_break["started_at"],
                 )
 
             # Carried stacks follow their owner as part of the same committed movement.
