@@ -649,7 +649,7 @@ class EconomicEngine:
         if location_id is not None:
             query += " AND location_id = ?"
             params.append(location_id)
-        query += " ORDER BY resource_type, name, stack_id"
+        query += " ORDER BY resource_type, stack_id"
         with self.store._connect() as connection:
             rows = connection.execute(query, params).fetchall()
         return [ResourceStack.model_validate_json(row["stack_json"]) for row in rows]
