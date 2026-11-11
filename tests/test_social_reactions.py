@@ -102,8 +102,8 @@ def test_each_participant_gets_independent_relationship_reaction(tmp_path):
     ]) == 2
     restored_owner = store.load_character(owner.character_id)
     restored_requester = store.load_character(requester.character_id)
-    assert restored_owner.relationships["requester"].trust == 0.41
-    assert restored_requester.relationships["owner"].trust == 0.58
+    assert restored_owner.relationships["requester"].trust == pytest.approx(0.41)
+    assert restored_requester.relationships["owner"].trust == pytest.approx(0.58)
 
 
 def test_social_reaction_is_optional_and_has_no_automatic_default(tmp_path):
