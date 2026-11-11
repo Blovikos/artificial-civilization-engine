@@ -9,6 +9,7 @@ from app.simulation.autonomous_labor import (
     AutonomousLaborScheduler, EmployerLaborDecision, WorkerLaborDecision,
 )
 from app.simulation.engine import SimulationEngine
+from app.domain.models import ActionProposal
 from app.simulation.world_scheduler import WorldSimulationScheduler
 
 
@@ -112,8 +113,9 @@ def test_worker_autonomously_records_work_and_receives_payroll(tmp_path):
     assert result.status == "worked"
     assert employment.get_contract(contract.contract_id).accrued_work_seconds == 1800
     assert economy_wallet(store, worker.character_id) == 600
-    # Work accounting is real, but this v0 does not yet advance the shared clock.
-    assert world.simulation_time == now
+    assert world.simulation_time == now + timedelta(seconds=1800)
+    assert worker.body.energy < 1.0
+    assert len(employment.list_work_records(contract.contract_id)) == 1
 
 
 def economy_wallet(store, character_id):
@@ -163,3 +165,83 @@ def test_world_scheduler_can_run_autonomous_labor(tmp_path):
 
     assert result.labor_results
     assert any(item.status == "applied" for item in result.labor_results)
+
+
+def test_work_action_advances_all_inhabitants_and_commits_payroll_atomically(tmp_path):
+    store, world, employer, worker, employment, job, now = setup(tmp_path)
+    application = employment.apply(world.world_id, worker.character_id, job.job_id, now)
+    contract = employment.decide_application(application.application_id, employer.character_id, True, now)
+    engine = SimulationEngine(store, employment_engine=employment)
+    other_energy = employer.body.energy
+    proposal = ActionProposal(
+        world_id=world.world_id, actor_character_id=worker.character_id,
+        action_type="work",
+        parameters={"contract_id": contract.contract_id, "duration_seconds": 3600, "intensity": 0.8},
+        proposed_at=now,
+    )
+
+    result = engine.step(world, worker, proposal=proposal, world_characters=[employer, worker])
+
+    assert result.result.accepted
+    assert world.simulation_time == now + timedelta(hours=1)
+    assert world.simulation_tick == 1
+    assert employment.get_contract(contract.contract_id).accrued_work_seconds == 3600
+    assert economy_wallet(store, worker.character_id) == 1200
+    assert employer.body.age_days > 18 * 365
+    assert employer.body.energy < other_energy
+
+
+def test_unfunded_work_is_rejected_without_advancing_world_time_or_payroll(tmp_path):
+    store, world, employer, worker, employment, job, now = setup(tmp_path)
+    application = employment.apply(world.world_id, worker.character_id, job.job_id, now)
+    contract = employment.decide_application(application.application_id, employer.character_id, True, now)
+    with store._connect() as connection:
+        from app.domain.economy import EconomicAccount
+        row = connection.execute(
+            "SELECT account_json FROM economic_accounts WHERE owner_id = ? AND account_type = 'character'",
+            (employer.character_id,),
+        ).fetchone()
+        account = EconomicAccount.model_validate_json(row["account_json"])
+        account.balance_minor = 0
+        connection.execute(
+            "UPDATE economic_accounts SET balance_minor = 0, account_json = ? WHERE account_id = ?",
+            (account.model_dump_json(), account.account_id),
+        )
+    engine = SimulationEngine(store, employment_engine=employment)
+    proposal = ActionProposal(
+        world_id=world.world_id, actor_character_id=worker.character_id,
+        action_type="work",
+        parameters={"contract_id": contract.contract_id, "duration_seconds": 3600},
+        proposed_at=now,
+    )
+
+    result = engine.step(world, worker, proposal=proposal, world_characters=[employer, worker])
+
+    assert not result.result.accepted
+    assert result.result.failure_code == "work_not_permitted"
+    assert world.simulation_time == now + timedelta(seconds=world.tick_duration_seconds)
+    assert employment.get_contract(contract.contract_id).accrued_work_seconds == 0
+    assert economy_wallet(store, worker.character_id) == 0
+    assert employment.list_work_records(contract.contract_id) == []
+
+
+def test_work_action_replay_does_not_duplicate_payroll_or_elapsed_time(tmp_path):
+    store, world, employer, worker, employment, job, now = setup(tmp_path)
+    application = employment.apply(world.world_id, worker.character_id, job.job_id, now)
+    contract = employment.decide_application(application.application_id, employer.character_id, True, now)
+    engine = SimulationEngine(store, employment_engine=employment)
+    proposal = ActionProposal(
+        world_id=world.world_id, actor_character_id=worker.character_id,
+        action_type="work",
+        parameters={"contract_id": contract.contract_id, "duration_seconds": 1800},
+        proposed_at=now,
+    )
+
+    first = engine.step(world, worker, proposal=proposal, world_characters=[employer, worker])
+    replay = engine.step(world, worker, proposal=proposal, world_characters=[employer, worker])
+
+    assert first.result.accepted and replay.result.accepted
+    assert world.simulation_time == now + timedelta(minutes=30)
+    assert employment.get_contract(contract.contract_id).accrued_work_seconds == 1800
+    assert economy_wallet(store, worker.character_id) == 600
+    assert len(employment.list_work_records(contract.contract_id)) == 1
