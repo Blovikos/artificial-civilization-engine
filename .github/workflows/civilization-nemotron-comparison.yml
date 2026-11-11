@@ -1,6 +1,11 @@
-name: Civilization v2 Nemotron comparison (manual)
+name: Civilization v2 Nemotron comparison (manual or one-shot)
 
 on:
+  # One-time explicit rollout marker. Other main pushes cannot call OpenRouter.
+  push:
+    branches: [main]
+    paths:
+      - .github/experiment-triggers/civilization-nemotron-seed77-v1.txt
   workflow_dispatch:
     inputs:
       max_calls:
@@ -53,7 +58,7 @@ jobs:
       - name: Matched seven-day deterministic baseline
         run: |
           python -m app.experiments.civilization \
-            --seed "${{ inputs.seed }}" --days 7 --residents 40 --enterprises 8 \
+            --seed "${{ inputs.seed || '77' }}" --days 7 --residents 40 --enterprises 8 \
             --ticks-per-day 12 --integrated-economy --provider deterministic \
             --database "${{ runner.temp }}/civ-baseline.sqlite3" \
             --output "${{ runner.temp }}/civ-baseline-report"
@@ -62,9 +67,9 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           python -m app.experiments.civilization \
-            --seed "${{ inputs.seed }}" --days 7 --residents 40 --enterprises 8 \
+            --seed "${{ inputs.seed || '77' }}" --days 7 --residents 40 --enterprises 8 \
             --ticks-per-day 12 --integrated-economy --provider openrouter \
-            --llm-max-calls "${{ inputs.max_calls }}" --llm-max-tokens 40000 \
+            --llm-max-calls "${{ inputs.max_calls || '5' }}" --llm-max-tokens 40000 \
             --require-llm-decisions \
             --database "${{ runner.temp }}/civ-nemotron.sqlite3" \
             --output "${{ runner.temp }}/civ-nemotron-report"
