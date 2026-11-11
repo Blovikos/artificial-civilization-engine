@@ -6,6 +6,7 @@ from app.domain.models import (
     ActionResult,
     CharacterState,
     MemoryEntry,
+    MemorySource,
     SocialMessage,
     WorldEvent,
     WorldState,
