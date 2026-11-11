@@ -9,6 +9,9 @@ household cognition or physical food consumption.
 from dataclasses import dataclass
 
 from app.domain.enterprise import EnterpriseOffer
+from app.domain.inventory import ResourceStack
+from app.domain.models import CharacterState, EventType, WorldEvent
+from app.simulation.needs import NeedsEngine
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.enterprise import EnterpriseEngine, EnterpriseError
 
@@ -41,6 +44,108 @@ class HouseholdDemandMarket:
                 purchase_id TEXT NOT NULL,
                 PRIMARY KEY(notice_id,local_day)
             )""")
+
+    def advance_buyer_needs(self, world_id: str, day: int, at) -> int:
+        """Apply one actual day's elapsed physiological hunger to each buyer once.
+
+        This experimental virtual-day checkpoint is transactional. It is NOT an
+        extra world tick, a forced purchase, or a replacement for global biology.
+        """
+        if type(day) is not int or day<0:
+            raise ValueError("Day must be nonnegative.")
+        with self.store._connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS household_daily_needs(
+                world_id TEXT NOT NULL,buyer_character_id TEXT NOT NULL,
+                local_day INTEGER NOT NULL,
+                PRIMARY KEY(world_id,buyer_character_id,local_day)
+            )""")
+            c.execute("BEGIN IMMEDIATE")
+            buyers=c.execute("""SELECT DISTINCT buyer_character_id
+                FROM household_demand_notices WHERE world_id=? ORDER BY buyer_character_id""",
+                (world_id,)).fetchall()
+            updated=0
+            for row in buyers:
+                cid=row["buyer_character_id"]
+                if c.execute("""SELECT 1 FROM household_daily_needs WHERE
+                    world_id=? AND buyer_character_id=? AND local_day=?""",
+                    (world_id,cid,day)).fetchone():
+                    continue
+                saved=c.execute("""SELECT state_json FROM character_snapshots
+                    WHERE world_id=? AND character_id=?""",(world_id,cid)).fetchone()
+                if saved is None:
+                    continue
+                actor=CharacterState.model_validate_json(saved["state_json"])
+                NeedsEngine().advance(actor.body,86400)
+                c.execute("UPDATE character_snapshots SET state_json=? WHERE character_id=?",
+                          (actor.model_dump_json(),cid))
+                c.execute("INSERT INTO household_daily_needs VALUES(?,?,?)",(world_id,cid,day))
+                updated+=1
+            return updated
+
+    def consume_owned_flour(self, world_id: str, buyer_id: str, day: int, at) -> bool:
+        """Eat one *purchased and personally owned* flour unit, atomically.
+
+        No unowned public food object and no other person's inventory is used.
+        Idempotent across process restart; owner remains at their actual locale.
+        """
+        if type(day) is not int or day<0:
+            raise ValueError("Day must be nonnegative.")
+        with self.store._connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS household_food_consumption(
+                world_id TEXT NOT NULL,buyer_character_id TEXT NOT NULL,
+                local_day INTEGER NOT NULL,resource_type TEXT NOT NULL,
+                quantity INTEGER NOT NULL CHECK(quantity=1),
+                PRIMARY KEY(world_id,buyer_character_id,local_day)
+            )""")
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("""SELECT 1 FROM household_food_consumption
+                WHERE world_id=? AND buyer_character_id=? AND local_day=?""",
+                (world_id,buyer_id,day)).fetchone():
+                return False
+            row=c.execute("""SELECT state_json FROM character_snapshots
+                WHERE world_id=? AND character_id=?""",(world_id,buyer_id)).fetchone()
+            if row is None:
+                raise ValueError("Consumer must exist in the world.")
+            actor=CharacterState.model_validate_json(row["state_json"])
+            if actor.body.hunger<0.40:
+                return False
+            stocks=c.execute("""SELECT stack_id,stack_json FROM resource_stacks
+                WHERE world_id=? AND owner_character_id=? AND location_id=?
+                AND resource_type='flour' ORDER BY stack_id""",
+                (world_id,buyer_id,actor.body.location_id)).fetchall()
+            for item in stocks:
+                stack=ResourceStack.model_validate_json(item["stack_json"])
+                if stack.quantity<1 or stack.unit!="units" or not stack.is_carried:
+                    continue
+                if stack.quantity==1:
+                    c.execute("DELETE FROM resource_stacks WHERE stack_id=?",(stack.stack_id,))
+                else:
+                    changed=stack.model_copy(update={"quantity":stack.quantity-1,"updated_at":at})
+                    c.execute("UPDATE resource_stacks SET quantity=?,stack_json=? WHERE stack_id=?",
+                              (changed.quantity,changed.model_dump_json(),stack.stack_id))
+                actor.body.hunger=max(0.0,actor.body.hunger-0.55)
+                c.execute("UPDATE character_snapshots SET state_json=? WHERE character_id=?",
+                          (actor.model_dump_json(),buyer_id))
+                c.execute("INSERT INTO household_food_consumption VALUES(?,?,?,?,?)",
+                          (world_id,buyer_id,day,"flour",1))
+                self.store._insert_event(c,WorldEvent(
+                    world_id=world_id,event_type=EventType.ACTION_EXECUTED,
+                    actor_character_id=buyer_id,occurred_at=at,
+                    location_id=actor.body.location_id,
+                    payload={"action_type":"eat_owned_flour","stack_id":stack.stack_id,
+                             "quantity":1,"hunger_relief":0.55}))
+                return True
+            return False
+
+    def consumed_by_type(self, world_id: str) -> dict[str,int]:
+        with self.store._connect() as c:
+            if not c.execute("""SELECT 1 FROM sqlite_master
+                WHERE type='table' AND name='household_food_consumption'""").fetchone():
+                return {}
+            rows=c.execute("""SELECT resource_type,SUM(quantity) AS n
+                FROM household_food_consumption WHERE world_id=?
+                GROUP BY resource_type""",(world_id,)).fetchall()
+        return {f"{x['resource_type']}:units":int(x["n"]) for x in rows}
 
     def post_notice(self, *, world_id: str, buyer_id: str,
                     location_id: str, resource_type: str,
