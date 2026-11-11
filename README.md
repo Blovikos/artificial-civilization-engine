@@ -207,3 +207,8 @@ An optional owner-side decision provider can evaluate incoming ownership request
 ## Social reactions to ownership outcomes
 
 Ownership request responses can optionally trigger two independent, actor-specific social assessments. Each participant's provider sees only that participant's own traits, goals, relationship views, and recent memories, then proposes small directional changes to familiarity, trust, affection, and respect. There is no hard-coded rule that acceptance is always positive or refusal always negative. Both reactions, relationship snapshots, personal memories, and events are persisted in the same transaction as the request outcome. Without a configured reaction provider, no relationship values are changed. See [Social Reactions v0](docs/specifications/SOCIAL_REACTIONS_V0.md).
+
+
+## Relationship Continuity v0
+
+Direct messages record directional interaction history for both participants: first and last interaction timestamps, initiated-message counts, and received-message counts. Message delivery, both character snapshots, recipient memory, and the interaction event are committed atomically. These counters are descriptive history only: messaging does not automatically increase familiarity, trust, affection, or respect. Callers may provide a simulation timestamp; wall-clock UTC is used only when no timestamp is supplied. See `docs/specifications/RELATIONSHIP_CONTINUITY_V0.md`.
