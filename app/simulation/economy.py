@@ -16,6 +16,7 @@ from app.domain.economy import (
 )
 from app.domain.models import EventType, WorldEvent, WorldState, new_id
 from app.persistence.sqlite_store import SQLiteStore
+from app.domain.inventory import ResourceOffer, ResourceStack
 
 
 class EconomicError(ValueError):
@@ -101,6 +102,37 @@ class EconomicEngine:
                 ON market_offers(world_id, object_id)
                 WHERE status = 'active'
             """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS resource_stacks (
+                    stack_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    location_id TEXT NOT NULL,
+                    owner_character_id TEXT,
+                    resource_type TEXT NOT NULL,
+                    quantity INTEGER NOT NULL CHECK(quantity > 0),
+                    stack_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_resource_inventory_owner_location
+                ON resource_stacks(world_id, owner_character_id, location_id, resource_type)
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS resource_offers (
+                    offer_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    location_id TEXT NOT NULL,
+                    stack_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    offer_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_resource_offers_local_status
+                ON resource_offers(world_id, location_id, status, created_at)
+            """)
+
 
     def create_wallet(
         self, world_id: str, character_id: str, currency: str
@@ -535,4 +567,445 @@ class EconomicEngine:
                 },
             )
             self.store._insert_event(connection, event)
+            return MarketPurchaseResult(transaction, world, False)
+
+
+    def issue_resource(
+        self, world_id: str, location_id: str, resource_type: str, name: str,
+        quantity: int, unit: str, source_reason: str,
+        owner_character_id: str | None = None, description: str = "",
+        properties: dict | None = None,
+    ) -> ResourceStack:
+        """Explicitly seed a resource stack as part of scenario setup."""
+        if not source_reason.strip():
+            raise EconomicError("Resource issuance requires an explicit source reason.")
+        stack = ResourceStack(
+            world_id=world_id, location_id=location_id, resource_type=resource_type,
+            name=name, quantity=quantity, unit=unit,
+            owner_character_id=owner_character_id, description=description,
+            properties=properties or {},
+        )
+        with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            world_row = connection.execute(
+                "SELECT state_json FROM world_snapshots WHERE world_id = ?", (world_id,)
+            ).fetchone()
+            if world_row is None:
+                raise EconomicError("World must be persisted before issuing resources.")
+            world = WorldState.model_validate_json(world_row["state_json"])
+            if location_id not in world.locations:
+                raise EconomicError("Resource location does not exist in this world.")
+            if owner_character_id is not None:
+                character_row = connection.execute(
+                    "SELECT state_json FROM character_snapshots WHERE character_id = ? AND world_id = ?",
+                    (owner_character_id, world_id),
+                ).fetchone()
+                if character_row is None:
+                    raise EconomicError("Resource owner must be a persisted inhabitant.")
+                from app.domain.models import CharacterState
+                owner = CharacterState.model_validate_json(character_row["state_json"])
+                if owner.body.location_id != location_id:
+                    raise EconomicError("Resource owner must be at the resource location.")
+            connection.execute(
+                """INSERT INTO resource_stacks(
+                    stack_id, world_id, location_id, owner_character_id,
+                    resource_type, quantity, stack_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (stack.stack_id, world_id, location_id, owner_character_id,
+                 resource_type, quantity, stack.model_dump_json()),
+            )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=world_id, event_type=EventType.RESOURCE_STACK_CREATED,
+                occurred_at=world.simulation_time, actor_character_id=owner_character_id,
+                location_id=location_id,
+                payload={
+                    "stack_id": stack.stack_id, "resource_type": resource_type,
+                    "name": name, "quantity": quantity, "unit": unit,
+                    "source_reason": source_reason,
+                },
+            ))
+        return stack
+
+    def get_resource_stack(self, stack_id: str) -> ResourceStack | None:
+        with self.store._connect() as connection:
+            row = connection.execute(
+                "SELECT stack_json FROM resource_stacks WHERE stack_id = ?", (stack_id,)
+            ).fetchone()
+        return None if row is None else ResourceStack.model_validate_json(row["stack_json"])
+
+    def list_inventory(
+        self, world_id: str, character_id: str, location_id: str | None = None
+    ) -> list[ResourceStack]:
+        query = """SELECT stack_json FROM resource_stacks
+                   WHERE world_id = ? AND owner_character_id = ?"""
+        params: list = [world_id, character_id]
+        if location_id is not None:
+            query += " AND location_id = ?"
+            params.append(location_id)
+        query += " ORDER BY resource_type, name, stack_id"
+        with self.store._connect() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [ResourceStack.model_validate_json(row["stack_json"]) for row in rows]
+
+    def list_local_resources(self, world_id: str, location_id: str) -> list[ResourceStack]:
+        with self.store._connect() as connection:
+            rows = connection.execute(
+                """SELECT stack_json FROM resource_stacks
+                   WHERE world_id = ? AND location_id = ?
+                   ORDER BY resource_type, name, stack_id""",
+                (world_id, location_id),
+            ).fetchall()
+        return [ResourceStack.model_validate_json(row["stack_json"]) for row in rows]
+
+    def transfer_resource(
+        self, world_id: str, giver_character_id: str, receiver_character_id: str,
+        stack_id: str, quantity: int,
+    ) -> ResourceStack:
+        """Transfer a whole or partial stack between co-located inhabitants."""
+        if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0:
+            raise EconomicError("Transfer quantity must be a positive integer.")
+        if giver_character_id == receiver_character_id:
+            raise EconomicError("A character cannot transfer resources to themselves.")
+        with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT stack_json FROM resource_stacks WHERE stack_id = ? AND world_id = ?",
+                (stack_id, world_id),
+            ).fetchone()
+            if row is None:
+                raise EconomicError("Resource stack does not exist in this world.")
+            stack = ResourceStack.model_validate_json(row["stack_json"])
+            if stack.owner_character_id != giver_character_id:
+                raise EconomicError("Giver does not own this resource stack.")
+            if quantity > stack.quantity:
+                raise EconomicError("Transfer quantity exceeds available stack quantity.")
+            participants = connection.execute(
+                """SELECT character_id, state_json FROM character_snapshots
+                   WHERE world_id = ? AND character_id IN (?, ?)""",
+                (world_id, giver_character_id, receiver_character_id),
+            ).fetchall()
+            if len(participants) != 2:
+                raise EconomicError("Both participants must exist in this world.")
+            from app.domain.models import CharacterState
+            locations = {
+                row["character_id"]: CharacterState.model_validate_json(row["state_json"]).body.location_id
+                for row in participants
+            }
+            if locations[giver_character_id] != stack.location_id or locations[receiver_character_id] != stack.location_id:
+                raise EconomicError("Both participants must be at the resource location.")
+            reserved = connection.execute(
+                """SELECT COALESCE(SUM(CAST(json_extract(offer_json, '$.quantity') AS INTEGER)), 0) AS quantity
+                   FROM resource_offers WHERE stack_id = ? AND status = 'active'""",
+                (stack_id,),
+            ).fetchone()["quantity"]
+            if stack.quantity - quantity < reserved:
+                raise EconomicError("Some of this stack quantity is reserved by active offers.")
+            now = WorldState.model_validate_json(
+                connection.execute(
+                    "SELECT state_json FROM world_snapshots WHERE world_id = ?", (world_id,)
+                ).fetchone()["state_json"]
+            ).simulation_time
+            if quantity == stack.quantity:
+                transferred = ResourceStack.model_validate({
+                    **stack.model_dump(mode="python"),
+                    "owner_character_id": receiver_character_id,
+                    "updated_at": now,
+                })
+                connection.execute(
+                    "UPDATE resource_stacks SET owner_character_id = ?, stack_json = ? WHERE stack_id = ?",
+                    (receiver_character_id, transferred.model_dump_json(), stack_id),
+                )
+            else:
+                remaining = ResourceStack.model_validate({
+                    **stack.model_dump(mode="python"),
+                    "quantity": stack.quantity - quantity,
+                    "updated_at": now,
+                })
+                transferred = ResourceStack.model_validate({
+                    **stack.model_dump(mode="python"),
+                    "stack_id": new_id(), "quantity": quantity,
+                    "owner_character_id": receiver_character_id,
+                    "created_at": now, "updated_at": now,
+                })
+                connection.execute(
+                    "UPDATE resource_stacks SET quantity = ?, stack_json = ? WHERE stack_id = ?",
+                    (remaining.quantity, remaining.model_dump_json(), stack_id),
+                )
+                connection.execute(
+                    """INSERT INTO resource_stacks(
+                        stack_id, world_id, location_id, owner_character_id,
+                        resource_type, quantity, stack_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (transferred.stack_id, world_id, transferred.location_id,
+                     receiver_character_id, transferred.resource_type,
+                     transferred.quantity, transferred.model_dump_json()),
+                )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=world_id, event_type=EventType.RESOURCE_STACK_TRANSFERRED,
+                occurred_at=now, actor_character_id=giver_character_id,
+                location_id=stack.location_id,
+                payload={
+                    "source_stack_id": stack_id, "result_stack_id": transferred.stack_id,
+                    "receiver_character_id": receiver_character_id,
+                    "quantity": quantity, "unit": stack.unit,
+                },
+            ))
+            return transferred
+
+    def create_resource_offer(
+        self, world_id: str, seller_character_id: str, seller_account_id: str,
+        stack_id: str, quantity: int, unit_price_minor: int, currency: str,
+    ) -> ResourceOffer:
+        if quantity <= 0 or unit_price_minor <= 0:
+            raise EconomicError("Offer quantity and unit price must be positive.")
+        with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT stack_json FROM resource_stacks WHERE stack_id = ? AND world_id = ?",
+                (stack_id, world_id),
+            ).fetchone()
+            if row is None:
+                raise EconomicError("Resource stack does not exist in this world.")
+            stack = ResourceStack.model_validate_json(row["stack_json"])
+            account = self.get_account(seller_account_id)
+            if (
+                stack.owner_character_id != seller_character_id
+                or account is None or account.owner_id != seller_character_id
+                or account.world_id != world_id or account.currency != currency
+                or account.account_type != EconomicAccountType.CHARACTER
+            ):
+                raise EconomicError("Seller must own the stack and a matching wallet.")
+            character_row = connection.execute(
+                "SELECT state_json FROM character_snapshots WHERE character_id = ? AND world_id = ?",
+                (seller_character_id, world_id),
+            ).fetchone()
+            if character_row is None:
+                raise EconomicError("Seller must be persisted in this world.")
+            from app.domain.models import CharacterState
+            seller = CharacterState.model_validate_json(character_row["state_json"])
+            if seller.body.location_id != stack.location_id:
+                raise EconomicError("Seller must be at the resource location.")
+            reserved = connection.execute(
+                """SELECT COALESCE(SUM(CAST(json_extract(offer_json, '$.quantity') AS INTEGER)), 0) AS quantity
+                   FROM resource_offers WHERE stack_id = ? AND status = 'active'""",
+                (stack_id,),
+            ).fetchone()["quantity"]
+            if quantity + reserved > stack.quantity:
+                raise EconomicError("Offer quantity exceeds unreserved stack quantity.")
+            offer = ResourceOffer(
+                world_id=world_id, seller_character_id=seller_character_id,
+                seller_account_id=seller_account_id, stack_id=stack_id,
+                location_id=stack.location_id, quantity=quantity,
+                unit_price_minor=unit_price_minor, currency=currency,
+            )
+            connection.execute(
+                """INSERT INTO resource_offers(
+                    offer_id, world_id, location_id, stack_id, status, created_at, offer_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (offer.offer_id, world_id, offer.location_id, stack_id, offer.status,
+                 offer.created_at.isoformat(), offer.model_dump_json()),
+            )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=world_id, event_type=EventType.RESOURCE_OFFER_CREATED,
+                occurred_at=offer.created_at, actor_character_id=seller_character_id,
+                location_id=offer.location_id,
+                payload={
+                    "offer_id": offer.offer_id, "stack_id": stack_id,
+                    "quantity": quantity, "unit_price_minor": unit_price_minor,
+                    "currency": currency,
+                },
+            ))
+            return offer
+
+    def list_resource_offers(self, world_id: str, location_id: str) -> list[ResourceOffer]:
+        with self.store._connect() as connection:
+            rows = connection.execute(
+                """SELECT offer_json FROM resource_offers
+                   WHERE world_id = ? AND location_id = ? AND status = 'active'
+                   ORDER BY created_at, offer_id""",
+                (world_id, location_id),
+            ).fetchall()
+        return [ResourceOffer.model_validate_json(row["offer_json"]) for row in rows]
+
+    def buy_resource_offer(
+        self, world_id: str, buyer_character_id: str, buyer_account_id: str,
+        offer_id: str, idempotency_key: str,
+    ) -> MarketPurchaseResult:
+        with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT transaction_json FROM economic_transactions WHERE world_id = ? AND idempotency_key = ?",
+                (world_id, idempotency_key),
+            ).fetchone()
+            if existing is not None:
+                transaction = EconomicTransaction.model_validate_json(existing["transaction_json"])
+                if (
+                    transaction.kind != "resource_purchase"
+                    or transaction.debit_account_id != buyer_account_id
+                    or transaction.reference_id != offer_id
+                ):
+                    raise EconomicError("Idempotency key was already used for another operation.")
+                world_row = connection.execute(
+                    "SELECT state_json FROM world_snapshots WHERE world_id = ?", (world_id,)
+                ).fetchone()
+                if world_row is None:
+                    raise EconomicError("World snapshot is missing for a committed purchase.")
+                return MarketPurchaseResult(
+                    transaction, WorldState.model_validate_json(world_row["state_json"]), True
+                )
+            offer_row = connection.execute(
+                "SELECT offer_json FROM resource_offers WHERE offer_id = ? AND world_id = ?",
+                (offer_id, world_id),
+            ).fetchone()
+            if offer_row is None:
+                raise EconomicError("Resource offer does not exist.")
+            offer = ResourceOffer.model_validate_json(offer_row["offer_json"])
+            if offer.status != "active" or offer.seller_character_id == buyer_character_id:
+                raise EconomicError("Resource offer is inactive or belongs to the buyer.")
+            stack_row = connection.execute(
+                "SELECT stack_json FROM resource_stacks WHERE stack_id = ? AND world_id = ?",
+                (offer.stack_id, world_id),
+            ).fetchone()
+            if stack_row is None:
+                raise EconomicError("Offered resource stack no longer exists.")
+            stack = ResourceStack.model_validate_json(stack_row["stack_json"])
+            if stack.owner_character_id != offer.seller_character_id or stack.quantity < offer.quantity:
+                raise EconomicError("Seller no longer owns sufficient offered quantity.")
+            buyer_row = connection.execute(
+                "SELECT account_json FROM economic_accounts WHERE account_id = ?",
+                (buyer_account_id,),
+            ).fetchone()
+            seller_row = connection.execute(
+                "SELECT account_json FROM economic_accounts WHERE account_id = ?",
+                (offer.seller_account_id,),
+            ).fetchone()
+            if buyer_row is None or seller_row is None:
+                raise EconomicError("Buyer or seller wallet does not exist.")
+            buyer = EconomicAccount.model_validate_json(buyer_row["account_json"])
+            seller = EconomicAccount.model_validate_json(seller_row["account_json"])
+            if (
+                buyer.owner_id != buyer_character_id or buyer.world_id != world_id
+                or buyer.account_type != EconomicAccountType.CHARACTER
+                or seller.owner_id != offer.seller_character_id or seller.world_id != world_id
+                or seller.account_type != EconomicAccountType.CHARACTER
+                or buyer.currency != offer.currency or seller.currency != offer.currency
+            ):
+                raise EconomicError("Buyer or seller wallet does not match this transaction.")
+            total = offer.quantity * offer.unit_price_minor
+            if total > 9_223_372_036_854_775_807:
+                raise EconomicError("Purchase total exceeds supported monetary range.")
+            if buyer.balance_minor < total:
+                raise EconomicError("Insufficient funds.")
+            participants = connection.execute(
+                """SELECT character_id, state_json FROM character_snapshots
+                   WHERE world_id = ? AND character_id IN (?, ?)""",
+                (world_id, buyer_character_id, offer.seller_character_id),
+            ).fetchall()
+            if len(participants) != 2:
+                raise EconomicError("Buyer and seller must exist in this world.")
+            from app.domain.models import CharacterState
+            locations = {
+                row["character_id"]: CharacterState.model_validate_json(row["state_json"]).body.location_id
+                for row in participants
+            }
+            if locations[buyer_character_id] != offer.location_id:
+                raise EconomicError("Buyer must be physically present at the offer location.")
+            world_row = connection.execute(
+                "SELECT state_json FROM world_snapshots WHERE world_id = ?", (world_id,)
+            ).fetchone()
+            if world_row is None:
+                raise EconomicError("World snapshot is missing.")
+            world = WorldState.model_validate_json(world_row["state_json"])
+            now = world.simulation_time
+            transaction = EconomicTransaction(
+                idempotency_key=idempotency_key, world_id=world_id,
+                kind="resource_purchase", currency=offer.currency,
+                amount_minor=total, debit_account_id=buyer.account_id,
+                credit_account_id=seller.account_id, reference_id=offer.offer_id,
+                created_at=now,
+            )
+            buyer.balance_minor -= total
+            seller.balance_minor += total
+            for account in (buyer, seller):
+                connection.execute(
+                    "UPDATE economic_accounts SET balance_minor = ?, account_json = ? WHERE account_id = ?",
+                    (account.balance_minor, account.model_dump_json(), account.account_id),
+                )
+            entries = (
+                EconomicLedgerEntry(
+                    transaction_id=transaction.transaction_id, world_id=world_id,
+                    account_id=buyer.account_id, amount_minor=-total,
+                    currency=offer.currency, occurred_at=now,
+                ),
+                EconomicLedgerEntry(
+                    transaction_id=transaction.transaction_id, world_id=world_id,
+                    account_id=seller.account_id, amount_minor=total,
+                    currency=offer.currency, occurred_at=now,
+                ),
+            )
+            if sum(entry.amount_minor for entry in entries) != 0:
+                raise EconomicError("Ledger transaction is not balanced.")
+            if stack.quantity == offer.quantity:
+                connection.execute("DELETE FROM resource_stacks WHERE stack_id = ?", (stack.stack_id,))
+                buyer_stack = ResourceStack.model_validate({
+                    **stack.model_dump(mode="python"),
+                    "owner_character_id": buyer_character_id, "updated_at": now,
+                })
+            else:
+                remaining = ResourceStack.model_validate({
+                    **stack.model_dump(mode="python"),
+                    "quantity": stack.quantity - offer.quantity, "updated_at": now,
+                })
+                buyer_stack = ResourceStack.model_validate({
+                    **stack.model_dump(mode="python"),
+                    "stack_id": new_id(), "quantity": offer.quantity,
+                    "owner_character_id": buyer_character_id, "created_at": now, "updated_at": now,
+                })
+                connection.execute(
+                    "UPDATE resource_stacks SET quantity = ?, stack_json = ? WHERE stack_id = ?",
+                    (remaining.quantity, remaining.model_dump_json(), stack.stack_id),
+                )
+            connection.execute(
+                """INSERT INTO resource_stacks(
+                    stack_id, world_id, location_id, owner_character_id,
+                    resource_type, quantity, stack_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (buyer_stack.stack_id, world_id, buyer_stack.location_id,
+                 buyer_character_id, buyer_stack.resource_type, buyer_stack.quantity,
+                 buyer_stack.model_dump_json()),
+            )
+            offer = ResourceOffer.model_validate({
+                **offer.model_dump(mode="python"), "status": "sold",
+                "buyer_character_id": buyer_character_id,
+                "transaction_id": transaction.transaction_id, "resolved_at": now,
+            })
+            connection.execute(
+                "UPDATE resource_offers SET status = ?, offer_json = ? WHERE offer_id = ? AND status = 'active'",
+                (offer.status, offer.model_dump_json(), offer.offer_id),
+            )
+            connection.execute(
+                "INSERT INTO economic_transactions VALUES (?, ?, ?, ?, ?)",
+                (transaction.transaction_id, world_id, idempotency_key,
+                 now.isoformat(), transaction.model_dump_json()),
+            )
+            for entry in entries:
+                connection.execute(
+                    """INSERT INTO economic_ledger_entries(
+                        entry_id, transaction_id, world_id, account_id, amount_minor, currency, entry_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (entry.entry_id, entry.transaction_id, entry.world_id, entry.account_id,
+                     entry.amount_minor, entry.currency, entry.model_dump_json()),
+                )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=world_id, event_type=EventType.RESOURCE_PURCHASE_COMPLETED,
+                occurred_at=now, actor_character_id=buyer_character_id,
+                location_id=offer.location_id, correlation_id=transaction.transaction_id,
+                payload={
+                    "offer_id": offer.offer_id, "transaction_id": transaction.transaction_id,
+                    "stack_id": buyer_stack.stack_id, "resource_type": buyer_stack.resource_type,
+                    "quantity": offer.quantity, "unit": buyer_stack.unit,
+                    "amount_minor": total, "currency": offer.currency,
+                    "seller_character_id": offer.seller_character_id,
+                },
+            ))
             return MarketPurchaseResult(transaction, world, False)
