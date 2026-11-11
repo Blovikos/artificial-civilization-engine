@@ -79,6 +79,8 @@ class BodyState(ACEModel):
     age_days: int = Field(default=18 * 365, ge=0)
     health: float = Field(default=1.0, ge=0.0, le=1.0)
     energy: float = Field(default=1.0, ge=0.0, le=1.0)
+    hunger: float = Field(default=0.0, ge=0.0, le=1.0)
+    thirst: float = Field(default=0.0, ge=0.0, le=1.0)
     location_id: str
 
 
