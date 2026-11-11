@@ -203,3 +203,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [ ] Fix observed voluntary-work and extraction collapse through individually motivated nutrition/rest, visible job/harvest opportunities, learning from refusal and local coordination; re-run paired multi-seed controls without forced successful outcomes.
 
 - [ ] Bounded pre-committed shift attendance, observed excuses, graduated warnings and dismissals with honest payroll/no-fine semantics; individual choice stress test (pending CI). [Spec](specifications/GRADUATED_ATTENDANCE_AND_DISCIPLINE_V1.md).
+
+- [ ] Verify work attendance against immutable work records before sanction and reject early no-show accusations (pending PR CI). See [discipline specification](specifications/GRADUATED_ATTENDANCE_AND_DISCIPLINE_V1.md).

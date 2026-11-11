@@ -75,3 +75,28 @@ def test_no_retroactive_shift_warning(tmp_path):
     with pytest.raises(ValueError,match="authoritative world time"):
         discipline.schedule(contract.contract_id,manager.character_id,[1],
             world.simulation_time+timedelta(days=2))
+
+
+def test_actual_paid_attendance_cannot_be_reclassified_as_absence(tmp_path):
+    from test_organization_employment import work
+    store,world,manager,worker,_,economy,orgs,org,employment,contract,order,wallet=enterprise(tmp_path)
+    law=LaborDiscipline(store)
+    assert law.schedule(contract.contract_id,manager.character_id,[0],world.simulation_time)==1
+    opening=world.simulation_time
+    assert work(store,world,manager,worker,contract,order).result.accepted
+    result=law.record_absence(contract.contract_id,worker.character_id,0,opening+timedelta(days=1))
+    assert result.status=="attended"
+    assert result.unexcused_count==0 and not result.terminated
+    assert employment.get_contract(contract.contract_id).status==EmploymentStatus.ACTIVE
+    assert law.history(contract.contract_id)==[(0,"attended")]
+    assert economy.get_account(wallet.account_id).balance_minor==100
+    assert law.record_absence(contract.contract_id,worker.character_id,0,opening+timedelta(days=2))==result
+
+
+def test_early_accusation_of_future_shift_is_not_a_warning(tmp_path):
+    store,world,manager,worker,_,economy,orgs,org,employment,contract,order,wallet=enterprise(tmp_path)
+    law=LaborDiscipline(store)
+    law.schedule(contract.contract_id,manager.character_id,[5],world.simulation_time)
+    r=law.record_absence(contract.contract_id,worker.character_id,5,world.simulation_time+timedelta(days=1))
+    assert r.status=="not_due" and r.unexcused_count==0
+    assert employment.get_contract(contract.contract_id).status==EmploymentStatus.ACTIVE

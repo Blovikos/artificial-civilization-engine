@@ -6,7 +6,7 @@ are committed in one SQLite transaction and auditable world events.
 """
 from __future__ import annotations
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.domain.labor import EmploymentContract, EmploymentStatus, WorkShift, WorkShiftStatus
 from app.domain.models import CharacterState, WorldEvent, EventType
@@ -102,7 +102,29 @@ class LaborDiscipline:
             if obligation is None:
                 raise LaborError("No pre-committed duty exists on this day.")
             worker=EmploymentEngine._character(c,contract.world_id,worker_id)
-            if at.isoformat()<=obligation["issued_at"]:
+            opening=datetime.fromisoformat(obligation["issued_at"])
+            scheduled_date=(opening+timedelta(days=day)).date()
+            # Actual paid work supersedes any attempted accusation of a
+            # no-show. It is illegal to discipline an already present worker.
+            attended=False
+            if c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+                AND name='work_records'""").fetchone():
+                from app.domain.labor import WorkRecord
+                rows=c.execute("""SELECT record_json FROM work_records
+                    WHERE world_id=? AND contract_id=?""",
+                    (contract.world_id,contract_id)).fetchall()
+                attended=any(
+                    record.worker_character_id==worker_id and
+                    record.occurred_at.date()==scheduled_date and
+                    record.duration_seconds>0
+                    for row in rows
+                    for record in [WorkRecord.model_validate_json(row["record_json"])]
+                )
+            if attended:
+                status="attended"
+            elif at.date()<scheduled_date:
+                status="not_due"
+            elif at.isoformat()<=obligation["issued_at"]:
                 status="insufficient_notice"
             elif not employer_available:
                 status="employer_unavailable"

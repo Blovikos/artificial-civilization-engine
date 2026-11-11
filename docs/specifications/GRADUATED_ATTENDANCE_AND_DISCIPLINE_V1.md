@@ -16,3 +16,7 @@ Commitments include an issued-at timestamp checked against the persisted world c
 ## Private warning feedback
 
 Only the worker's own current-contract unexcused warning count enters their bounded shift-choice request. The reference provider attempts to preserve employment after a warning, but severe hunger, unsafe exhaustion, illness, and remote location still prevent work. No other worker's attendance history or personal health is exposed, and no forced work occurs.
+
+## Attendance evidence and due-day protections
+
+Before issuing any warning, the discipline service examines actual immutable paid work records for the contract and the calendar date of the pre-committed obligation. Work already recorded for that contracted worker on the scheduled day yields `attended` and cannot be converted into a no-show. A premature attempt to accuse a worker before their scheduled day yields `not_due`, not a warning. Both observational statuses are idempotently journaled, so they cannot later be escalated retroactively. The current prototype day calendar is anchored to the employer's stored schedule-issue date; future work will define stronger authoritative shift deadlines and proof of delivery to employees. This mechanism does not permit fines or wage clawbacks.

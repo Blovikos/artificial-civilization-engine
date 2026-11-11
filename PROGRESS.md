@@ -378,3 +378,8 @@ GitHub Actions [43112136608](https://github.com/Blovikos/artificial-civilization
 ## 47. Labor attendance obligations and graduated sanctions — pending CI
 
 A manager-authorized forward day calendar makes a real employment obligation explicit. On a voluntary absence when the employer is present and funded, the authoritative worker's health, energy, hunger and locality determine whether the absence is excused. Unexcused absences receive a warning, final warning and then termination on the third distinct day, atomically audited with shift cancellations. No fines or confiscation. Work cannot continue under a terminated contract, and repeat calls preserve the disciplinary record. This is opt-in in the individual 30/90-day experiment and intentionally tests whether sanctions help or deepen economic collapse, without forcing any outcome. See `docs/specifications/GRADUATED_ATTENDANCE_AND_DISCIPLINE_V1.md`. Python 3.11/3.12 CI pending.
+
+
+## 47. Attendance evidence hardening — PR pending CI
+
+Follow-up to PR #31: a paid work record on the committed day is authoritative proof of attendance, so it cannot be punished as a refusal. Accusations before the scheduled calendar day are non-disciplinary. These states are replay-stable and have dedicated tests. This strengthens legal/causal discipline while preserving previously validated warning/final warning/third-absence dismissal. Requires CI Python 3.11 and 3.12 before integration.
