@@ -13,6 +13,8 @@ from app.simulation.ownership_response import (
 from app.simulation.production import ProductionEngine, ProductionOrder
 from app.simulation.autonomous_labor import AutonomousLaborScheduler, LaborScheduleResult
 from app.simulation.enterprise_scheduler import AutonomousEnterpriseScheduler, EnterpriseScheduleResult
+from app.simulation.supply_chain import SupplyChainEngine
+from app.domain.supply_chain import OrganizationShipment
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,7 @@ class WorldTickResult:
     production_results: list[ProductionOrder] = field(default_factory=list)
     labor_results: list[LaborScheduleResult] = field(default_factory=list)
     enterprise_results: list[EnterpriseScheduleResult] = field(default_factory=list)
+    shipment_results: list[OrganizationShipment] = field(default_factory=list)
 
 
 class WorldSimulationScheduler:
@@ -41,6 +44,7 @@ class WorldSimulationScheduler:
         production_engine: ProductionEngine | None = None,
         labor_scheduler: AutonomousLaborScheduler | None = None,
         enterprise_scheduler: AutonomousEnterpriseScheduler | None = None,
+        supply_chain_engine: SupplyChainEngine | None = None,
     ):
         self.engine = engine
         self.social_scheduler = social_scheduler
@@ -50,6 +54,7 @@ class WorldSimulationScheduler:
         self.production_engine = production_engine
         self.labor_scheduler = labor_scheduler
         self.enterprise_scheduler = enterprise_scheduler
+        self.supply_chain_engine = supply_chain_engine
         if labor_scheduler is not None:
             labor_scheduler.simulation_engine = engine
             engine.employment_engine = labor_scheduler.employment
@@ -109,7 +114,10 @@ class WorldSimulationScheduler:
                 )
         enterprise_results = (self.enterprise_scheduler.run_cycle(world, characters)
                               if self.enterprise_scheduler else [])
+        shipment_results = (self.supply_chain_engine.advance_world(world.world_id, world.simulation_time)
+                            if self.supply_chain_engine else [])
         return WorldTickResult(
             actor.character_id, step, social, ownership_responses, mobility,
-            daily_activities, production_results, labor_results, enterprise_results
+            daily_activities, production_results, labor_results, enterprise_results,
+            shipment_results
         )

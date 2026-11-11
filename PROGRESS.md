@@ -175,3 +175,8 @@ Previous next-stage recommendation has now shipped as a bounded v0. Follow-on: p
 ## 8. Development update — Autonomous Enterprise Operations v0 (merged)
 
 The implementation stage adds local enterprise listings and procurement, quantity-conserving inventory settlement, personal and organizational buyers, balanced ledger sales/expenses, cash-flow inspection, liquidity insolvency flags and optional bounded manager decisions on persisted world-tick cadence. Code/specification: `app/simulation/enterprise.py`, `app/simulation/enterprise_scheduler.py`, and `docs/specifications/AUTONOMOUS_ENTERPRISE_OPERATIONS_V0.md`. Merged through PR #3 at `93d1cda5688de823058920c86fbcb406895b260d`. PR GitHub Actions run `43003846002`: 260 tests passed on both Python 3.11 and Python 3.12. Genuine bankruptcy, credit, logistics and optimized enterprise strategy are outside this stage.
+
+
+## 9. Supply Chain & Logistics v1 — proposed implementation (pending CI)
+
+Adds resource-demand planning for recipe batches, unreserved stock and inbound accounting, bounded local procurement, causal inter-facility shipment dispatch over manager-known and world-valid routes, transit custody and due delivery from the optional world scheduler. See `docs/specifications/SUPPLY_CHAIN_LOGISTICS_V1.md`. This is not a remote trade or transport-economy simulator; vehicle labor, inter-firm freight and sophisticated financial obligations remain deferred. Verify PR CI 3.11/3.12 and merge before calling the stage complete.

@@ -235,3 +235,7 @@ The labor foundation stores local job postings, voluntary applications, skill-ga
 ## Autonomous enterprise operations
 
 A location-bounded enterprise marketplace sells organization-owned stock to other organization treasuries or character wallets. Seller listings and production reservations share the same stock capacity. Sales, purchase records, buyer inventories, ledger transfers, seller inventory and event records commit inside one SQLite transaction. Optional provider-independent organization decisions receive only organization records and locally visible offers and go through the same validation gates. Ledger-derived accounting and explicit liquidity assessments are observational and deterministic respectively. See [Autonomous Enterprise Operations v0](specifications/AUTONOMOUS_ENTERPRISE_OPERATIONS_V0.md).\n
+
+## Supply chain and inter-facility logistics
+
+Production input plans compare recipe requirements against physically available, unreserved facility stock; inbound shipments are separately accounted for and cannot start production before arrival. Manager-initiated transfers use only routes in that manager's learned map and verify each edge against authoritative world topology. Dispatch removes local stock into a persisted in-transit record; a virtual-time scheduler atomically delivers cargo to a receiving facility, with idempotent replay. Local shortages can trigger bounded purchases through the existing enterprise marketplace. See [Supply Chain & Logistics v1](specifications/SUPPLY_CHAIN_LOGISTICS_V1.md).
