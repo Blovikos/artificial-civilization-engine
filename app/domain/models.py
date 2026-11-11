@@ -98,6 +98,15 @@ class EventType(str, Enum):
     WORK_SHIFT_COMPLETED = "labor.shift_completed"
     WORK_SHIFT_CANCELLED = "labor.shift_cancelled"
     WORK_BREAK_RECORDED = "labor.break_recorded"
+    ORGANIZATION_CREATED = "organization.created"
+    ORGANIZATION_MEMBER_ADDED = "organization.member_added"
+    ORGANIZATION_MEMBER_REMOVED = "organization.member_removed"
+    ORGANIZATION_FACILITY_REGISTERED = "organization.facility_registered"
+    ORGANIZATION_RESOURCE_ISSUED = "organization.resource_issued"
+    ORGANIZATION_PRODUCTION_STARTED = "organization.production_started"
+    ORGANIZATION_LABOR_CONTRIBUTED = "organization.labor_contributed"
+    ORGANIZATION_PRODUCTION_COMPLETED = "organization.production_completed"
+    ORGANIZATION_PRODUCTION_CANCELLED = "organization.production_cancelled"
 
 
 class Location(ACEModel):
