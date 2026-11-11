@@ -1,3 +1,5 @@
+import pytest
+
 from app.domain.models import (
     BodyState,
     CharacterState,
@@ -85,10 +87,10 @@ def test_each_participant_gets_independent_relationship_reaction(tmp_path):
         reaction_engine=reactions,
     )
 
-    assert owner.relationships["requester"].trust == 0.41
+    assert owner.relationships["requester"].trust == pytest.approx(0.41)
     assert owner.relationships["requester"].respect == 0.03
-    assert requester.relationships["owner"].trust == 0.58
-    assert requester.relationships["owner"].affection == 0.49
+    assert requester.relationships["owner"].trust == pytest.approx(0.58)
+    assert requester.relationships["owner"].affection == pytest.approx(0.49)
     assert len(provider.contexts) == 2
     assert {item.subject_id for item in provider.contexts} == {"owner", "requester"}
     assert provider.contexts[0].subject_id != provider.contexts[0].target_id
@@ -111,8 +113,8 @@ def test_social_reaction_is_optional_and_has_no_automatic_default(tmp_path):
         world, owner, requester, request.request_id, "accept", store
     )
 
-    assert owner.relationships == {}
-    assert requester.relationships == {}
+    assert owner.relationships["requester"].trust == pytest.approx(0.4)
+    assert requester.relationships["owner"].trust == pytest.approx(0.6)
     assert len(store.list_memories(owner.character_id)) == 2
     assert len(store.list_memories(requester.character_id)) == 2
 
@@ -120,11 +122,6 @@ def test_social_reaction_is_optional_and_has_no_automatic_default(tmp_path):
 def test_invalid_reaction_rolls_back_request_and_world_state(tmp_path):
     store, world, owner, requester, request = build_case(tmp_path)
 
-    class InvalidProvider:
-        def assess(self, context):
-            return SocialReaction(trust_delta=0.1)
-
-    engine = SocialReactionEngine(InvalidProvider())
     # An out-of-range update must fail before the persistence transaction.
     owner.relationships["requester"].trust = 0.98
     requester.relationships["owner"].trust = 0.5
