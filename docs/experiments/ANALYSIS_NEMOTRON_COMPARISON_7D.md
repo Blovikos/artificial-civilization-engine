@@ -33,3 +33,14 @@ The OpenRouter phase returned `http_401` on all five attempted calls, followed b
 The corrected world clock now targets the actual seven-day horizon, not seven arbitrary batches of scheduler invocations. The initial labor cycle remains very fragile: 48 of 56 possible job opportunities went unused, all due to worker/manager **absence from the workplace**, not stock or financial shortage. This suggests a major subsequent architectural goal: schedule-aware voluntary workplace attendance, local knowledge of work obligations, paid shifts and household livelihood needs, without teleporting actors or overriding autonomous decisions.
 
 The LLM experiment should be rerun with a fresh authorized key under the existing manual workflow, initially `max_calls=3` or `5`, then compare successful validated actions against the deterministic baseline. No automatic repeated live requests should be initiated merely to work around authorization failure.
+
+
+## Verified authorized retry (attempt #2)
+
+The same GitHub Actions workflow run [43020397706](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43020397706) was rerun with the user's renewed `OPENROUTER_API_KEY` repository secret, **without changing the code or world configuration**. Attempt #2 completed successfully on November 11, 2026.
+
+Provider inference was successfully authorized: 5 API calls, 4,184 provider-reported tokens, **5 validated structured model replies**. These all proposed `no_action`; therefore 0 enterprise operating actions and 0 enterprise purchases were performed by the Nemotron scenario. Two later scheduling opportunities were rejected as `budget_exhausted`, after the maximum of five attempts was reached; these are not failed JSON responses.
+
+The matched seven-day deterministic baseline reached 7.009 virtual days, completed eight production orders, executed seven enterprise operations and made four enterprise purchases. The Nemotron world also reached 7.009 days and completed eight production orders through the deterministic labor opportunity mechanism. Both scenarios recorded 48 skipped labor opportunities: 44 worker absence and four manager absence, zero insufficient-funds or input-stock skips.
+
+**Interpretation:** this establishes successful authenticated model integration and structured-output reliability for five requests, **not** superior economic performance. The deterministic policy is more economically active in this one low-budget run. The model policy currently has no explicit firm-level success targets for local trade, profitability or input shortages beyond the limited `EnterpriseRequest`, and the comparison is not a statistically representative multi-seed study. Provider key expiry was reported by the user as the reason for the original 401s; future runs should use a nonexpired appropriately scoped secret. Do not embed the secret in logs or artifacts.
