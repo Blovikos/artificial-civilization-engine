@@ -354,3 +354,6 @@ ACE's optional enterprise LLM now uses **[RouterAI](https://routerai.ru)** at `h
 ### Controlled Qwen vs Gemma enterprise evaluation
 
 The optional [paired enterprise model benchmark](docs/experiments/ROUTERAI_QWEN_GEMMA_PAIRED_PROTOCOL.md) feeds **identical locally observed enterprise requests** to two RouterAI models on independent SQLite snapshots. Each decision undergoes real ACE authoritative market validation; output reports model validity, legal actions, listings/purchases, firm balance changes, latency and reported tokens, with no private reasoning or databases in artifacts. The benchmark's real API workflow is explicitly authorized and limited to five calls per model.
+
+
+**Verified Qwen vs Gemma paired study (2026-11-11):** Both paid RouterAI models returned **5/5 valid, successfully executed enterprise decisions** on the same five actor-local observations. Qwen created three offers and bought grain/ore in two affordable cases; Gemma created five offers and bought nothing. All decision executions passed cash/material audit. This illustrates genuine policy divergence, **not proof of superior profits or long-run outcomes**. Further paid experiments require manual dispatch. See [full paired study](docs/experiments/ANALYSIS_ROUTERAI_QWEN_GEMMA_PAIRED_V1.md).
