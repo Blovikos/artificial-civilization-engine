@@ -328,3 +328,8 @@ The integrated experiment now targets an **authoritative number of virtual days*
 ## Voluntary workplace attendance and enterprise economic intent
 
 The integrated experiment can now propose **voluntary** workplace commutes from worker/manager livelihood context and each person's own learned routes. Movement, duration, knowledge and needs are mediated through the real simulation engine, never teleportation. Nemotron's replaceable enterprise provider also receives bounded cues from only existing local market offers and owned inventory to compare potential actions with doing nothing. See [work attendance specification](docs/specifications/VOLUNTARY_WORK_ATTENDANCE_V1.md).
+
+
+### Finite food and water in the experiment
+
+The integrated experiment now explicitly seeds finite public food/water at the three settlements and permits workers to meet urgent bodily needs via ordinary authoritative `eat`/`drink` actions before considering a commute. It records consumption and ensures public reserves never increase without provenance. The experiment remains an **endowed community** and not a resource-renewing self-sustaining society; see [work attendance specification](docs/specifications/VOLUNTARY_WORK_ATTENDANCE_V1.md).

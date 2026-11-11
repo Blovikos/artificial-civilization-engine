@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.domain.models import BodyState, CharacterState, Location, WorldState
+from app.domain.models import BodyState, CharacterState, Location, WorldState, WorldObject
 from app.domain.economy import EconomicAccountType
 from app.domain.organization import OrganizationResourceStack
 from app.domain.freight import FreightAgreement, FreightStatus
@@ -34,6 +34,7 @@ from app.simulation.supply_chain import SupplyChainEngine
 from app.domain.organization import OrganizationProductionOrder
 from app.experiments.economic_activity import seed_workplaces, work_opportunities
 from app.experiments.work_attendance import attend_workplaces
+from app.experiments.personal_care import attend_basic_needs
 
 
 @dataclass(frozen=True)
@@ -72,11 +73,24 @@ def initialize(config: ExperimentConfig, store: SQLiteStore):
         "south": Location(location_id="south", name="South settlement",
                           properties={"exits": ["center"]}),
     }
+    provisions={}
+    if config.integrated_economy:
+        # Explicit, finite public initial endowments, not automatically refilled.
+        for town in locations:
+            provisions[f"{town}-food"]=WorldObject(
+                object_id=f"{town}-food",name=f"Public food at {town}",location_id=town,
+                properties={"consumable_type":"food","quantity":config.residents*15,
+                            "hunger_relief":0.55,"consumption_duration_seconds":300})
+            provisions[f"{town}-water"]=WorldObject(
+                object_id=f"{town}-water",name=f"Public water at {town}",location_id=town,
+                properties={"consumable_type":"water","quantity":config.residents*15,
+                            "thirst_relief":0.55,"consumption_duration_seconds":300})
     world = WorldState(
         world_id=f"ace-experiment-{config.seed}", name="ACE integrated economy",
         simulation_time=datetime(2035, 1, 1, tzinfo=timezone.utc),
         tick_duration_seconds=86400 // config.ticks_per_day,
-        locations=locations, properties={"shipment_seconds_per_edge": 1800},
+        locations=locations,objects=provisions,
+        properties={"shipment_seconds_per_edge": 1800},
     )
     store.save_world(world)
     people = []
@@ -186,6 +200,14 @@ def audit(store: SQLiteStore, world_id: str) -> dict:
                 if shipment.status==FreightStatus.IN_TRANSIT:
                     key=f"{shipment.resource_type}:{shipment.unit}"
                     resource_by_type[key]=resource_by_type.get(key,0)+shipment.quantity
+        persisted_world=SupplyChainEngine._world(c,world_id)
+        provisions_remaining={
+            object_id:int(obj.properties.get("quantity",0))
+            for object_id,obj in persisted_world.objects.items()
+            if obj.properties.get("consumable_type") in {"food","water"}
+        }
+        if any(q<0 for q in provisions_remaining.values()):
+            raise AssertionError("Negative public food/water supply.")
         population=c.execute(
             "SELECT COUNT(*) AS n FROM character_snapshots WHERE world_id=?",(world_id,)
         ).fetchone()["n"]
@@ -194,6 +216,7 @@ def audit(store: SQLiteStore, world_id: str) -> dict:
             (world_id,),
         ).fetchone()["n"]
         return {
+            "public_provisions_remaining":provisions_remaining,
             "accounts":len(accounts), "ledger_transactions":len(transactions),
             "total_account_balance_minor":sum(x["balance_minor"] for x in accounts),
             "stock_and_transit_units":total_stock,
@@ -255,11 +278,13 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     end_time=start_time+timedelta(days=config.days)
     work_totals={"work_accepted":0,"work_skipped":0,"orders_completed":0}
     attendance_totals={"commutes_attempted":0,"commutes_accepted":0,"commutes_rejected":0,"voluntary_stays":0,"unknown_routes":0,"health_or_needs":0}
+    self_care_totals={"food_consumed":0,"water_consumed":0,"care_rejected":0,"care_skipped":0}
     restarted=False
     last_work_day=-1
     next_checkpoint=1
     scheduler_ticks=0
-    tick_limit=config.days*config.ticks_per_day*4 if config.integrated_economy else config.days*config.ticks_per_day
+    tick_limit=(config.days*max(96,config.ticks_per_day*8) if config.integrated_economy
+                else config.days*config.ticks_per_day)
     for tick in range(tick_limit):
         elapsed=(world.simulation_time-start_time).total_seconds()
         if config.integrated_economy and world.simulation_time>=end_time:
@@ -280,6 +305,9 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
             restarted=True
         virtual_day=int((world.simulation_time-start_time).total_seconds()//86400)
         if workplaces and virtual_day!=last_work_day:
+            care=attend_basic_needs(store,world,people,workplaces)
+            for name,count in care.items():
+                self_care_totals[name]=self_care_totals.get(name,0)+count
             attended=attend_workplaces(store,world,people,workplaces)
             for name,count in attended.items():
                 attendance_totals[name]+=count
@@ -298,6 +326,9 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
             not config.integrated_economy and (tick+1)%config.ticks_per_day==0
         ):
             snapshot=audit(store,world.world_id)
+            for object_id,quantity in snapshot["public_provisions_remaining"].items():
+                if quantity>opening["public_provisions_remaining"].get(object_id,0):
+                    raise AssertionError("Public provisions appeared without an explicit source.")
             if snapshot["total_account_balance_minor"]!=opening["total_account_balance_minor"]:
                 raise AssertionError("Money conservation violated.")
             expected_inventory=(opening["stock_and_transit_units"]
@@ -336,6 +367,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     for row in rows:
         row["resources_by_type"]=json.dumps(row["resources_by_type"],sort_keys=True)
         row["production_delta_by_type"]=json.dumps(row["production_delta_by_type"],sort_keys=True)
+        row["public_provisions_remaining"]=json.dumps(row["public_provisions_remaining"],sort_keys=True)
     columns=list(rows[0])
     with (output_dir/"daily_metrics.csv").open("w",newline="",encoding="utf-8") as fp:
         writer=csv.DictWriter(fp,fieldnames=columns)
@@ -351,6 +383,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
         "enterprise_rejection_codes":rejection_reasons,
         "integrated_work_outcomes":work_totals,
         "attendance_outcomes":attendance_totals,
+        "basic_needs_outcomes":self_care_totals,
         "scheduler_ticks_executed":scheduler_ticks,
         "actual_virtual_days":round((world.simulation_time-start_time).total_seconds()/86400,3),
         "restart_performed":restarted,
