@@ -74,7 +74,7 @@ class EconomicEngine:
             """)
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_economic_ledger_account
-                ON economic_ledger_entries(account_id, rowid)
+                ON economic_ledger_entries(account_id, entry_id)
             """)
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS market_offers (
@@ -345,6 +345,12 @@ class EconomicEngine:
                 ).fetchone()
                 if row is None:
                     raise EconomicError("World snapshot is missing for a committed purchase.")
+                if (
+                    transaction.kind != "market_purchase"
+                    or transaction.debit_account_id != buyer_account_id
+                    or transaction.reference_id != offer_id
+                ):
+                    raise EconomicError("Idempotency key was already used for a different operation.")
                 return MarketPurchaseResult(
                     transaction, WorldState.model_validate_json(row["state_json"]), True
                 )
@@ -397,11 +403,22 @@ class EconomicEngine:
                 or item.location_id != offer.location_id
             ):
                 raise EconomicError("Offered object ownership or location has changed.")
+            buyer_character_row = connection.execute(
+                "SELECT state_json FROM character_snapshots WHERE character_id = ? AND world_id = ?",
+                (buyer_character_id, world_id),
+            ).fetchone()
+            if buyer_character_row is None:
+                raise EconomicError("Buyer character must be persisted before purchasing.")
+            from app.domain.models import CharacterState
+            buyer_character = CharacterState.model_validate_json(buyer_character_row["state_json"])
+            if buyer_character.body.location_id != offer.location_id:
+                raise EconomicError("Buyer must be physically present at the offer location.")
             transaction = EconomicTransaction(
                 idempotency_key=idempotency_key, world_id=world_id,
                 kind="market_purchase", currency=offer.currency,
                 amount_minor=offer.price_minor, debit_account_id=buyer.account_id,
-                credit_account_id=seller.account_id, created_at=world.simulation_time,
+                credit_account_id=seller.account_id, reference_id=offer.offer_id,
+                created_at=world.simulation_time,
             )
             buyer.balance_minor -= offer.price_minor
             seller.balance_minor += offer.price_minor
