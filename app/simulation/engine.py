@@ -620,7 +620,7 @@ class SimulationEngine:
             working_character.memory_ids.append(experienced_memory.memory_id)
             memories.append(experienced_memory)
         elif not result.accepted:
-            events.append(WorldEvent(
+            rejection_event = WorldEvent(
                 world_id=working_world.world_id,
                 event_type=EventType.ACTION_REJECTED,
                 actor_character_id=working_character.character_id,
@@ -628,9 +628,41 @@ class SimulationEngine:
                 location_id=working_character.body.location_id,
                 payload={
                     "action_id": selected_proposal.action_id,
+                    "action_type": selected_proposal.action_type,
+                    "parameters": selected_proposal.parameters,
                     "reason": result.reason,
                 },
-            ))
+            )
+            events.append(rejection_event)
+
+            # A rejected attempt is still personal experience. Store its
+            # context and reason without treating the failure as a permanent
+            # fact about the target or the world.
+            outcome_tags = [
+                f"action:{selected_proposal.action_type}",
+                "outcome:rejected",
+                f"location:{working_character.body.location_id}",
+            ]
+            for key in ("object_id", "destination_id"):
+                target_id = selected_proposal.parameters.get(key)
+                if isinstance(target_id, str) and target_id:
+                    outcome_tags.append(f"target:{key}:{target_id}")
+
+            failed_memory = MemoryEntry(
+                character_id=working_character.character_id,
+                source=MemorySource.EXPERIENCED,
+                content=(
+                    f"I attempted action '{selected_proposal.action_type}' "
+                    f"with parameters {selected_proposal.parameters}, but it "
+                    f"was rejected: {result.reason}"
+                ),
+                event_id=rejection_event.event_id,
+                occurred_at=working_world.simulation_time,
+                recorded_at=working_world.simulation_time,
+                tags=outcome_tags,
+            )
+            working_character.memory_ids.append(failed_memory.memory_id)
+            memories.append(failed_memory)
 
         # Advance bodily needs over the action duration on the private copy.
         self.needs_engine.advance(working_character.body, duration_seconds)
