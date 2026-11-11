@@ -64,6 +64,7 @@ class EconomicTransaction(ACEModel):
     amount_minor: int = Field(gt=0)
     debit_account_id: str
     credit_account_id: str
+    reference_id: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
 
     @model_validator(mode="after")
