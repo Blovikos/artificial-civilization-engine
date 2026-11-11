@@ -1117,7 +1117,20 @@ class SimulationEngine:
                          f"exercise:{execution.event.payload['exercise_type']}",
                          f"location:{execution.event.location_id}"]
                         if execution.event.payload.get("action_type") == "exercise"
-                        else []
+                        else (
+                            [f"action:work",
+                             f"contract:{execution.event.payload['contract_id']}",
+                             *([f"shift:{execution.event.payload['shift_id']}"] if execution.event.payload.get("shift_id") else []),
+                             f"location:{execution.event.location_id}"]
+                            if execution.event.payload.get("action_type") == "work"
+                            else (
+                                [f"action:work_break",
+                                 f"shift:{execution.event.payload['shift_id']}",
+                                 f"location:{execution.event.location_id}"]
+                                if execution.event.payload.get("action_type") == "work_break"
+                                else []
+                            )
+                        )
                     )
                 ),
             )
