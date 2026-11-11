@@ -33,20 +33,6 @@ class KnowledgeEngine:
                 known.append(exit_id)
 
 
-class KnowledgeEngine:
-    """Integrates direct observations into an inhabitant's limited world knowledge."""
-
-    def learn_from(self, character: CharacterState, observation: Observation) -> None:
-        if observation.character_id != character.character_id:
-            raise ValueError("Observation belongs to a different character.")
-        if observation.location_id not in character.known_location_ids:
-            character.known_location_ids.append(observation.location_id)
-        known = character.known_exits.setdefault(observation.location_id, [])
-        for exit_id in observation.visible_exit_ids:
-            if exit_id not in known:
-                known.append(exit_id)
-
-
 class PerceptionError(ValueError):
     """Raised when an inhabitant cannot perceive its current location."""
 
@@ -162,7 +148,53 @@ class SimpleDecisionPolicy:
                     f"Selected a visible destination related to goal: {goal.description}",
                 )
 
-        return proposal("wait", rationale="No currently available need-related action or goal-directed movement.")
+        exploration_step = self._find_exploration_step(character, observation)
+        if exploration_step is not None:
+            return proposal(
+                "move", {"destination_id": exploration_step},
+                "Exploring an exit using only the character's learned spatial knowledge.",
+            )
+
+        return proposal("wait", rationale="No currently available need-related action, goal-directed movement, or known frontier.")
+
+    @staticmethod
+    def _find_exploration_step(character: CharacterState, observation: Observation) -> str | None:
+        """Return the first step toward the nearest known unexplored exit.
+
+        The search graph is built exclusively from exits the character has
+        personally observed. Unknown destinations are treated as frontiers:
+        their identifiers are known, but their contents and connections are not.
+        """
+        known_locations = set(character.known_location_ids)
+        current = observation.location_id
+
+        direct_frontiers = sorted(
+            destination for destination in observation.visible_exit_ids
+            if destination not in known_locations
+        )
+        if direct_frontiers:
+            return direct_frontiers[0]
+
+        # Breadth-first search over the character's learned map. Sorting keeps
+        # tie-breaking deterministic and independent of dictionary insertion order.
+        queue: list[tuple[str, str | None]] = [(current, None)]
+        visited = {current}
+        index = 0
+        while index < len(queue):
+            location_id, first_step = queue[index]
+            index += 1
+            exits = character.known_exits.get(location_id, [])
+            frontier_exists = any(destination not in known_locations for destination in exits)
+            if frontier_exists and location_id != current:
+                return first_step
+            for destination in sorted(exits):
+                if destination in known_locations and destination not in visited:
+                    visited.add(destination)
+                    queue.append((
+                        destination,
+                        destination if first_step is None else first_step,
+                    ))
+        return None
 
 
 @dataclass
