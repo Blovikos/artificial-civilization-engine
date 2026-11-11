@@ -1,0 +1,219 @@
+"""Finite, day-regenerating world deposits with authorized local extraction.
+
+World-owned ecological flows are not cash, purchases, or free inventory profit.
+This setup-driven source registry is separate from any actor/LLM decision API.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from pydantic import Field
+
+from app.domain.models import ACEModel, CharacterState, EventType, WorldEvent, new_id
+from app.domain.organization import OrganizationFacility, OrganizationResourceStack, OrganizationStatus
+from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.organizations import OrganizationEngine
+
+
+class RenewableResourceError(ValueError):
+    """A world-resource operation violates a material or authority invariant."""
+
+
+class RenewableSource(ACEModel):
+    source_id: str = Field(default_factory=new_id)
+    world_id: str
+    location_id: str
+    resource_type: str = Field(min_length=1,max_length=100)
+    unit: str = Field(min_length=1,max_length=32)
+    capacity: int = Field(ge=1)
+    available_quantity: int = Field(ge=0)
+    regeneration_per_day: int = Field(ge=0)
+    last_advanced_day: int = -1
+
+
+class RenewableHarvest(ACEModel):
+    harvest_id: str = Field(default_factory=new_id)
+    source_id: str
+    world_id: str
+    organization_id: str
+    facility_id: str
+    day: int = Field(ge=0)
+    quantity: int = Field(gt=0)
+    resulting_stack_id: str
+    occurred_at: datetime
+
+
+class RenewableResourceEngine:
+    def __init__(self, store: SQLiteStore):
+        self.store=store
+        with store._connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS renewable_sources(
+                source_id TEXT PRIMARY KEY,world_id TEXT NOT NULL,
+                location_id TEXT NOT NULL,source_json TEXT NOT NULL)""")
+            c.execute("""CREATE TABLE IF NOT EXISTS renewable_regeneration(
+                source_id TEXT NOT NULL,day INTEGER NOT NULL,
+                generated_quantity INTEGER NOT NULL CHECK(generated_quantity>=0),
+                PRIMARY KEY(source_id,day))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS renewable_harvests(
+                harvest_id TEXT PRIMARY KEY,source_id TEXT NOT NULL,
+                organization_id TEXT NOT NULL,day INTEGER NOT NULL,
+                harvest_json TEXT NOT NULL,
+                UNIQUE(source_id,organization_id,day))""")
+
+    @staticmethod
+    def _source(c, source_id):
+        row=c.execute("SELECT source_json FROM renewable_sources WHERE source_id=?",
+                      (source_id,)).fetchone()
+        if row is None:
+            raise RenewableResourceError("Natural resource source does not exist.")
+        return RenewableSource.model_validate_json(row["source_json"])
+
+    def create_source(self, world_id, location_id, resource_type, unit,
+                      capacity, initial_quantity, regeneration_per_day):
+        """Trusted scenario configuration only; never exposed to an actor provider."""
+        if (type(capacity) is not int or capacity<1 or
+                type(initial_quantity) is not int or not 0<=initial_quantity<=capacity or
+                type(regeneration_per_day) is not int or regeneration_per_day<0):
+            raise RenewableResourceError("Invalid finite ecological parameters.")
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            world=c.execute("SELECT state_json FROM world_snapshots WHERE world_id=?",
+                            (world_id,)).fetchone()
+            if world is None:
+                raise RenewableResourceError("Persisted world does not exist.")
+            from app.domain.models import WorldState
+            persisted=WorldState.model_validate_json(world["state_json"])
+            if location_id not in persisted.locations:
+                raise RenewableResourceError("Source must have a real world location.")
+            source=RenewableSource(world_id=world_id,location_id=location_id,
+                resource_type=resource_type,unit=unit,capacity=capacity,
+                available_quantity=initial_quantity,regeneration_per_day=regeneration_per_day)
+            c.execute("INSERT INTO renewable_sources VALUES(?,?,?,?)",
+                      (source.source_id,world_id,location_id,source.model_dump_json()))
+            return source
+
+    def get_source(self, source_id):
+        with self.store._connect() as c:
+            return self._source(c,source_id)
+
+    def advance_day(self, source_id, day, occurred_at):
+        """Exactly-once sequential ecological growth; never skip virtual days."""
+        if type(day) is not int or day<0:
+            raise RenewableResourceError("Day must be a nonnegative integer.")
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            source=self._source(c,source_id)
+            if day==source.last_advanced_day:
+                return 0
+            if day!=source.last_advanced_day+1:
+                raise RenewableResourceError("Source regeneration requires sequential days.")
+            # Initial day uses opening source stock, without an extra day of growth.
+            gained=min(source.regeneration_per_day,
+                source.capacity-source.available_quantity) if day>0 else 0
+            changed=source.model_copy(update={
+                "available_quantity":source.available_quantity+gained,
+                "last_advanced_day":day})
+            c.execute("UPDATE renewable_sources SET source_json=? WHERE source_id=?",
+                      (changed.model_dump_json(),source_id))
+            c.execute("INSERT INTO renewable_regeneration VALUES(?,?,?)",
+                      (source_id,day,gained))
+            self.store._insert_event(c,WorldEvent(world_id=source.world_id,
+                event_type=EventType.NATURAL_RESOURCE_REGENERATED,
+                occurred_at=occurred_at,location_id=source.location_id,
+                payload={"source_id":source_id,"day":day,
+                         "resource_type":source.resource_type,"quantity":gained}))
+            return gained
+
+    def harvest(self, source_id, organization_id, actor_id, facility_id,
+                day, quantity, occurred_at):
+        """Move bounded physical units to a local organization, atomically.
+
+        At most one extraction by a given organization per source and day.
+        A replay with the same parameters returns the original immutable receipt.
+        """
+        if type(day) is not int or day<0 or type(quantity) is not int or quantity<=0:
+            raise RenewableResourceError("Harvest needs a day and positive integer quantity.")
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            source=self._source(c,source_id)
+            existing=c.execute("""SELECT harvest_json FROM renewable_harvests
+                WHERE source_id=? AND organization_id=? AND day=?""",
+                (source_id,organization_id,day)).fetchone()
+            if existing:
+                old=RenewableHarvest.model_validate_json(existing["harvest_json"])
+                if (old.facility_id,old.quantity)!=(facility_id,quantity):
+                    raise RenewableResourceError("Harvest replay changed its parameters.")
+                # Authorization still applies to idempotent reads of organization operations.
+                OrganizationEngine._manager(c,organization_id,actor_id)
+                return old
+            org=OrganizationEngine._org(c,organization_id)
+            OrganizationEngine._manager(c,organization_id,actor_id)
+            if org.world_id!=source.world_id or org.status!=OrganizationStatus.ACTIVE:
+                raise RenewableResourceError("Harvesting organization is not active in source world.")
+            facility_row=c.execute("""SELECT facility_json FROM organization_facilities
+                WHERE facility_id=? AND organization_id=? AND active=1""",
+                (facility_id,organization_id)).fetchone()
+            if facility_row is None:
+                raise RenewableResourceError("Active local facility required.")
+            facility=OrganizationFacility.model_validate_json(facility_row["facility_json"])
+            if facility.location_id!=source.location_id:
+                raise RenewableResourceError("Source and facility must be co-located.")
+            actor_row=c.execute("""SELECT state_json FROM character_snapshots
+                WHERE world_id=? AND character_id=?""",
+                (source.world_id,actor_id)).fetchone()
+            if actor_row is None or CharacterState.model_validate_json(
+                    actor_row["state_json"]).body.location_id!=source.location_id:
+                raise RenewableResourceError("Authorized manager must be physically at source.")
+            if source.last_advanced_day!=day:
+                raise RenewableResourceError("Source must advance to this day first.")
+            if quantity>source.available_quantity:
+                raise RenewableResourceError("Insufficient regenerating natural stock.")
+            changed=source.model_copy(update={
+                "available_quantity":source.available_quantity-quantity})
+            stack=OrganizationResourceStack(world_id=source.world_id,
+                organization_id=org.organization_id,location_id=source.location_id,
+                resource_type=source.resource_type,name=source.resource_type.title(),
+                quantity=quantity,unit=source.unit,inventory_cost_minor=None,
+                created_at=occurred_at,updated_at=occurred_at)
+            receipt=RenewableHarvest(source_id=source_id,world_id=source.world_id,
+                organization_id=organization_id,facility_id=facility_id,day=day,
+                quantity=quantity,resulting_stack_id=stack.stack_id,occurred_at=occurred_at)
+            c.execute("UPDATE renewable_sources SET source_json=? WHERE source_id=?",
+                      (changed.model_dump_json(),source_id))
+            c.execute("INSERT INTO organization_resources VALUES(?,?,?,?,?,?,?)",
+                (stack.stack_id,stack.world_id,stack.organization_id,stack.location_id,
+                 stack.resource_type,quantity,stack.model_dump_json()))
+            c.execute("INSERT INTO renewable_harvests VALUES(?,?,?,?,?)",
+                      (receipt.harvest_id,source_id,organization_id,day,receipt.model_dump_json()))
+            self.store._insert_event(c,WorldEvent(world_id=source.world_id,
+                event_type=EventType.NATURAL_RESOURCE_HARVESTED,
+                occurred_at=occurred_at,actor_character_id=actor_id,
+                location_id=source.location_id,
+                payload={"source_id":source_id,"harvest_id":receipt.harvest_id,
+                         "organization_id":organization_id,"day":day,
+                         "quantity":quantity,"stack_id":stack.stack_id}))
+            return receipt
+
+    def audit_source(self, source_id):
+        """Validate physical pool conservation from immutable emission journals."""
+        with self.store._connect() as c:
+            source=self._source(c,source_id)
+            regenerated=c.execute("""SELECT COALESCE(SUM(generated_quantity),0) n
+                FROM renewable_regeneration WHERE source_id=?""",(source_id,)).fetchone()["n"]
+            rows=c.execute("""SELECT harvest_json FROM renewable_harvests WHERE source_id=?""",
+                           (source_id,)).fetchall()
+            receipts=[RenewableHarvest.model_validate_json(r["harvest_json"]) for r in rows]
+            if any(r.world_id!=source.world_id or r.quantity<=0 for r in receipts):
+                raise AssertionError("Source harvest journal disagrees with world.")
+            harvested=sum(r.quantity for r in receipts)
+            # Opening inventory = current + extracted - naturally generated.
+            opening=source.available_quantity+harvested-int(regenerated)
+            if not 0<=opening<=source.capacity:
+                raise AssertionError("Renewable source opening balance is impossible.")
+            if c.execute("""SELECT COUNT(*) n FROM renewable_regeneration
+                WHERE source_id=?""",(source_id,)).fetchone()["n"]!=source.last_advanced_day+1:
+                raise AssertionError("Renewable source missed or duplicated a daily checkpoint.")
+            return {"source_id":source_id,"resource_type":source.resource_type,
+                "unit":source.unit,"opening_quantity":opening,"regenerated_quantity":int(regenerated),
+                "harvested_quantity":harvested,
+                "closing_quantity":source.available_quantity,
+                "capacity":source.capacity,"days_advanced":source.last_advanced_day+1}
