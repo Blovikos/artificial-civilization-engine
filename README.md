@@ -121,3 +121,8 @@ The baseline policy now avoids retrying a consumable after a remembered configur
 ## Goal-directed navigation
 
 Characters can now route toward a known goal destination over exits they have personally observed, moving one step along a shortest learned path. Unobserved connections are never used. See [Goal-Directed Navigation v0](docs/specifications/GOAL_DIRECTED_NAVIGATION_V0.md).
+
+
+## Learning from navigation failures
+
+When a movement attempt is rejected because a remembered exit is no longer reachable, the character removes that specific edge from its learned map. A later direct observation can restore the edge, so the failure does not become a permanent blacklist. See [Learning from Navigation Failures v0](docs/specifications/LEARNING_FROM_NAVIGATION_FAILURES_V0.md).
