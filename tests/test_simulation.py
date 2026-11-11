@@ -795,3 +795,44 @@ def test_consumption_records_resource_identity_for_future_recall(tmp_path):
     assert "action:drink" in experienced[0].tags
     persisted = store.list_memories(character.character_id)
     assert any("consumed:water-b" in memory.tags for memory in persisted)
+
+
+
+def test_rejected_action_is_recorded_as_personal_experience(tmp_path):
+    store = SQLiteStore(tmp_path / "rejected-action-memory.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    world.objects["empty-water"] = WorldObject(
+        object_id="empty-water", name="Empty water container", location_id="room",
+        properties={"consumable_type": "water", "quantity": 0},
+    )
+    proposal = ActionProposal(
+        world_id=world.world_id,
+        actor_character_id=character.character_id,
+        action_type="drink",
+        parameters={"object_id": "empty-water"},
+    )
+
+    step = SimulationEngine(store).step(world, character, proposal=proposal)
+
+    assert step.result.accepted is False
+    failed_memories = [
+        memory for memory in step.memories
+        if memory.source.value == "experienced"
+    ]
+    assert len(failed_memories) == 1
+    memory = failed_memories[0]
+    assert "rejected" in memory.content
+    assert "no remaining quantity" in memory.content.lower()
+    assert "action:drink" in memory.tags
+    assert "outcome:rejected" in memory.tags
+    assert "target:object_id:empty-water" in memory.tags
+    assert "location:room" in memory.tags
+    assert memory.event_id in {
+        event.event_id for event in step.events
+        if event.event_type == EventType.ACTION_REJECTED
+    }
+
+    persisted = store.list_memories(character.character_id)
+    assert any(item.memory_id == memory.memory_id for item in persisted)
+    assert memory.memory_id in character.memory_ids
