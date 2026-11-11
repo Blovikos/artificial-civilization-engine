@@ -14,7 +14,7 @@ def summarize_local_opportunities(request: EnterpriseRequest) -> dict:
     options=[]
     if request.facility_ids:
         for stock in sorted(request.resources,key=lambda x:str(x.get("stack_id","")))[:4]:
-            quantity=stock.get("quantity")
+            quantity=stock.get("available_quantity",stock.get("quantity"))
             if (type(quantity) is int and quantity>0 and
                 isinstance(stock.get("stack_id"),str)):
                 # Listing price is a choice; nothing here claims the seller
@@ -23,9 +23,9 @@ def summarize_local_opportunities(request: EnterpriseRequest) -> dict:
                          if o.resource_type==stock.get("resource_type")
                          and o.unit==stock.get("unit") and o.unit_price_minor>0]
                 options.append({"action":"list","stack_id":stock["stack_id"],
-                    "maximum_unreserved_quantity_unverified":quantity,
+                    "maximum_unreserved_quantity":quantity,
                     "local_reference_price_minor":min(matches) if matches else None,
-                    "note":"Confirm available stock and set your own positive price."})
+                    "note":"Quantity already excludes active stock reservations; choose a valid positive price."})
         for offer in sorted(request.local_offers,key=lambda x:(x.unit_price_minor,x.offer_id)):
             if len(options)>=8:
                 break
@@ -40,5 +40,6 @@ def summarize_local_opportunities(request: EnterpriseRequest) -> dict:
                                 "unit_price_minor":offer.unit_price_minor,
                                 "note":"Buy only if this input benefits your organization."})
     return {"visible_local_demand":request.local_demand,
+            "owned_active_offers":request.owned_active_offers,
             "possible_actions":options[:8],
             "reason":"Candidates use known stock and public local offers only; no_action remains valid."}
