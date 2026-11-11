@@ -73,6 +73,9 @@ class EventType(str, Enum):
     SOCIAL_MOTIVATION_COMPLETED = "social.motivation_completed"
     SOCIAL_MOTIVATION_ABANDONED = "social.motivation_abandoned"
     ACTIVITY_COMPLETED = "activity.completed"
+    ECONOMIC_ACCOUNT_CREATED = "economy.account_created"
+    MARKET_OFFER_CREATED = "economy.market_offer_created"
+    ECONOMIC_TRANSACTION_COMPLETED = "economy.transaction_completed"
 
 
 class Location(ACEModel):
