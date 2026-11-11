@@ -1,0 +1,110 @@
+name: Civilization v2 Nemotron comparison (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_calls:
+        description: "Maximum OpenRouter requests, including one optional format repair"
+        required: true
+        default: "5"
+        type: choice
+        options:
+          - "3"
+          - "5"
+          - "10"
+      seed:
+        description: "Use the same seed for the offline baseline and real Nemotron run"
+        required: true
+        default: "77"
+        type: choice
+        options:
+          - "77"
+          - "42"
+          - "123"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ace-integrated-llm-comparison
+  cancel-in-progress: false
+
+jobs:
+  integrated-comparison:
+    name: 7-day baseline vs Nemotron (Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install offline and optional model dependencies
+        run: python -m pip install -e ".[dev,llm]"
+      - name: Check secret exists without logging it
+        shell: bash
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          if [[ -z "$OPENROUTER_API_KEY" ]]; then
+            echo "::error::OPENROUTER_API_KEY is not available."
+            exit 1
+          fi
+      - name: Matched seven-day deterministic baseline
+        run: |
+          python -m app.experiments.civilization \
+            --seed "${{ inputs.seed }}" --days 7 --residents 40 --enterprises 8 \
+            --ticks-per-day 12 --integrated-economy --provider deterministic \
+            --database "${{ runner.temp }}/civ-baseline.sqlite3" \
+            --output "${{ runner.temp }}/civ-baseline-report"
+      - name: Matched seven-day OpenRouter Nemotron experiment
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python -m app.experiments.civilization \
+            --seed "${{ inputs.seed }}" --days 7 --residents 40 --enterprises 8 \
+            --ticks-per-day 12 --integrated-economy --provider openrouter \
+            --llm-max-calls "${{ inputs.max_calls }}" --llm-max-tokens 40000 \
+            --require-llm-decisions \
+            --database "${{ runner.temp }}/civ-nemotron.sqlite3" \
+            --output "${{ runner.temp }}/civ-nemotron-report"
+      - name: Compare sanitized experiment metrics
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import os
+          root=Path(os.environ["RUNNER_TEMP"])
+          reports={}
+          for label in ("baseline","nemotron"):
+              path=root/f"civ-{label}-report"/"manifest.json"
+              if path.exists():
+                  data=json.loads(path.read_text())
+                  reports[label]={
+                      "actual_virtual_days":data.get("actual_virtual_days"),
+                      "work":data.get("integrated_work_outcomes"),
+                      "completed_production_orders":data.get("final",{}).get("completed_production_orders"),
+                      "enterprise_purchases":data.get("final",{}).get("enterprise_purchases"),
+                      "enterprise_decisions":data.get("enterprise_decision_outcomes"),
+                      "provider_calls":data.get("provider_calls"),
+                      "provider_reported_tokens":data.get("provider_reported_tokens"),
+                      "validated_model_responses":data.get("validated_model_responses"),
+                  }
+          print(json.dumps(reports,indent=2))
+          (root/"civ-comparison-summary.json").write_text(json.dumps(reports,indent=2))
+          PY
+      - name: Upload outputs without keys, prompts or chain-of-thought
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: civ-nemotron-comparison-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/civ-baseline-report/manifest.json
+            ${{ runner.temp }}/civ-baseline-report/daily_metrics.csv
+            ${{ runner.temp }}/civ-nemotron-report/manifest.json
+            ${{ runner.temp }}/civ-nemotron-report/daily_metrics.csv
+            ${{ runner.temp }}/civ-comparison-summary.json
+          if-no-files-found: warn
+          retention-days: 14
