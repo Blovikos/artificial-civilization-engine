@@ -1,0 +1,56 @@
+name: ACE paired RouterAI Qwen vs Gemma observations
+
+on:
+  # A single exact-path marker authorizes this one-time paid comparison;
+  # ordinary pushes, PRs and model-code CI do not call external providers.
+  push:
+    branches: [main]
+    paths:
+      - .github/experiment-triggers/routerai-paired-qwen-gemma-seed77-once.txt
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ace-routerai-paired-qwen-gemma-paid
+  cancel-in-progress: false
+
+jobs:
+  paired-model-decisions:
+    name: Identical enterprise observations, Qwen vs Gemma (Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install optional RouterAI dependencies
+        run: python -m pip install -e ".[dev,llm]"
+      - name: Validate paid credential exists (never echo secret)
+        shell: bash
+        env:
+          ROUTERAI_API_KEY: ${{ secrets.ROUTERAI_API_KEY }}
+        run: |
+          if [[ -z "$ROUTERAI_API_KEY" ]]; then
+            echo "::error::ROUTERAI_API_KEY missing; no paid requests attempted."
+            exit 1
+          fi
+      - name: Run five matched decision contexts per model with strict budgets
+        env:
+          ROUTERAI_API_KEY: ${{ secrets.ROUTERAI_API_KEY }}
+        run: |
+          python -m app.experiments.paired_enterprise_models \
+            --seed 77 \
+            --model-a qwen/qwen3-30b-a3b-instruct-2507 \
+            --model-b google/gemma-4-31b-it \
+            --output "${{ runner.temp }}/ace-paired"
+      - name: Upload sanitized outcomes (never SQLite, prompts or reasoning)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ace-routerai-paired-${{ github.run_id }}
+          path: ${{ runner.temp }}/ace-paired/comparison.json
+          if-no-files-found: warn
+          retention-days: 14
