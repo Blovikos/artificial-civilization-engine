@@ -44,7 +44,7 @@ Expand to a handful of inhabitants:
 - initiative, refusal, and silence;
 - [x] provider-driven social opportunity discovery constrained to each inhabitant's learned map and known acquaintances;
 - [x] optional autonomous social mobility and mutually assessed co-located encounters, using known routes and independent participant decisions;
-- [x] optional provider-driven everyday activity selection and execution for environment-defined local activities; employment and production foundations are now implemented, while autonomous job search and work decisions remain pending;
+- [x] optional provider-driven everyday activity selection and execution for environment-defined local activities; employment, production, and autonomous job search, hiring, work-session, and quit decisions are implemented as foundations;
 - memory of interactions;
 - independent goals and conflicting interests.
 
