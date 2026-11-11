@@ -1,11 +1,7 @@
-name: ACE fourteen-day wage-funded market Qwen vs Gemma (one-shot)
+name: ACE fourteen-day wage-funded market Qwen vs Gemma (manual)
 
 on:
-  # One user-approved exact-path trigger. Disable after the single paid run.
-  push:
-    branches: [main]
-    paths:
-      - .github/experiment-triggers/routerai-fortnight-demand-qwen-gemma-once.txt
+  # Any future paid model inference requires explicit manual dispatch.
   workflow_dispatch:
 
 permissions:
