@@ -1,0 +1,157 @@
+"""Reproducible multi-day, renewable-input wage-to-food experiment (offline).
+
+Explicit deterministic scenario policies, not autonomous learned consumption.
+The physical and financial audit intentionally reports failures, not forced success.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import timedelta
+from pathlib import Path
+
+from app.experiments.civilization import ExperimentConfig, audit, initialize
+from app.experiments.economic_activity import seed_workplaces, work_opportunities
+from app.experiments.fortnight_market import _material_inventory
+from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.enterprise import EnterpriseEngine
+from app.simulation.household_market import HouseholdDemandMarket
+from app.simulation.renewable_resources import RenewableResourceEngine
+from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
+
+
+def renewable_trial(*, output: Path, seed: int=77, days: int=30):
+    if type(days) is not int or not 2<=days<=90:
+        raise ValueError("Renewable trial requires 2–90 days.")
+    if output.exists():
+        raise FileExistsError("Experiment cannot overwrite existing output.")
+    output.mkdir(parents=True)
+    store=SQLiteStore(output/"renewable.sqlite3")
+    store.initialize()
+    world,people,organizations,_=initialize(
+        ExperimentConfig(seed=seed,residents=12,enterprises=3,days=days,
+                         ticks_per_day=12),store)
+    jobs=seed_workplaces(store,world,people,organizations)
+    # Public notices reveal desired commodities but not individual accounts.
+    household=HouseholdDemandMarket(store)
+    for job in jobs:
+        household.post_notice(world_id=world.world_id,buyer_id=job.worker_id,
+            location_id=next(p.body.location_id for p in people
+                             if p.character_id==job.worker_id),
+            resource_type=job.recipe.output_resource_type,max_price_minor=125)
+    natural=RenewableResourceEngine(store)
+    sources=[]
+    with store._connect() as c:
+        for job in jobs:
+            location=c.execute("SELECT location_id FROM organization_facilities WHERE facility_id=?",
+                (job.facility_id,)).fetchone()["location_id"]
+            resource=job.recipe.inputs[0]
+            source=natural.create_source(world.world_id,location,resource.resource_type,
+                resource.unit,capacity=6,initial_quantity=2,regeneration_per_day=2)
+            sources.append((job,source.source_id))
+    market=EnterpriseEngine(store)
+    opened=audit(store,world.world_id)
+    initial_material=_material_inventory(store,world.world_id)
+    start=world.simulation_time
+    daily=[]
+    for day in range(days):
+        scheduled=start+timedelta(days=day)
+        if world.simulation_time<scheduled:
+            world.simulation_time=scheduled
+            store.save_world(world)
+        regenerated=harvested=0
+        for job,source_id in sources:
+            regenerated+=natural.advance_day(source_id,day,world.simulation_time)
+            receipt=natural.harvest(source_id,job.organization_id,job.manager_id,
+                job.facility_id,day,2,world.simulation_time)
+            harvested+=receipt.quantity
+        needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time)
+        persons=[store.load_character(f"resident-{i:03d}") for i in range(12)]
+        labor=work_opportunities(store,world,persons,jobs,day=day)
+        offers=0
+        for job in jobs:
+            # Only the produced output type, never hidden buyer accounts.
+            with store._connect() as c:
+                stock=c.execute("""SELECT stack_id,stack_json FROM organization_resources
+                    WHERE organization_id=? AND resource_type=? ORDER BY rowid DESC LIMIT 1""",
+                    (job.organization_id,job.recipe.output_resource_type)).fetchone()
+            if stock and labor["orders_completed"]>0:
+                from app.domain.organization import OrganizationResourceStack
+                available=OrganizationResourceStack.model_validate_json(stock["stack_json"])
+                if available.quantity>0:
+                    try:
+                        market.post_offer(job.organization_id,job.manager_id,
+                            available.stack_id,available.quantity,95,world.simulation_time,
+                            idempotency_key=f"renewable:{day}:{job.organization_id}")
+                        offers+=1
+                    except ValueError:
+                        # Existing offers can reserve an entire stack. A failure
+                        # is visible, never converted into a successful sale.
+                        pass
+        bought=household.fill_day(world.world_id,day,world.simulation_time)
+        eaten=sum(household.consume_owned_flour(world.world_id,job.worker_id,day,
+                   world.simulation_time) for job in jobs)
+        snap=audit(store,world.world_id)
+        if snap["total_account_balance_minor"]!=opened["total_account_balance_minor"]:
+            raise AssertionError("Renewable trial minted or destroyed money.")
+        material=_material_inventory(store,world.world_id)
+        harvested_by_type={}
+        for _,sid in sources:
+            totals=natural.audit_source(sid)
+            key=f"{totals['resource_type']}:{totals['unit']}"
+            harvested_by_type[key]=harvested_by_type.get(key,0)+totals["harvested_quantity"]
+        consumed=household.consumed_by_type(world.world_id)
+        for key in set(initial_material)|set(material)|set(harvested_by_type)|set(snap["production_delta_by_type"])|set(consumed):
+            expected=(initial_material.get(key,0)+harvested_by_type.get(key,0)
+                +snap["production_delta_by_type"].get(key,0)-consumed.get(key,0))
+            if material.get(key,0)!=expected:
+                raise AssertionError(f"Physical conservation failed for {key}")
+        daily.append({"day":day+1,"renewed":regenerated,"harvested":harvested,
+                      "work_completed":labor["orders_completed"],
+                      "paid_orders":bought.fulfilled,"flour_eaten":eaten,
+                      "fulfilled_revenue_minor":bought.spent_minor,
+                      "unfulfilled_household_orders":bought.unfulfilled,
+                      "new_offers":offers,"need_updates":needs})
+    final=audit(store,world.world_id)
+    source_audits=[natural.audit_source(sid) for _,sid in sources]
+    balances=[enterprise_cash_bridge(market,job.organization_id) for job in jobs]
+    report={
+        "protocol":"ACE finite renewable input and paid household demand v1",
+        "seed":seed,"days":days,
+        "funding_during_run_minor":0,
+        "opening_world_cash_minor":opened["total_account_balance_minor"],
+        "closing_world_cash_minor":final["total_account_balance_minor"],
+        "money_conserved":opened["total_account_balance_minor"]==final["total_account_balance_minor"],
+        "daily":daily,"sources":source_audits,
+        "enterprise_cash_bridges":[b.model_dump(mode="json") for b in balances],
+        "opening_materials":initial_material,"closing_materials":_material_inventory(store,world.world_id),
+        "production_delta_by_type":final["production_delta_by_type"],
+        "consumed_by_type":household.consumed_by_type(world.world_id),
+        "limitations":[
+            "Natural growth is a bounded scenario parameter, not emergent climate or ecology.",
+            "Harvesting transfers public regenerative deposits without an attributed wage; harvested stock has unknown economic cost.",
+            "Household purchases and daily needs are deterministic scenario policies, not freely planned individual cognition.",
+            "The experiment has initial company capital and endowments; no claim of zero-capital or profitable sustainability.",
+            "Work uses ordinary validated contracts and simulation actions. No LLM or API calls.",
+        ],
+    }
+    (output/"renewable-report.json").write_text(
+        json.dumps(report,sort_keys=True,indent=2,ensure_ascii=False),encoding="utf-8")
+    return report
+
+
+def main():
+    parser=argparse.ArgumentParser(description="Offline bounded renewable ACE economy")
+    parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--seed",type=int,default=77)
+    parser.add_argument("--days",type=int,default=30)
+    args=parser.parse_args()
+    report=renewable_trial(output=args.output,seed=args.seed,days=args.days)
+    print(json.dumps({"seed":report["seed"],"days":report["days"],
+        "paid_orders":sum(d["paid_orders"] for d in report["daily"]),
+        "work_completed":sum(d["work_completed"] for d in report["daily"]),
+        "money_conserved":report["money_conserved"]},indent=2))
+
+
+if __name__=="__main__":
+    main()
