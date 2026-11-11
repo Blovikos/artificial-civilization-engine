@@ -55,11 +55,20 @@ class Location(ACEModel):
     properties: dict[str, Any] = Field(default_factory=dict)
 
 
+class WorldObject(ACEModel):
+    object_id: str = Field(default_factory=new_id)
+    name: str
+    description: str = ""
+    location_id: str
+    properties: dict[str, Any] = Field(default_factory=dict)
+
+
 class WorldState(ACEModel):
     world_id: str = Field(default_factory=new_id)
     name: str
     simulation_time: datetime = Field(default_factory=utc_now)
     locations: dict[str, Location] = Field(default_factory=dict)
+    objects: dict[str, WorldObject] = Field(default_factory=dict)
     properties: dict[str, Any] = Field(default_factory=dict)
     schema_version: int = 1
 
@@ -141,6 +150,19 @@ class WorldEvent(ACEModel):
     location_id: str | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
     correlation_id: str | None = None
+
+
+class Observation(ACEModel):
+    observation_id: str = Field(default_factory=new_id)
+    world_id: str
+    character_id: str
+    location_id: str
+    location_name: str
+    location_description: str = ""
+    visible_object_ids: list[str] = Field(default_factory=list)
+    visible_object_descriptions: list[str] = Field(default_factory=list)
+    visible_exit_ids: list[str] = Field(default_factory=list)
+    observed_at: datetime = Field(default_factory=utc_now)
 
 
 class ActionProposal(ACEModel):
