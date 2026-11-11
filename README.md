@@ -141,3 +141,8 @@ Characters can receive structured testimony as reported personal memories, compa
 ## Direct social communication
 
 Inhabitants can exchange direct messages when they occupy the same location. Delivery creates source-attributed reported memory for the recipient and atomically persists the message, memory, and recipient snapshot. This is a communication primitive, not yet a model of hearing, attention, language, or dialogue. See [Direct Communication v0](docs/specifications/DIRECT_COMMUNICATION_V0.md).
+
+
+## Conversation sessions
+
+Direct messages can be grouped into persistent, location-bounded sessions. Sessions track participants and ordered turns and expose a bounded recent-message context window. They do not yet generate dialogue or model attention. See [Conversation Sessions v0](docs/specifications/CONVERSATION_SESSIONS_V0.md).
