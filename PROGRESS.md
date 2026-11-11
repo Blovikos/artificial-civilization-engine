@@ -27,8 +27,8 @@ Long-term ambition includes a complete biological lifecycle, complex production 
 
 - Repository: `Blovikos/artificial-civilization-engine` (private GitHub repository).
 - Default branch: `main`.
-- Latest merged implementation commit: `222808ef5d8874019220a49d5359b6375074bce0` (Civilization Experiment Runner & OpenRouter Nemotron adapter, PR #7).
-- Verified implementation PR CI: [43010970784](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43010970784), successful on Python 3.11 and 3.12 with 286 tests each; both offline experiment smoke artifacts completed. Latest main CI is checked separately.
+- Latest merged implementation commit: `9c78ea3e2f97ec4ba3ae1a17cbf0082f763e3746` (manual secret-backed Nemotron live smoke, PR #8).
+- Verified implementation PR CI: [43013149254](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43013149254), successful on Python 3.11 and 3.12 with offline civilization smoke. Manual live provider run has **not** been dispatched.
 - The test workflow runs on Python 3.11 and 3.12.
 - Stack: Python, Pydantic, SQLite, pytest; modular monolith.
 - Local development environment: Windows / PowerShell, project path historically `D:\\ase\\v2\\artificial-civilization-engine`, Python virtual environment `.venv`, VS Code and Git.
@@ -192,6 +192,6 @@ Implements explicit seller proposals, remote buyer acceptance, full-price+freigh
 Added a runnable, parametrized 3-settlement/enterprise/population scenario with persisted world ticks, halfway restart, daily audit and report outputs; opt-in OpenRouter Nemotron enterprise decision provider with transient reasoning_details continuation and budget controls, and offline GitHub Actions smoke. Do not describe a real 90-day, multi-seed, complete production/labor simulation as executed: this first harness is a limited world economy experiment and tests only offline scenarios in CI. See `docs/experiments/OPENROUTER_NEMOTRON_RUNBOOK.md` and the longer `docs/experiments/CIVILIZATION_INTEGRATION_EXPERIMENT_V1.md`. Merged through PR #7 at `222808ef5d8874019220a49d5359b6375074bce0`. PR Actions run `43010970784` completed successfully with 286 tests on each Python matrix and offline experiment smoke metrics. Live OpenRouter calls and full 90-day runs were not performed in CI.
 
 
-## 13. Secret-backed manual OpenRouter smoke workflow — pending validation
+## 13. Secret-backed manual OpenRouter smoke workflow — merged, offline CI verified
 
-Adds `.github/workflows/openrouter-live-smoke.yml`, a manual-only, capped `OPENROUTER_API_KEY`-backed live model smoke, plus per-run outcome counts and fail-closed success check if no valid model response occurs. It avoids uploading prompt/reasoning/secret data and is independent from offline Python 3.11/3.12 test workflows. The live API has **not** been run merely by creating this workflow. Use the Actions tab to dispatch manually after CI and merge.
+Adds `.github/workflows/openrouter-live-smoke.yml`, a manual-only, capped `OPENROUTER_API_KEY`-backed live model smoke, plus per-run outcome counts and fail-closed success check if no valid model response occurs. It avoids uploading prompt/reasoning/secret data and is independent from offline Python 3.11/3.12 test workflows. Merged as PR #8 in `9c78ea3e2f97ec4ba3ae1a17cbf0082f763e3746`; PR CI run `43013149254` passed on Python 3.11 and 3.12. The live API has **not** been run merely by creating this workflow; run it via the Actions tab after merge.
