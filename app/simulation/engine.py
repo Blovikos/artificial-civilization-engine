@@ -1216,6 +1216,24 @@ class SimulationEngine:
             )
             working_character.body.energy = max(0.0, working_character.body.energy - energy_cost)
 
+        if result.accepted and "labor_intensity" in effects:
+            labor_energy_cost, labor_fatigue = self.physical_adaptation_engine.record_labor(
+                working_character.body, effects["labor_intensity"], duration_seconds
+            )
+            working_character.body.energy = max(
+                0.0, working_character.body.energy - labor_energy_cost
+            )
+            if labor_fatigue is not None:
+                events.append(WorldEvent(
+                    world_id=working_world.world_id,
+                    event_type=EventType.PHYSICAL_ADAPTATION_UPDATED,
+                    actor_character_id=working_character.character_id,
+                    occurred_at=completion_time,
+                    location_id=working_character.body.location_id,
+                    payload={"occupational_fatigue": labor_fatigue},
+                    correlation_id=selected_proposal.action_id,
+                ))
+
         physical_update = self.physical_development_engine.advance(
             working_character.body, actor_age_before
         )
