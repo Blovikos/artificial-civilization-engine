@@ -46,3 +46,14 @@ def test_age_does_not_advance_for_zero_duration():
     body = BodyState(location_id="room", age_days=12.5, life_stage="infant")
     BiologicalEngine().advance(body, 0)
     assert body.age_days == 12.5
+
+
+
+def test_uninitialized_stage_can_transition_during_first_age_update():
+    body = BodyState(location_id="room", age_days=9.99)
+    transition = BiologicalEngine().advance(
+        body, 864, {"newborn": 0, "adult": 10}
+    )
+
+    assert transition == ("newborn", "adult")
+    assert body.life_stage == "adult"
