@@ -55,7 +55,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     discipline=LaborDiscipline(store) if enforce_attendance else None
     if discipline:
         for job in jobs:
-            discipline.schedule(job.contract_id,job.manager_id,list(range(days)))
+            discipline.schedule(job.contract_id,job.manager_id,list(range(days)),world.simulation_time)
     # Public notices reveal desired commodities but not individual accounts.
     household=HouseholdDemandMarket(store)
     for job in jobs:
