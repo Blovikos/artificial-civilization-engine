@@ -340,8 +340,10 @@ class SQLiteStore:
         memory: MemoryEntry,
         event: WorldEvent,
         conversation: ConversationSession | None = None,
+        additional_memories: list[MemoryEntry] | None = None,
+        additional_events: list[WorldEvent] | None = None,
     ) -> None:
-        """Atomically persist a message, both relationship snapshots, memory and event."""
+        """Atomically persist a message, participants, memories and interaction events."""
         if sender.world_id != recipient.world_id or message.world_id != sender.world_id:
             raise ValueError("Message participants must belong to the same world.")
         if sender.character_id != message.sender_character_id:
@@ -361,9 +363,13 @@ class SQLiteStore:
                  message.recipient_character_id, message.sent_at.isoformat(), message.model_dump_json(), message.conversation_id, message.turn_number),
             )
             self._insert_memory(connection, memory)
+            for extra_memory in additional_memories or []:
+                self._insert_memory(connection, extra_memory)
             self._upsert_character(connection, sender)
             self._upsert_character(connection, recipient)
             self._insert_event(connection, event)
+            for extra_event in additional_events or []:
+                self._insert_event(connection, extra_event)
             if conversation is not None:
                 connection.execute(
                     """INSERT INTO conversation_sessions(conversation_id, world_id, last_activity_at, session_json)
