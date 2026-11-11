@@ -22,10 +22,22 @@ An exit ID is a limited fact learned from the current location. It is not equiva
 
 ## Deliberate omissions
 
-- No route planning over the learned map yet.
+- Route planning is a deterministic breadth-first search over directly observed exits only.
+- Exploration selects the nearest known frontier (an exit whose destination has not yet been visited); ties are resolved by destination ID.
 - No inference about unseen rooms or objects.
 - No maps shared between characters.
 - No uncertainty, mistaken beliefs, forgetting, or conflicting reports.
 - No dynamic changes to exits.
 
 These are future steps. This version establishes the epistemic boundary before adding exploration and resource-search behavior.
+
+
+## Exploration policy v0
+
+When no higher-priority physiological action or reachable active goal is selected, the baseline policy explores:
+
+1. If a currently visible exit leads to an unvisited location, move through the lexicographically first such exit.
+2. Otherwise, search the learned map breadth-first for the nearest visited location with an exit to an unvisited destination, then move one step along that known route.
+3. If no frontier is reachable through the learned map, wait.
+
+The route planner never reads exits from unobserved locations. The authoritative world still validates every attempted movement. This is a deliberately simple deterministic exploration policy, not general-purpose planning or human-like curiosity.
