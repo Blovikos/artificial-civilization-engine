@@ -624,6 +624,7 @@ class SimulationEngine:
         character: CharacterState,
         proposal: ActionProposal | None = None,
         world_characters: list[CharacterState] | None = None,
+        scheduler_next_character_id: str | None = None,
     ) -> SimulationStep:
         # Work on private copies. The caller's live objects are updated only
         # after SQLite commits the complete step successfully.
@@ -850,6 +851,7 @@ class SimulationEngine:
             memories=memories,
             action_result=result,
             additional_characters=list(other_working.values()),
+            scheduler_next_character_id=scheduler_next_character_id,
         )
 
         # Publish the committed state to the caller's objects only after commit.
