@@ -181,7 +181,7 @@ class EnterpriseEngine:
             org=self._org(c,offer.seller_organization_id)
             self._manager(c,org.organization_id,actor_id)
             if offer.status != EnterpriseOfferStatus.ACTIVE:
-                raise EnterpriseError("Only active offers can be cancelled.")
+                raise EnterpriseError("Only active offers can be cancelled.",code="offer_inactive")
             changed=offer.model_copy(update={"status":EnterpriseOfferStatus.CANCELLED,"updated_at":occurred_at})
             c.execute("UPDATE enterprise_offers SET status=?,offer_json=? WHERE offer_id=?",
                 (changed.status.value,changed.model_dump_json(),offer_id))
@@ -205,9 +205,9 @@ class EnterpriseEngine:
             })
             c.execute("UPDATE enterprise_offers SET offer_json=? WHERE offer_id=?",
                       (changed.model_dump_json(),offer_id))
-            self._audit(c,org,EventType.ENTERPRISE_OFFER_POSTED,actor_id,occurred_at,
-                        {"offer_id":offer.offer_id,"unit_price_minor":unit_price_minor,
-                         "operation":"reprice"},offer.location_id)
+            self._audit(c,org,EventType.ENTERPRISE_OFFER_REPRICED,actor_id,occurred_at,
+                        {"offer_id":offer.offer_id,"old_price_minor":offer.unit_price_minor,
+                         "unit_price_minor":unit_price_minor},offer.location_id)
             return changed
 
     def _settle(self,c,world_id,debit_id,credit_id,amount,kind,key,at,reference_id):
