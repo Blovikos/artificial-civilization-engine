@@ -193,7 +193,7 @@ def test_direct_message_can_trigger_independent_private_social_reactions(tmp_pat
     store.initialize()
     alice, bob = character("alice"), character("bob")
     alice.relationships["bob"] = Relationship(target_character_id="bob", trust=0.5)
-    bob.relationships["alice"] = Relationship(target_character_id="alice", trust=0.5)
+    bob.relationships["alice"] = Relationship(target_character_id="alice", trust=0.5, affection=0.5)
     provider = Provider()
     engine = CommunicationEngine(store, SocialReactionEngine(provider))
 
