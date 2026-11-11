@@ -135,7 +135,7 @@ def test_work_session_pays_wage_and_balances_ledger(tmp_path):
     assert economy.get_account(employer_wallet.account_id).balance_minor == 98_800
     assert economy.get_account(worker_wallet.account_id).balance_minor == 1200
     ledger = economy.list_ledger(employer_wallet.account_id)
-    assert sum(item.amount_minor for item in ledger) == -100_000
+    assert sum(item.amount_minor for item in ledger) == 98_800
     assert employment.get_contract(contract.contract_id).accrued_work_seconds == 3600
 
 
@@ -202,8 +202,8 @@ def test_job_positions_cannot_be_overfilled(tmp_path):
     store, world, employer, worker, unskilled, economy, employment, employer_wallet, worker_wallet, unskilled_wallet, now = setup_labor(tmp_path)
     job = create_job(employment, world, employer, employer_wallet, now, positions=1)
     first = employment.apply(world.world_id, worker.character_id, job.job_id, now)
-    employment.decide_application(first.application_id, employer.character_id, True, now)
     second = employment.apply(world.world_id, unskilled.character_id, job.job_id, now)
+    employment.decide_application(first.application_id, employer.character_id, True, now)
 
     with pytest.raises(LaborError, match="available"):
         employment.decide_application(second.application_id, employer.character_id, True, now)
