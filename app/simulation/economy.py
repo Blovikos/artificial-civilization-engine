@@ -140,6 +140,20 @@ class EconomicEngine:
             """)
 
 
+    @staticmethod
+    def _reserved_by_production(connection, stack_id: str) -> int:
+        table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'production_reservations'"
+        ).fetchone()
+        if table is None:
+            return 0
+        row = connection.execute(
+            "SELECT COALESCE(SUM(quantity), 0) AS total FROM production_reservations WHERE stack_id = ?",
+            (stack_id,),
+        ).fetchone()
+        return int(row["total"])
+
+
     def create_wallet(
         self, world_id: str, character_id: str, currency: str
     ) -> EconomicAccount:
@@ -757,7 +771,7 @@ class EconomicEngine:
             reserved = sum(
                 ResourceOffer.model_validate_json(item["offer_json"]).quantity
                 for item in reserved_rows
-            )
+            ) + self._reserved_by_production(connection, stack_id)
             if stack.quantity - quantity < reserved:
                 raise EconomicError("Some of this stack quantity is reserved by active offers.")
             now = WorldState.model_validate_json(
@@ -852,7 +866,7 @@ class EconomicEngine:
             reserved = sum(
                 ResourceOffer.model_validate_json(item["offer_json"]).quantity
                 for item in reserved_rows
-            )
+            ) + self._reserved_by_production(connection, stack_id)
             if quantity + reserved > stack.quantity:
                 raise EconomicError("Offer quantity exceeds unreserved stack quantity.")
             # Listing stock places it at this location rather than carrying it away.
