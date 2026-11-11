@@ -74,7 +74,12 @@ def test_worker_quit_also_releases_slot(tmp_path):
 def test_own_replacement_policy_decline_and_employer_defer_are_allowed(tmp_path):
     store,world,manager,worker,outsider,econ,orgs,org,employment,contract,order,wallet=_dismiss(tmp_path)
     class NoHire(LocalVoluntaryReplacementPolicy):
+        def candidate(self,request):
+            assert "employer_account_id" not in request.model_dump_json()
+            assert "worker_account_id" not in request.model_dump_json()
+            return super().candidate(request)
         def employer(self,request):
+            assert "employer_account_id" not in request.model_dump_json()
             from app.simulation.local_reemployment import EmployerDecision
             return EmployerDecision(action="defer")
     outsider.skills["milling"]=0.8
