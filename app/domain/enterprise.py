@@ -47,6 +47,7 @@ class EnterprisePurchase(ACEModel):
     offer_id: str
     buyer_character_id: str
     buyer_organization_id: str | None = None
+    receiving_facility_id: str | None = None
     quantity: int = Field(gt=0)
     amount_minor: int = Field(gt=0)
     transaction_id: str
