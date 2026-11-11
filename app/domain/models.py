@@ -8,7 +8,7 @@ from enum import Enum
 from typing import Any
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 def utc_now() -> datetime:
@@ -93,6 +93,14 @@ class PhysicalDevelopmentProfile(ACEModel):
     birth_weight_kg: float = Field(default=3.3, gt=0, le=20)
     adult_weight_kg: float = Field(default=65.0, gt=0, le=300)
     growth_end_age_days: float = Field(default=18 * 365, gt=0)
+
+    @model_validator(mode="after")
+    def validate_growth_endpoints(self):
+        if self.adult_height_cm <= self.birth_height_cm:
+            raise ValueError("adult_height_cm must exceed birth_height_cm.")
+        if self.adult_weight_kg <= self.birth_weight_kg:
+            raise ValueError("adult_weight_kg must exceed birth_weight_kg.")
+        return self
 
 
 class BodyState(ACEModel):
