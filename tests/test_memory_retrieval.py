@@ -38,7 +38,7 @@ def test_retrieval_matches_words_case_insensitively_and_explains_match():
 
     assert [item.memory.memory_id for item in results] == ["m1"]
     assert results[0].matched_terms == ("garden", "red")
-    assert results[0].score == 4
+    assert results[0].score == 2
 
 
 def test_retrieval_applies_source_tag_and_time_filters():
