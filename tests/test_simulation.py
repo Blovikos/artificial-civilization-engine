@@ -474,3 +474,95 @@ def test_simulation_automatically_selects_and_executes_available_food_action(tmp
     assert step.result.accepted is True
     assert world.objects["food"].properties["quantity"] == 0
     assert character.body.hunger < 0.8
+
+
+def test_goal_engine_creates_goal_when_need_crosses_activation_threshold():
+    from app.simulation.goals import GoalEngine
+
+    world, character = build_world_and_character()
+    character.body.hunger = 0.7
+
+    events = GoalEngine().reconcile(character, world.world_id, world.simulation_time)
+
+    goals = [goal for goal in character.goals
+             if goal.category == "physiological_need"
+             and goal.target_conditions.get("need") == "hunger"]
+    assert len(goals) == 1
+    assert goals[0].status.value == "active"
+    assert goals[0].source == "self_generated"
+    assert goals[0].reason
+    assert len(events) == 1
+    assert events[0].event_type == EventType.GOAL_CREATED
+
+
+def test_goal_engine_does_not_duplicate_an_active_need_goal():
+    from app.simulation.goals import GoalEngine
+
+    world, character = build_world_and_character()
+    character.body.thirst = 0.8
+    engine = GoalEngine()
+
+    first = engine.reconcile(character, world.world_id, world.simulation_time)
+    second = engine.reconcile(character, world.world_id, world.simulation_time)
+
+    active = [goal for goal in character.goals
+              if goal.category == "physiological_need"
+              and goal.target_conditions.get("need") == "thirst"
+              and goal.status.value == "active"]
+    assert len(active) == 1
+    assert len(first) == 1
+    assert second == []
+
+
+def test_goal_engine_updates_priority_as_need_changes():
+    from app.simulation.goals import GoalEngine
+
+    world, character = build_world_and_character()
+    character.body.hunger = 0.7
+    engine = GoalEngine()
+    engine.reconcile(character, world.world_id, world.simulation_time)
+    goal = next(goal for goal in character.goals
+                if goal.category == "physiological_need")
+
+    character.body.hunger = 0.9
+    events = engine.reconcile(character, world.world_id, world.simulation_time)
+
+    assert goal.priority == pytest.approx(0.9)
+    assert len(events) == 1
+    assert events[0].event_type == EventType.GOAL_UPDATED
+
+
+def test_goal_engine_completes_goal_when_need_is_resolved():
+    from app.simulation.goals import GoalEngine
+
+    world, character = build_world_and_character()
+    character.body.hunger = 0.8
+    engine = GoalEngine()
+    engine.reconcile(character, world.world_id, world.simulation_time)
+    goal = next(goal for goal in character.goals
+                if goal.category == "physiological_need")
+
+    character.body.hunger = 0.2
+    events = engine.reconcile(character, world.world_id, world.simulation_time)
+
+    assert goal.status.value == "completed"
+    assert len(events) == 1
+    assert events[0].event_type == EventType.GOAL_COMPLETED
+
+
+def test_simulation_persists_self_generated_goals_and_goal_events(tmp_path):
+    store = SQLiteStore(tmp_path / "goal-lifecycle.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    character.body.hunger = 0.8
+
+    step = SimulationEngine(store).step(world, character)
+
+    generated = [goal for goal in character.goals
+                 if goal.category == "physiological_need"
+                 and goal.target_conditions.get("need") == "hunger"]
+    assert len(generated) == 1
+    assert any(event.event_type == EventType.GOAL_CREATED for event in step.events)
+    restored = store.load_character(character.character_id)
+    assert restored is not None
+    assert any(goal.goal_id == generated[0].goal_id for goal in restored.goals)
