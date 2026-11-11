@@ -101,3 +101,53 @@ def test_world_scheduler_advances_age_and_records_stage_changes_for_all(tmp_path
     assert {event.actor_character_id for event in transitions} == {"alice", "bob"}
     persisted = store.list_events(world.world_id)
     assert len([event for event in persisted if event.event_type.value == "biology.life_stage_changed"]) == 2
+
+
+
+def test_world_scheduler_runs_autonomous_ownership_responses(tmp_path):
+    from app.domain.models import WorldObject
+    from app.simulation.ownership_requests import OwnershipRequestEngine
+    from app.simulation.ownership_response import (
+        OwnershipResponseDecision,
+        OwnershipResponseScheduler,
+    )
+
+    class AcceptProvider:
+        def __init__(self, request_id):
+            self.request_id = request_id
+
+        def decide(self, context):
+            assert context.actor_id == "alice"
+            return OwnershipResponseDecision(
+                action="accept", request_id=self.request_id
+            )
+
+    store = SQLiteStore(tmp_path / "ownership-world.sqlite3")
+    store.initialize()
+    world = WorldState(
+        world_id="ownership-world",
+        name="Ownership world",
+        locations={"room": Location(location_id="room", name="Room")},
+        objects={
+            "lamp": WorldObject(
+                object_id="lamp", name="Lamp", location_id="room",
+                owner_character_id="alice",
+            )
+        },
+    )
+    alice, bob = make_character("alice", world.world_id), make_character("bob", world.world_id)
+    request = OwnershipRequestEngine().request_object(world, bob, alice, "lamp", store)
+    ownership_scheduler = OwnershipResponseScheduler(
+        store, AcceptProvider(request.request_id)
+    )
+    scheduler = WorldSimulationScheduler(
+        SimulationEngine(store),
+        ownership_response_scheduler=ownership_scheduler,
+    )
+
+    result = scheduler.run_tick(world, [alice, bob])
+
+    assert len(result.ownership_response_results) == 2
+    assert result.ownership_response_results[0].status == "responded_accept"
+    assert world.objects["lamp"].owner_character_id == "bob"
+    assert store.load_world(world.world_id).objects["lamp"].owner_character_id == "bob"
