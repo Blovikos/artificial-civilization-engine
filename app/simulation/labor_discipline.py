@@ -120,10 +120,12 @@ class LaborDiscipline:
                     for row in rows
                     for record in [WorkRecord.model_validate_json(row["record_json"])]
                 )
+            if at.date()<scheduled_date:
+                # Premature checks must never permanently immunize a future
+                # absence: no persisted decision exists before the due day.
+                return AttendanceResult("not_due",0,False)
             if attended:
                 status="attended"
-            elif at.date()<scheduled_date:
-                status="not_due"
             elif at.isoformat()<=obligation["issued_at"]:
                 status="insufficient_notice"
             elif not employer_available:
