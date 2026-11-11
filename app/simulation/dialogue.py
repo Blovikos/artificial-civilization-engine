@@ -10,6 +10,8 @@ from app.domain.models import (
     MemoryEntry,
     Relationship,
     SocialMessage,
+    SocialMotivation,
+    SocialMotivationStatus,
 )
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.communication import CommunicationEngine, MessageDelivery
@@ -39,6 +41,7 @@ class DialogueRequest(BaseModel):
     actor_traits: dict[str, float]
     actor_goals: list[Goal]
     actor_relationships: list[Relationship]
+    active_social_motivations: list[SocialMotivation]
     candidates: list[DialogueCandidate]
     recent_memories: list[MemoryEntry]
     conversation: ConversationSession | None = None
@@ -53,6 +56,7 @@ class DialogueDecision(BaseModel):
     recipient_character_id: str | None = None
     content: str | None = None
     rationale: str = ""
+    motivation_id: str | None = None
 
 
 class DialogueProvider(Protocol):
@@ -122,6 +126,7 @@ class DialogueEngine:
             actor_traits=dict(actor.traits),
             actor_goals=list(actor.goals),
             actor_relationships=list(actor.relationships.values()),
+            active_social_motivations=[m for m in actor.social_motivations if m.status == SocialMotivationStatus.ACTIVE],
             candidates=[
                 DialogueCandidate(
                     character_id=item.character_id,
@@ -147,6 +152,16 @@ class DialogueEngine:
             return
 
         candidate_ids = {item.character_id for item in request.candidates}
+        if decision.motivation_id is not None:
+            motivation = next(
+                (item for item in request.active_social_motivations
+                 if item.motivation_id == decision.motivation_id),
+                None,
+            )
+            if motivation is None:
+                raise DialogueError("The referenced social motivation is not active for this character.")
+            if motivation.target_character_id is not None and motivation.target_character_id != decision.recipient_character_id:
+                raise DialogueError("The selected recipient does not match the motivation target.")
         if decision.recipient_character_id not in candidate_ids:
             raise DialogueError("The selected recipient is not an available dialogue candidate.")
         if not decision.content or not decision.content.strip():
@@ -174,6 +189,7 @@ class DialogueEngine:
                 actor_traits=dict(actor.traits),
                 actor_goals=list(actor.goals),
                 actor_relationships=list(actor.relationships.values()),
+                active_social_motivations=[m for m in actor.social_motivations if m.status == SocialMotivationStatus.ACTIVE],
                 candidates=[
                     DialogueCandidate(
                         character_id=item.character_id,
@@ -239,8 +255,10 @@ class DialogueEngine:
         if decision.action == "initiate":
             session = self.communication.start_conversation([actor, recipient])
             return self.communication.send_turn(
-                session.conversation_id, actor, recipient, decision.content or ""
+                session.conversation_id, actor, recipient, decision.content or "",
+                source_motivation_id=decision.motivation_id,
             )
         return self.communication.send_turn(
-            conversation_id or "", actor, recipient, decision.content or ""
+            conversation_id or "", actor, recipient, decision.content or "",
+            source_motivation_id=decision.motivation_id,
         )
