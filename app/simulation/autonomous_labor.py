@@ -9,13 +9,14 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.labor import (
-    ApplicationStatus, EmploymentContract, EmploymentStatus, JobApplication,
-    JobPosting,
+    ApplicationStatus, EmploymentContract, EmploymentStatus, JobApplication, WorkShiftStatus,
+    JobPosting, WorkShift,
 )
 from app.domain.models import ActionProposal, CharacterState, Goal, MemoryEntry, Relationship, WorldState
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.employment import EmploymentEngine, LaborError
 from app.simulation.economy import EconomicError
+from app.simulation.shifts import ShiftEngine
 
 
 class LaborCandidate(BaseModel):
@@ -41,6 +42,8 @@ class WorkerLaborRequest(BaseModel):
     local_open_jobs: list[JobPosting]
     pending_applications: list[JobApplication]
     active_contracts: list[EmploymentContract]
+    active_shifts: list[WorkShift]
+    upcoming_shifts: list[WorkShift]
 
 
 class EmployerLaborRequest(BaseModel):
@@ -60,9 +63,10 @@ class EmployerLaborRequest(BaseModel):
 
 class WorkerLaborDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["apply", "work", "quit", "no_action"]
+    action: Literal["apply", "work", "break", "quit", "no_action"]
     job_id: str | None = None
     contract_id: str | None = None
+    shift_id: str | None = None
     duration_seconds: int | None = Field(default=None, ge=1, le=24 * 3600)
     intensity: float = Field(default=0.5, ge=0.0, le=1.0)
     rationale: str = Field(default="", max_length=1000)
@@ -113,6 +117,7 @@ class AutonomousLaborScheduler:
         self.check_interval_seconds = check_interval_seconds
         self.memory_limit = memory_limit
         self.simulation_engine = simulation_engine
+        self.shift_engine = ShiftEngine(store, employment)
 
     def _worker_request(self, world: WorldState, actor: CharacterState) -> WorkerLaborRequest:
         contracts = self.employment.list_contracts(
@@ -133,6 +138,8 @@ class AutonomousLaborScheduler:
             recent_memories=self.store.list_memories(actor.character_id)[-self.memory_limit:],
             local_open_jobs=self.employment.list_open_jobs(world.world_id, actor.body.location_id),
             pending_applications=applications, active_contracts=worker_contracts,
+            active_shifts=self.shift_engine.list_shifts(world.world_id, actor.character_id, WorkShiftStatus.ACTIVE),
+            upcoming_shifts=self.shift_engine.list_shifts(world.world_id, actor.character_id, WorkShiftStatus.SCHEDULED),
         )
 
     def _employer_request(
@@ -171,6 +178,7 @@ class AutonomousLaborScheduler:
         if any(item.world_id != world.world_id for item in characters):
             raise ValueError("All labor participants must belong to the supplied world.")
         population = {item.character_id: item for item in characters}
+        self.shift_engine.advance_world(world, characters)
         results: list[LaborScheduleResult] = []
 
         for actor in sorted(characters, key=lambda item: item.character_id):
@@ -189,12 +197,12 @@ class AutonomousLaborScheduler:
                 continue
 
             if decision.action == "no_action":
-                if any((decision.job_id, decision.contract_id, decision.duration_seconds)):
+                if any((decision.job_id, decision.contract_id, decision.shift_id, decision.duration_seconds)):
                     results.append(LaborScheduleResult(actor.character_id, "worker", "invalid_decision", decision))
                 else:
                     results.append(LaborScheduleResult(actor.character_id, "worker", "no_action", decision))
             elif decision.action == "apply":
-                if not decision.job_id or decision.contract_id is not None or decision.duration_seconds is not None:
+                if not decision.job_id or decision.contract_id is not None or decision.shift_id is not None or decision.duration_seconds is not None:
                     results.append(LaborScheduleResult(actor.character_id, "worker", "invalid_decision", decision))
                     continue
                 if not any(job.job_id == decision.job_id for job in request.local_open_jobs):
@@ -208,7 +216,7 @@ class AutonomousLaborScheduler:
                 except LaborError:
                     results.append(LaborScheduleResult(actor.character_id, "worker", "application_rejected", decision))
             elif decision.action == "quit":
-                if not decision.contract_id or decision.job_id is not None or decision.duration_seconds is not None:
+                if not decision.contract_id or decision.job_id is not None or decision.shift_id is not None or decision.duration_seconds is not None:
                     results.append(LaborScheduleResult(actor.character_id, "worker", "invalid_decision", decision))
                     continue
                 if not any(c.contract_id == decision.contract_id for c in request.active_contracts):
@@ -225,8 +233,15 @@ class AutonomousLaborScheduler:
                 if not decision.contract_id or decision.job_id is not None or decision.duration_seconds is None:
                     results.append(LaborScheduleResult(actor.character_id, "worker", "invalid_decision", decision))
                     continue
-                if not any(c.contract_id == decision.contract_id for c in request.active_contracts):
+                contract = next((c for c in request.active_contracts if c.contract_id == decision.contract_id), None)
+                if contract is None:
                     results.append(LaborScheduleResult(actor.character_id, "worker", "contract_unavailable", decision))
+                    continue
+                if contract.work_schedule is not None and not any(s.shift_id == decision.shift_id for s in request.active_shifts):
+                    results.append(LaborScheduleResult(actor.character_id, "worker", "shift_unavailable", decision))
+                    continue
+                if contract.work_schedule is None and decision.shift_id is not None:
+                    results.append(LaborScheduleResult(actor.character_id, "worker", "invalid_decision", decision))
                     continue
                 if self.simulation_engine is None:
                     results.append(LaborScheduleResult(actor.character_id, "worker", "simulation_engine_unavailable", decision))
@@ -239,6 +254,7 @@ class AutonomousLaborScheduler:
                             "contract_id": decision.contract_id,
                             "duration_seconds": decision.duration_seconds,
                             "intensity": decision.intensity,
+                            "shift_id": decision.shift_id,
                         },
                         rationale=decision.rationale,
                         proposed_at=world.simulation_time,
@@ -254,6 +270,31 @@ class AutonomousLaborScheduler:
                         ))
                     except (LaborError, EconomicError):
                         results.append(LaborScheduleResult(actor.character_id, "worker", "work_rejected", decision))
+
+            elif decision.action == "break":
+                if not decision.shift_id or decision.job_id is not None or decision.contract_id is not None or decision.duration_seconds is None:
+                    results.append(LaborScheduleResult(actor.character_id, "worker", "invalid_decision", decision))
+                    continue
+                if not any(s.shift_id == decision.shift_id for s in request.active_shifts):
+                    results.append(LaborScheduleResult(actor.character_id, "worker", "shift_unavailable", decision))
+                    continue
+                if self.simulation_engine is None:
+                    results.append(LaborScheduleResult(actor.character_id, "worker", "simulation_engine_unavailable", decision))
+                else:
+                    proposal = ActionProposal(
+                        world_id=world.world_id, actor_character_id=actor.character_id,
+                        action_type="work_break",
+                        parameters={"shift_id": decision.shift_id, "duration_seconds": decision.duration_seconds},
+                        rationale=decision.rationale, proposed_at=world.simulation_time,
+                    )
+                    step = self.simulation_engine.step(
+                        world, actor, proposal=proposal, world_characters=characters
+                    )
+                    results.append(LaborScheduleResult(
+                        actor.character_id, "worker",
+                        "break_taken" if step.result.accepted else "break_rejected",
+                        decision, proposal.action_id,
+                    ))
 
             # Employer cognition is independent and sees only pending applicants
             # physically present at this workplace.
@@ -299,4 +340,5 @@ class AutonomousLaborScheduler:
             except (ValueError, TypeError):
                 results.append(LaborScheduleResult(actor.character_id, "employer", "invalid_decision"))
 
+        self.shift_engine.advance_world(world, characters)
         return results
