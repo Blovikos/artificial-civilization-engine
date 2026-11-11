@@ -118,16 +118,6 @@ class PerceptionEngine:
         if location is None:
             raise PerceptionError("Character's current location does not exist.")
 
-        memories = memories or []
-        retrieval = MemoryRetrievalEngine()
-
-        def familiarity_key(obj):
-            recalled = retrieval.retrieve(
-                memories,
-                MemoryQuery(tags=(f"consumed:{obj.object_id}",), limit=1),
-            )
-            return (0 if recalled else 1, obj.object_id)
-
         visible_objects = [
             obj for obj in world.objects.values()
             if obj.location_id == location_id
@@ -178,6 +168,16 @@ class SimpleDecisionPolicy:
                 rationale=rationale,
                 proposed_at=world.simulation_time,
             )
+
+        memories = memories or []
+        retrieval = MemoryRetrievalEngine()
+
+        def familiarity_key(obj):
+            recalled = retrieval.retrieve(
+                memories,
+                MemoryQuery(tags=(f"consumed:{obj.object_id}",), limit=1),
+            )
+            return (0 if recalled else 1, obj.object_id)
 
         visible_objects = [
             world.objects[object_id]
