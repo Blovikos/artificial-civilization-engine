@@ -6,6 +6,7 @@ from app.domain.models import (
     ActionResult,
     CharacterState,
     MemoryEntry,
+    SocialMessage,
     WorldEvent,
     WorldState,
 )
@@ -68,6 +69,20 @@ class SQLiteStore:
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_memories_character_time
                 ON character_memories(character_id, occurred_at)
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS social_messages (
+                    message_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    sender_character_id TEXT NOT NULL,
+                    recipient_character_id TEXT NOT NULL,
+                    sent_at TEXT NOT NULL,
+                    message_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_social_messages_participants_time
+                ON social_messages(world_id, sender_character_id, recipient_character_id, sent_at)
             """)
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS action_results (
@@ -243,3 +258,33 @@ class SQLiteStore:
                 action_result.completed_at.isoformat(),
                 action_result.model_dump_json(),
             ))
+
+
+    def commit_message(self, message: SocialMessage, recipient: CharacterState, memory: MemoryEntry) -> None:
+        """Atomically persist a delivered message, recipient memory and character snapshot."""
+        if message.world_id != recipient.world_id:
+            raise ValueError("Message and recipient must belong to the same world.")
+        if message.recipient_character_id != recipient.character_id:
+            raise ValueError("Message recipient does not match character.")
+        if memory.character_id != recipient.character_id or memory.source_character_id != message.sender_character_id:
+            raise ValueError("Message memory provenance does not match participants.")
+        if memory.source != MemorySource.REPORTED:
+            raise ValueError("Delivered message must be stored as reported information.")
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO social_messages(message_id, world_id, sender_character_id, recipient_character_id, sent_at, message_json) VALUES (?, ?, ?, ?, ?, ?)",
+                (message.message_id, message.world_id, message.sender_character_id,
+                 message.recipient_character_id, message.sent_at.isoformat(), message.model_dump_json()),
+            )
+            self._insert_memory(connection, memory)
+            self._upsert_character(connection, recipient)
+
+    def list_messages(self, character_id: str) -> list[SocialMessage]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """SELECT message_json FROM social_messages
+                   WHERE sender_character_id = ? OR recipient_character_id = ?
+                   ORDER BY sent_at, message_id""",
+                (character_id, character_id),
+            ).fetchall()
+        return [SocialMessage.model_validate_json(row["message_json"]) for row in rows]
