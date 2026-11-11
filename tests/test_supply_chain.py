@@ -144,3 +144,49 @@ def test_procurement_requires_colocated_manager_and_is_budget_bounded(tmp_path):
     store.save_character(people[1])
     with pytest.raises(SupplyChainError,match="receiving facility"):
         chain.procure_local(buyer.organization_id,"buyer",bfac.facility_id,recipe(),1,now,"remote")
+
+
+def test_inbound_stock_is_not_usable_until_delivered(tmp_path):
+    store,world,now,people,econ,system,wallet,orgs,seller,buyer,sfac,bfac,goods,market=scenario(tmp_path)
+    prepare_route(store,world,people[0])
+    chain=SupplyChainEngine(store,market)
+    destination=orgs.register_facility(seller.organization_id,"seller","elsewhere",
+        "Remote Mill","mill",occurred_at=now)
+    chain.dispatch(seller.organization_id,"seller",sfac.facility_id,
+        destination.facility_id,goods.stack_id,10,["town","elsewhere"],now,"grain-delivery")
+    anticipated=chain.plan_inputs(seller.organization_id,"seller",destination.facility_id,recipe())
+    assert anticipated.shortages[0].available_quantity==0
+    assert anticipated.shortages[0].inbound_quantity==10
+    assert anticipated.shortages[0].shortage_quantity==0
+    assert not anticipated.can_start_now
+    with pytest.raises(OrganizationError,match="Insufficient"):
+        orgs.start_production(seller.organization_id,"seller",destination.facility_id,recipe(),
+            idempotency_key="too-early",occurred_at=now)
+    world.simulation_time+=timedelta(seconds=600)
+    store.save_world(world)
+    chain.advance_world(world.world_id,world.simulation_time)
+    ready=chain.plan_inputs(seller.organization_id,"seller",destination.facility_id,recipe())
+    assert ready.can_start_now
+    assert ready.shortages[0].inbound_quantity==0
+    assert orgs.start_production(seller.organization_id,"seller",destination.facility_id,recipe(),
+        idempotency_key="after-delivery",occurred_at=world.simulation_time).order_id
+
+
+def test_due_shipments_are_delivered_by_world_scheduler(tmp_path):
+    from app.simulation.engine import SimulationEngine
+    from app.simulation.world_scheduler import WorldSimulationScheduler
+    store,world,now,people,econ,system,wallet,orgs,seller,buyer,sfac,bfac,goods,market=scenario(tmp_path)
+    prepare_route(store,world,people[0])
+    world.properties["shipment_seconds_per_edge"]=60
+    store.save_world(world)
+    destination=orgs.register_facility(seller.organization_id,"seller","elsewhere",
+        "Remote Warehouse","warehouse",occurred_at=now)
+    chain=SupplyChainEngine(store,market)
+    shipment=chain.dispatch(seller.organization_id,"seller",sfac.facility_id,
+        destination.facility_id,goods.stack_id,4,["town","elsewhere"],now,"scheduler-delivery")
+    runner=WorldSimulationScheduler(SimulationEngine(store),supply_chain_engine=chain)
+    tick=runner.run_tick(world,people)
+    assert tick.shipment_results[0].shipment_id==shipment.shipment_id
+    assert tick.shipment_results[0].status==ShipmentStatus.DELIVERED
+    assert sum(s.quantity for s in orgs.list_resources(seller.organization_id))==20
+    assert chain.advance_world(world.world_id,world.simulation_time)==[]
