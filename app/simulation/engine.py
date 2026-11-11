@@ -104,7 +104,7 @@ class ActionExecutor:
         world: WorldState,
         character: CharacterState,
         proposal: ActionProposal,
-    ) -> ActionResult:
+    ) -> ActionResult | tuple[ActionResult, WorldEvent]:
         if proposal.world_id != world.world_id:
             return ActionResult(
                 action_id=proposal.action_id,
