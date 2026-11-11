@@ -198,6 +198,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     opening=audit(store,world.world_id)
     rows=[]
     enterprise_outcomes={"executed":0,"no_action":0,"rejected":0}
+    rejection_reasons={}
     total_ticks=config.days*config.ticks_per_day
     for tick in range(total_ticks):
         if restart_midway and tick==total_ticks//2:
@@ -214,6 +215,8 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
         result=scheduler.run_tick(world,people)
         for outcome in result.enterprise_results:
             enterprise_outcomes[outcome.status]=enterprise_outcomes.get(outcome.status,0)+1
+            if outcome.failure_code:
+                rejection_reasons[outcome.failure_code]=rejection_reasons.get(outcome.failure_code,0)+1
         if (tick+1)%config.ticks_per_day==0:
             snapshot=audit(store,world.world_id)
             if snapshot["total_account_balance_minor"]!=opening["total_account_balance_minor"]:
@@ -228,11 +231,10 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
                 "world_tick":world.simulation_tick,
                 **snapshot,
             })
-    if require_llm_decisions and (
-        config.provider!="openrouter" or
-        enterprise_outcomes["executed"]+enterprise_outcomes["no_action"]==0
-    ):
-        raise RuntimeError("Live experiment returned no validated model decisions.")
+    valid_model_responses=getattr(provider,"successful_responses",0)
+    live_failed=(require_llm_decisions and (
+        config.provider!="openrouter" or valid_model_responses==0
+    ))
     columns=list(rows[0])
     with (output_dir/"daily_metrics.csv").open("w",newline="",encoding="utf-8") as fp:
         writer=csv.DictWriter(fp,fieldnames=columns)
@@ -245,11 +247,20 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
         "provider_calls":getattr(provider,"calls",0),
         "provider_reported_tokens":getattr(provider,"total_tokens",0),
         "enterprise_decision_outcomes":enterprise_outcomes,
+        "enterprise_rejection_codes":rejection_reasons,
+        "validated_model_responses":valid_model_responses,
         "caveat":"System experiment, not proof of sustainable autonomous civilization.",
     }
     (output_dir/"manifest.json").write_text(
         json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8"
     )
+    if live_failed:
+        raise RuntimeError(
+            "Live experiment returned no validated model decisions; "
+            f"attempted_calls={summary['provider_calls']}; "
+            f"rejection_codes={json.dumps(rejection_reasons,sort_keys=True)}. "
+            "See sanitized manifest artifact."
+        )
     return summary
 
 
