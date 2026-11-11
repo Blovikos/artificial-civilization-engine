@@ -85,8 +85,10 @@ def test_application_and_hiring_create_contract_atomically(tmp_path):
     store, world, employer, worker, unskilled, economy, employment, employer_wallet, worker_wallet, unskilled_wallet, now = setup_labor(tmp_path)
     job = create_job(employment, world, employer, employer_wallet, now, required_skills={"craft": 0.5})
     application = employment.apply(world.world_id, worker.character_id, job.job_id, now)
+    assert employment.list_applications(job.job_id, ApplicationStatus.PENDING)[0].application_id == application.application_id
     contract = employment.decide_application(application.application_id, employer.character_id, True, now)
 
+    assert employment.get_application(application.application_id).status == ApplicationStatus.ACCEPTED
     assert contract.worker_character_id == worker.character_id
     assert contract.status == EmploymentStatus.ACTIVE
     assert employment.get_job(job.job_id).status == JobStatus.CLOSED
@@ -137,6 +139,7 @@ def test_work_session_pays_wage_and_balances_ledger(tmp_path):
     ledger = economy.list_ledger(employer_wallet.account_id)
     assert sum(item.amount_minor for item in ledger) == 98_800
     assert employment.get_contract(contract.contract_id).accrued_work_seconds == 3600
+    assert employment.list_work_records(contract.contract_id)[0].work_record_id == record.work_record_id
 
 
 def test_fractional_hour_wages_accumulate_without_rounding_loss(tmp_path):
