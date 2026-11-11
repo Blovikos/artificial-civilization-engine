@@ -257,6 +257,7 @@ def test_employer_review_is_not_suppressed_by_worker_cooldown(tmp_path):
     scheduler = AutonomousLaborScheduler(store, employment, provider)
     scheduler.run_cycle(world, [employer, worker])
     application = employment.apply(world.world_id, worker.character_id, job.job_id, now + timedelta(minutes=1))
+    provider.employer_decisions = [EmployerLaborDecision(action="accept", application_id=application.application_id)]
     world.simulation_time = now + timedelta(minutes=1)
 
     results = scheduler.run_cycle(world, [employer, worker])
