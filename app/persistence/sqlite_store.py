@@ -4,7 +4,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from app.domain.models import MemoryEntry, WorldEvent, WorldState
+from app.domain.models import CharacterState, MemoryEntry, WorldEvent, WorldState
 
 
 class SQLiteStore:
@@ -42,6 +42,14 @@ class SQLiteStore:
                 ON world_events(world_id, occurred_at)
             """)
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS character_snapshots (
+                    character_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    saved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    state_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
                 CREATE TABLE IF NOT EXISTS character_memories (
                     memory_id TEXT PRIMARY KEY,
                     character_id TEXT NOT NULL,
@@ -75,6 +83,31 @@ class SQLiteStore:
         if row is None:
             return None
         return WorldState.model_validate_json(row["state_json"])
+
+    def save_character(self, character: CharacterState) -> None:
+        with self._connect() as connection:
+            connection.execute("""
+                INSERT INTO character_snapshots(character_id, world_id, state_json)
+                VALUES (?, ?, ?)
+                ON CONFLICT(character_id) DO UPDATE SET
+                    world_id = excluded.world_id,
+                    saved_at = CURRENT_TIMESTAMP,
+                    state_json = excluded.state_json
+            """, (
+                character.character_id,
+                character.world_id,
+                character.model_dump_json(),
+            ))
+
+    def load_character(self, character_id: str) -> CharacterState | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT state_json FROM character_snapshots WHERE character_id = ?",
+                (character_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return CharacterState.model_validate_json(row["state_json"])
 
     def append_event(self, event: WorldEvent) -> None:
         with self._connect() as connection:
