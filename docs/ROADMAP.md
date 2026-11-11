@@ -57,7 +57,9 @@ Introduce only the mechanisms required for a small community:
 - work and basic production;
 - [x] explicit object ownership and co-located transfers (Resource & Ownership v0);
 - [x] zero-balance wallets, explicit audited funding, balanced ledger transfers, and local whole-object market purchases (Economic Foundations v0);
-- [x] stackable inventories, carried-versus-stored resources, partial handovers, reserved local resource offers, and atomic partial-quantity purchases (Inventory & Resource Exchange v0);\n- [x] scenario-defined production recipes, local input reservations, cancellation, optional facility checks, and virtual-time completion with output creation (Production Foundations v0); employment, labor markets, and recurring obligations remain pending;
+- [x] stackable inventories, carried-versus-stored resources, partial handovers, reserved local resource offers, and atomic partial-quantity purchases (Inventory & Resource Exchange v0);
+- [x] scenario-defined production recipes, local input reservations, cancellation, optional facility checks, and virtual-time completion with output creation (Production Foundations v0);
+- [x] local job postings, voluntary applications, skill-gated hiring, persistent employment contracts, work records, and funded atomic payroll (Employment & Labor Foundations v0); autonomous job search, work decisions, and recurring obligations remain pending;
 - organizations and voluntary coordination;
 - simple social norms;
 - life events and a limited biological lifecycle (virtual-time age progression, configurable life stages, and opt-in individualized physical growth, and explicit physical-condition assessment, exercise load, fatigue, recovery, and coarse adaptation are implemented as foundations).
