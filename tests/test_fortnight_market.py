@@ -26,7 +26,7 @@ class Seller:
         self.views.append(request.local_demand)
         wanted={d["resource_type"] for d in request.local_demand}
         for r in sorted(request.resources,key=lambda x:x["stack_id"]):
-            if r["resource_type"] in wanted:
+            if r["resource_type"] in wanted and r.get("available_quantity",0)>0:
                 return EnterpriseDecision(action="list",stack_id=r["stack_id"],
                                           quantity=1,unit_price_minor=85)
         return EnterpriseDecision(action="no_action")
@@ -48,10 +48,12 @@ def test_two_week_trial_has_real_wages_sales_and_material_provenance(tmp_path):
         assert result["counters"]["retail_revenue_minor"]>0
         assert result["realized_retail_purchases"]==result["counters"]["retail_orders"]
         assert result["total_account_balance_unchanged"]
+        assert result["counters"]["owned_flour_consumed"]>0
+        assert result["physically_consumed_by_type"]["flour:units"]==result["counters"]["owned_flour_consumed"]
         assert sum(x["sales_minor"] for x in result["shop_cash_flows"])>0
         assert sum(x["payroll_minor"] for x in result["shop_cash_flows"])>0
         for k,opening in result["opening_materials"].items():
-            assert result["closing_materials"].get(k,0)==opening+result["production_delta_by_type"].get(k,0)
+            assert result["closing_materials"].get(k,0)==(opening+result["production_delta_by_type"].get(k,0)-result["physically_consumed_by_type"].get(k,0))
         assert all(day["day"]==idx+1 for idx,day in enumerate(result["daily"]))
         assert providers[model].views[0]==[
             {"resource_type":"flour","max_unit_price_minor":125,"desired_units_per_day":1}]
