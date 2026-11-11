@@ -41,7 +41,7 @@ def test_openrouter_request_is_nvidia_only_and_reasoning_is_replayed_unchanged()
     assert provider.calls==2
     assert provider.total_tokens==160
     assert len(client.requests)==2
-    assert client.requests[0]["model"]=="nvidia/nemotron-3.5-super-vl:free"
+    assert client.requests[0]["model"]=="nvidia/nemotron-3-ultra-550b-a55b:free"
     assert client.requests[0]["extra_body"]=={
         "provider":{"only":["nvidia"],"allow_fallbacks":False},
         "reasoning":{"enabled":True,"max_tokens":512},
