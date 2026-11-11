@@ -1,0 +1,61 @@
+name: Civilization integration v2 (90 virtual days, manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Deterministic scenario seed"
+        required: true
+        type: choice
+        default: "42"
+        options:
+          - "42"
+          - "77"
+          - "123"
+      days:
+        description: "Simulation horizon in virtual days"
+        required: true
+        type: choice
+        default: "90"
+        options:
+          - "7"
+          - "30"
+          - "90"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: civilization-integration-v2
+  cancel-in-progress: false
+
+jobs:
+  long-horizon:
+    name: Integrated civilization (Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install offline dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Execute real labor, production and market scenario (no LLM tokens)
+        run: |
+          python -m app.experiments.civilization \
+            --seed "${{ inputs.seed }}" --days "${{ inputs.days }}" \
+            --residents 40 --enterprises 8 --ticks-per-day 12 \
+            --integrated-economy --provider deterministic \
+            --database "${{ runner.temp }}/integrated-long.sqlite3" \
+            --output "${{ runner.temp }}/integrated-long-report"
+      - name: Upload daily metrics and manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: civilization-integrated-${{ inputs.seed }}-${{ inputs.days }}d
+          path: |
+            ${{ runner.temp }}/integrated-long-report/manifest.json
+            ${{ runner.temp }}/integrated-long-report/daily_metrics.csv
+          if-no-files-found: warn
+          retention-days: 14
