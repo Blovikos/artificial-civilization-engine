@@ -34,7 +34,7 @@ These formulas are intentionally simple simulation parameters. They are not esti
 For elapsed time in hours:
 
 - acute fatigue is multiplied by `exp(-0.12 × hours)`;
-- the fraction of each pending stimulus converted during the interval is `1 - exp(-0.04 × hours)`;
+- the fraction of each pending stimulus converted during the interval is `(1 - exp(-0.04 × hours)) × (1 - acute_fatigue_after_recovery)`;
 - strength capacity increases by 0.01 per converted strength-stimulus unit;
 - endurance capacity increases by 0.012 per converted endurance-stimulus unit;
 - skeletal muscle mass increases by 0.015 kg per converted strength-stimulus unit, limited by the body's remaining mass after modeled skeletal muscle and fat.
