@@ -63,7 +63,10 @@ class PerceptionEngine:
 
 
 class SimpleDecisionPolicy:
-    """A deterministic test policy; it is not intended to model human cognition."""
+    """Deterministic baseline policy using needs, visible resources, and active goals.
+
+    This is a transparent rule-based policy, not a human cognition model.
+    """
 
     def decide(
         self,
@@ -71,6 +74,51 @@ class SimpleDecisionPolicy:
         character: CharacterState,
         observation: Observation,
     ) -> ActionProposal:
+        def proposal(action_type: str, parameters: dict | None = None, rationale: str = ""):
+            return ActionProposal(
+                world_id=world.world_id,
+                actor_character_id=character.character_id,
+                action_type=action_type,
+                parameters=parameters or {},
+                rationale=rationale,
+                proposed_at=world.simulation_time,
+            )
+
+        visible_objects = [
+            world.objects[object_id]
+            for object_id in observation.visible_object_ids
+            if object_id in world.objects
+        ]
+
+        if character.body.thirst >= 0.6:
+            water = sorted(
+                (obj for obj in visible_objects
+                 if obj.properties.get("consumable_type") == "water"
+                 and isinstance(obj.properties.get("quantity", 0), (int, float))
+                 and not isinstance(obj.properties.get("quantity", 0), bool)
+                 and obj.properties.get("quantity", 0) >= 1),
+                key=lambda obj: obj.object_id,
+            )
+            if water:
+                return proposal("drink", {"object_id": water[0].object_id},
+                                "Thirst is high and water is available nearby.")
+
+        if character.body.hunger >= 0.6:
+            food = sorted(
+                (obj for obj in visible_objects
+                 if obj.properties.get("consumable_type") == "food"
+                 and isinstance(obj.properties.get("quantity", 0), (int, float))
+                 and not isinstance(obj.properties.get("quantity", 0), bool)
+                 and obj.properties.get("quantity", 0) >= 1),
+                key=lambda obj: obj.object_id,
+            )
+            if food:
+                return proposal("eat", {"object_id": food[0].object_id},
+                                "Hunger is high and food is available nearby.")
+
+        if character.body.energy <= 0.2:
+            return proposal("sleep", rationale="Energy is low; sleep is selected for recovery.")
+
         active_goals = sorted(
             (goal for goal in character.goals if goal.status == GoalStatus.ACTIVE),
             key=lambda goal: goal.priority,
@@ -80,22 +128,12 @@ class SimpleDecisionPolicy:
         for goal in active_goals:
             destination_id = goal.target_conditions.get("destination_id")
             if destination_id and destination_id in observation.visible_exit_ids:
-                return ActionProposal(
-                    world_id=world.world_id,
-                    actor_character_id=character.character_id,
-                    action_type="move",
-                    parameters={"destination_id": destination_id},
-                    rationale=f"Selected a visible destination related to goal: {goal.description}",
-                    proposed_at=world.simulation_time,
+                return proposal(
+                    "move", {"destination_id": destination_id},
+                    f"Selected a visible destination related to goal: {goal.description}",
                 )
 
-        return ActionProposal(
-            world_id=world.world_id,
-            actor_character_id=character.character_id,
-            action_type="wait",
-            rationale="No active goal currently suggests an available movement.",
-            proposed_at=world.simulation_time,
-        )
+        return proposal("wait", rationale="No currently available need-related action or goal-directed movement.")
 
 
 @dataclass
