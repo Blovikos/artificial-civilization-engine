@@ -20,7 +20,7 @@ A worker's authoritative `work` action can optionally supply `production_order_i
 4. If the order completes, consume reserved organization inputs and create organization-owned outputs.
 5. Persist snapshots, action result and event history.
 
-Any failed production or payroll check rolls back **all** changes, including world time, work, wage transfers and output. Existing idempotent work/action keys prevent double payment and double production.
+Any failure raised during the SQLite commit rolls back **all** changes, including world time, work, wage transfers and output. A rejected proposal during preflight still follows the simulation engine’s established rejected-action tick semantics, but never pays wages or creates output. Existing idempotent work/action keys prevent double payment and double production.
 
 ## Explicit limits
 - Legacy `OrganizationEngine.contribute_labor` remains an explicit service operation for older scenarios; only action-linked contributions advance physiology and virtual time.
