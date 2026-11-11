@@ -207,7 +207,7 @@ class EnterpriseEngine:
 
     def purchase(self, offer_id, buyer_character_id, quantity, occurred_at, idempotency_key,
                  buyer_organization_id=None, facility_id=None):
-        if type(quantity) is not int or quantity<=0 or not idempotency_key or len(idempotency_key)>200:
+        if type(quantity) is not int or quantity<=0 or not idempotency_key or len(idempotency_key)>175:
             raise EnterpriseError("Purchase requires a positive integer quantity and valid idempotency key.")
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
@@ -216,8 +216,8 @@ class EnterpriseEngine:
                 (offer.world_id,idempotency_key)).fetchone()
             if old:
                 purchase=EnterprisePurchase.model_validate_json(old["purchase_json"])
-                if (purchase.offer_id,purchase.buyer_character_id,purchase.buyer_organization_id,purchase.quantity)!=(
-                        offer_id,buyer_character_id,buyer_organization_id,quantity):
+                if (purchase.offer_id,purchase.buyer_character_id,purchase.buyer_organization_id,purchase.receiving_facility_id,purchase.quantity)!=(
+                        offer_id,buyer_character_id,buyer_organization_id,facility_id,quantity):
                     raise EnterpriseError("Idempotency key reused for different purchase.")
                 return purchase
             seller=self._org(c,offer.seller_organization_id)
@@ -297,7 +297,7 @@ class EnterpriseEngine:
                 (status.value,changed.model_dump_json(),offer_id))
             purchase=EnterprisePurchase(world_id=offer.world_id,offer_id=offer_id,
                 buyer_character_id=buyer_character_id,buyer_organization_id=buyer_organization_id,
-                quantity=quantity,amount_minor=amount,transaction_id=tx.transaction_id,
+                receiving_facility_id=facility_id,quantity=quantity,amount_minor=amount,transaction_id=tx.transaction_id,
                 received_stack_id=received.stack_id,idempotency_key=idempotency_key,occurred_at=occurred_at)
             c.execute("INSERT INTO enterprise_purchases VALUES(?,?,?,?,?)",
                 (purchase.purchase_id,offer.world_id,offer_id,idempotency_key,purchase.model_dump_json()))
@@ -308,6 +308,8 @@ class EnterpriseEngine:
 
     def pay_expense(self, organization_id, actor_id, destination_system_account_id,
                     amount_minor, reason, occurred_at, idempotency_key):
+        if not idempotency_key or len(idempotency_key)>175:
+            raise EnterpriseError("Operating expense requires a valid idempotency key.")
         if not reason or not reason.strip():
             raise EnterpriseError("Operating expense must have an audit reason.")
         if len(reason)>240:
