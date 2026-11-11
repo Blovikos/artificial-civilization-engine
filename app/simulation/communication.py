@@ -7,6 +7,9 @@ from app.domain.models import (
     MemoryEntry,
     MemorySource,
     SocialMessage,
+    WorldEvent,
+    EventType,
+    Relationship,
     utc_now,
 )
 from app.persistence.sqlite_store import SQLiteStore
@@ -38,6 +41,7 @@ class CommunicationEngine:
         conversation_id: str | None = None,
         turn_number: int | None = None,
         conversation: ConversationSession | None = None,
+        occurred_at=None,
     ) -> MessageDelivery:
         if sender.world_id != recipient.world_id:
             raise CommunicationError("Characters belong to different worlds.")
@@ -48,7 +52,7 @@ class CommunicationEngine:
         if not content.strip():
             raise CommunicationError("Message content must not be empty.")
 
-        now = utc_now()
+        now = occurred_at or utc_now()
         message = SocialMessage(
             message_id=message_id or __import__("uuid").uuid4().hex,
             world_id=sender.world_id,
@@ -70,12 +74,49 @@ class CommunicationEngine:
             recorded_at=now,
             tags=["social:message", f"message:{message.message_id}"],
         )
-        recipient.memory_ids.append(memory.memory_id)
-        try:
-            self.store.commit_message(message, recipient, memory, conversation)
-        except Exception:
-            recipient.memory_ids.remove(memory.memory_id)
-            raise
+        sender_working = sender.model_copy(deep=True)
+        recipient_working = recipient.model_copy(deep=True)
+        sender_relationship = sender_working.relationships.get(recipient.character_id)
+        if sender_relationship is None:
+            sender_relationship = Relationship(target_character_id=recipient.character_id)
+            sender_working.relationships[recipient.character_id] = sender_relationship
+        recipient_relationship = recipient_working.relationships.get(sender.character_id)
+        if recipient_relationship is None:
+            recipient_relationship = Relationship(target_character_id=sender.character_id)
+            recipient_working.relationships[sender.character_id] = recipient_relationship
+
+        for relationship, counter in (
+            (sender_relationship, "initiated_interaction_count"),
+            (recipient_relationship, "received_interaction_count"),
+        ):
+            if relationship.first_interaction_at is None:
+                relationship.first_interaction_at = now
+            relationship.last_interaction_at = now
+            setattr(relationship, counter, getattr(relationship, counter) + 1)
+
+        recipient_working.memory_ids.append(memory.memory_id)
+        event = WorldEvent(
+            world_id=message.world_id,
+            event_type=EventType.SOCIAL_INTERACTION_RECORDED,
+            occurred_at=now,
+            actor_character_id=sender.character_id,
+            location_id=message.location_id,
+            correlation_id=message.message_id,
+            payload={
+                "interaction_kind": "direct_message",
+                "sender_character_id": sender.character_id,
+                "recipient_character_id": recipient.character_id,
+                "message_id": message.message_id,
+                "conversation_id": conversation_id,
+                "turn_number": turn_number,
+            },
+        )
+        self.store.commit_message(
+            message, sender_working, recipient_working, memory, event, conversation
+        )
+        sender.relationships = sender_working.relationships
+        recipient.relationships = recipient_working.relationships
+        recipient.memory_ids = recipient_working.memory_ids
         return MessageDelivery(message=message, recipient_memory=memory)
 
 
