@@ -197,3 +197,8 @@ Inhabitants with an explicit physical-condition profile can perform strength or 
 ## Ownership requests
 
 Inhabitants can create persistent, co-located requests to the current owner of an object. The request is delivered as a reported personal memory to the owner, but it does not transfer the object. The owner must explicitly accept or decline; acceptance transfers ownership and decline leaves it unchanged. Both participants keep separate personal memories, and the request plus its resolution are persisted atomically. Silence leaves a request pending. This is currently an explicit service API, not yet autonomous decision-making. See [Ownership Requests v0](docs/specifications/OWNERSHIP_REQUESTS_V0.md).
+
+
+## Autonomous ownership responses
+
+An optional owner-side decision provider can evaluate incoming ownership requests using the owner's own bounded context and choose to accept, decline, or defer. The provider cannot mutate world state; accepted decisions pass through the ownership service's validation and atomic persistence. The optional scheduler can run during world ticks and uses persisted per-owner cooldowns. No production LLM provider is enabled by default. See [Autonomous Ownership Responses v0](docs/specifications/AUTONOMOUS_OWNERSHIP_RESPONSES_V0.md).
