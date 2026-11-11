@@ -19,6 +19,7 @@ from app.domain.models import (
 )
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.needs import NeedsEngine
+from app.simulation.biology import BiologicalEngine
 from app.simulation.goals import GoalEngine
 from app.simulation.memory import MemoryQuery, MemoryRetrievalEngine
 
@@ -614,6 +615,7 @@ class SimulationEngine:
         self.decision_policy = decision_policy or SimpleDecisionPolicy()
         self.executor = executor or ActionExecutor()
         self.needs_engine = NeedsEngine()
+        self.biological_engine = BiologicalEngine(self.needs_engine)
         self.goal_engine = GoalEngine()
         self.knowledge_engine = KnowledgeEngine()
         self.belief_engine = BeliefEngine()
@@ -811,7 +813,25 @@ class SimulationEngine:
             memories.append(failed_memory)
 
         # Advance bodily needs over the action duration on the private copy.
-        self.needs_engine.advance(working_character.body, duration_seconds)
+        stage_change = self.biological_engine.advance(
+            working_character.body, duration_seconds,
+            working_world.properties.get("life_stage_thresholds_days"),
+        )
+        if stage_change is not None:
+            previous_stage, new_stage = stage_change
+            events.append(WorldEvent(
+                world_id=working_world.world_id,
+                event_type=EventType.LIFE_STAGE_CHANGED,
+                actor_character_id=working_character.character_id,
+                occurred_at=completion_time,
+                location_id=working_character.body.location_id,
+                payload={
+                    "previous_stage": previous_stage,
+                    "new_stage": new_stage,
+                    "age_days": working_character.body.age_days,
+                    "elapsed_seconds": duration_seconds,
+                },
+            ))
         effects = execution.body_effects or {}
         if "hunger_relief" in effects:
             working_character.body.hunger = max(0.0, working_character.body.hunger - effects["hunger_relief"])
@@ -841,7 +861,25 @@ class SimulationEngine:
                 if participant.character_id == character.character_id:
                     continue
                 copy = participant.model_copy(deep=True)
-                self.needs_engine.advance(copy.body, duration_seconds)
+                other_stage_change = self.biological_engine.advance(
+                    copy.body, duration_seconds,
+                    working_world.properties.get("life_stage_thresholds_days"),
+                )
+                if other_stage_change is not None:
+                    previous_stage, new_stage = other_stage_change
+                    events.append(WorldEvent(
+                        world_id=working_world.world_id,
+                        event_type=EventType.LIFE_STAGE_CHANGED,
+                        actor_character_id=copy.character_id,
+                        occurred_at=completion_time,
+                        location_id=copy.body.location_id,
+                        payload={
+                            "previous_stage": previous_stage,
+                            "new_stage": new_stage,
+                            "age_days": copy.body.age_days,
+                            "elapsed_seconds": duration_seconds,
+                        },
+                    ))
                 other_working[participant.character_id] = copy
 
         self.store.commit_step(
