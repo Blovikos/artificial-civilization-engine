@@ -146,3 +146,8 @@ Inhabitants can exchange direct messages when they occupy the same location. Del
 ## Conversation sessions
 
 Direct messages can be grouped into persistent, location-bounded sessions. Sessions track participants and ordered turns and expose a bounded recent-message context window. They do not yet generate dialogue or model attention. See [Conversation Sessions v0](docs/specifications/CONVERSATION_SESSIONS_V0.md).
+
+
+## Dialogue cognition interface
+
+A provider-independent dialogue interface now lets a replaceable cognitive provider choose to initiate a conversation, reply within an active session, or take no action. Requests are grounded in the acting inhabitant's own bounded memories and recent session context; candidate data does not expose other inhabitants' private state. The interface is not yet connected to a production LLM or an autonomous world scheduler. See [Dialogue Cognition Interface v0](docs/specifications/DIALOGUE_COGNITION_INTERFACE_V0.md).
