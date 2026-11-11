@@ -741,3 +741,57 @@ def test_belief_engine_rejects_memory_from_another_character():
         BeliefEngine().record_observation(character, observation, foreign_memory)
 
     assert character.beliefs == []
+
+
+
+def test_decision_policy_prefers_a_previously_consumed_visible_resource(tmp_path):
+    from app.domain.models import MemoryEntry, MemorySource
+
+    store = SQLiteStore(tmp_path / "memory-informed-choice.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    world.objects["water-a"] = WorldObject(
+        object_id="water-a", name="Water A", location_id="room",
+        properties={"consumable_type": "water", "quantity": 2},
+    )
+    world.objects["water-b"] = WorldObject(
+        object_id="water-b", name="Water B", location_id="room",
+        properties={"consumable_type": "water", "quantity": 2},
+    )
+    character.body.thirst = 0.8
+    memory = MemoryEntry(
+        character_id=character.character_id,
+        source=MemorySource.EXPERIENCED,
+        content="I previously drank water from water-b.",
+        tags=["consumed:water-b", "action:drink"],
+    )
+    store.save_memory(memory)
+
+    step = SimulationEngine(store).step(world, character)
+
+    assert step.proposal.action_type == "drink"
+    assert step.proposal.parameters["object_id"] == "water-b"
+    assert "personal memory" in step.proposal.rationale
+
+
+def test_consumption_records_resource_identity_for_future_recall(tmp_path):
+    store = SQLiteStore(tmp_path / "consumption-memory-tags.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    world.objects["water-b"] = WorldObject(
+        object_id="water-b", name="Water B", location_id="room",
+        properties={"consumable_type": "water", "quantity": 2},
+    )
+    character.body.thirst = 0.8
+
+    step = SimulationEngine(store).step(world, character)
+
+    experienced = [
+        memory for memory in step.memories
+        if memory.source.value == "experienced"
+    ]
+    assert len(experienced) == 1
+    assert "consumed:water-b" in experienced[0].tags
+    assert "action:drink" in experienced[0].tags
+    persisted = store.list_memories(character.character_id)
+    assert any("consumed:water-b" in memory.tags for memory in persisted)
