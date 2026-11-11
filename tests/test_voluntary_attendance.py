@@ -72,7 +72,7 @@ def test_integrated_basic_needs_consume_real_finite_world_objects(tmp_path):
                          ticks_per_day=12,integrated_economy=True)
     summary=run(cfg,tmp_path/"needs.sqlite3",tmp_path/"needs-report")
     opening=summary["initial"]["public_provisions_remaining"]
-    final=summary["final"]["public_provisions_remaining"]
+    final=json.loads(summary["final"]["public_provisions_remaining"])
     assert len(opening)==6
     assert all(0<=final[k]<=q for k,q in opening.items())
     consumed=summary["basic_needs_outcomes"]["food_consumed"]+summary["basic_needs_outcomes"]["water_consumed"]
