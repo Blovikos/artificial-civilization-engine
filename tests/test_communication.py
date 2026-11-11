@@ -278,6 +278,8 @@ def test_direct_message_creates_conflict_from_one_participant_perspective(tmp_pa
     assert provider.subjects == ["alice", "bob"]
     assert len(store.list_memories("alice")) == 1
     assert len(store.list_memories("bob")) == 1
+    assert len(alice.memory_ids) == 1
+    assert bob.memory_ids == [store.list_memories("bob")[0].memory_id]
     conflict_events = [e for e in store.list_events("world-1") if e.event_type == EventType.SOCIAL_CONFLICT_IDENTIFIED]
     assert len(conflict_events) == 1
     assert conflict_events[0].payload["perceiving_participant_ids"] == ["alice"]
