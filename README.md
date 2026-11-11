@@ -106,3 +106,8 @@ The baseline decision policy can prefer a currently visible consumable that the 
 ## Learning from action outcomes
 
 Characters now record rejected attempts as personal experienced memories, including the action, target, location, and rejection reason. This records an outcome with provenance; it does not yet mean the decision policy can interpret every failure or generalize from it. See [Action Outcome Learning v0](docs/specifications/ACTION_OUTCOME_LEARNING_V0.md).
+
+
+## Structured action failures
+
+Rejected actions carry stable machine-readable failure codes alongside human-readable reasons. Codes are included in rejection events and personal experience memories as a foundation for cautious failure-aware decisions. See [Structured Action Failures v0](docs/specifications/STRUCTURED_ACTION_FAILURES_V0.md).
