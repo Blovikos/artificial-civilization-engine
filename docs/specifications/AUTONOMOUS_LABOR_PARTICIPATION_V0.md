@@ -1,5 +1,7 @@
 # Autonomous Labor Participation v0
 
+> **Implementation note:** This document describes the initial autonomous labor layer. Work is now also executed through the authoritative simulation action pipeline, with recurring shifts, attendance, breaks, bounded overtime, and atomic payroll/time progression. For current behavior and limitations, see [Labor Time, Shifts & Attendance v0](LABOR_TIME_SHIFTS_ATTENDANCE_V0.md).
+
 ## Purpose
 
 Connect the existing job, application, contract, work-record, and payroll primitives to replaceable inhabitant decision providers. Inhabitants can independently consider locally discoverable vacancies, apply, evaluate present applicants as employers, decide whether to work, and leave a contract.
