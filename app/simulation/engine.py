@@ -790,7 +790,13 @@ class SimulationEngine:
                      f"action:{execution.event.payload['action_type']}",
                      f"location:{execution.event.location_id}"]
                     if execution.event.payload.get("action_type") in {"eat", "drink"}
-                    else []
+                    else (
+                        [f"action:exercise",
+                         f"exercise:{execution.event.payload['exercise_type']}",
+                         f"location:{execution.event.location_id}"]
+                        if execution.event.payload.get("action_type") == "exercise"
+                        else []
+                    )
                 ),
             )
             working_character.memory_ids.append(experienced_memory.memory_id)
