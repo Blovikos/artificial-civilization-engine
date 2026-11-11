@@ -27,7 +27,7 @@ Long-term ambition includes a complete biological lifecycle, complex production 
 
 - Repository: `Blovikos/artificial-civilization-engine` (private GitHub repository).
 - Default branch: `main`.
-- Latest verified commit: `71de3feab093e051fc5baf454b5a8fde1c11e38b`.
+- Latest merged implementation commit: `77f0a13f883347fe77f09c99be36925bd940ceae` (organization-integrated employment and productive work v1).
 - Latest verified GitHub Actions run: [42985674630](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/42985674630) — completed successfully for this commit. Python 3.11: 248 passed; Python 3.12: 248 passed.
 - The test workflow runs on Python 3.11 and 3.12.
 - Stack: Python, Pydantic, SQLite, pytest; modular monolith.
@@ -157,4 +157,4 @@ Also add these repository documents as Project sources:
 - `docs/ROADMAP.md`
 
 At the start of a new development session, inspect the current repository state and this progress file. The repository code and current specifications take precedence over this handoff if they disagree. Update this file after each major completed stage so it remains a useful handoff rather than a stale changelog.
-\n\n## 7. Development update — Organization-Integrated Employment & Productive Work v1\n\nImplementation is proposed on branch `feat/organization-integrated-employment-v1`; treat this as unmerged until GitHub Actions verifies Python 3.11 and 3.12 and the PR is merged. This stage connects manager-authorized organization job postings/contracts, organization treasury payroll, and work-action-linked production labor with transactionally committed output. See `docs/specifications/ORGANIZATION_INTEGRATED_EMPLOYMENT_V1.md`. Autonomous enterprise strategy, procurement, sales, operating costs and insolvency remain future work.\n
+\n\n## 7. Development update — Organization-Integrated Employment & Productive Work v1\n\nMerged to `main` through PR #2 in commit `77f0a13f883347fe77f09c99be36925bd940ceae`. GitHub Actions PR run `43002198462` completed successfully on Python 3.11 and 3.12. This stage connects manager-authorized organization job postings/contracts, organization treasury payroll, and work-action-linked production labor with transactionally committed output. See `docs/specifications/ORGANIZATION_INTEGRATED_EMPLOYMENT_V1.md`. Autonomous enterprise strategy, procurement, sales, operating costs and insolvency remain future work.\n\nNext recommended stage: organization procurement and local sales, inventory/currency settlement, cash-flow reporting and bounded insolvency/operating decisions. Avoid implying that those are already shipped.\n
