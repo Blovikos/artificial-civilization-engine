@@ -218,3 +218,30 @@ def test_listed_resources_are_stored_at_market_not_carried_away(tmp_path):
         ActionResult(action_id="leave-market", accepted=True, reason="movement committed"),
     )
     assert engine.get_resource_stack(stack.stack_id).location_id == "market"
+
+
+
+def test_character_can_claim_unowned_resource_at_current_location(tmp_path):
+    store, world, seller, buyer, other, engine, *_ = setup_inventory(tmp_path)
+    stack = engine.issue_resource(
+        world.world_id, "market", "stone", "Stone", 8, "pieces",
+        "scenario placed loose resource",
+    )
+
+    claimed = engine.claim_resource(world.world_id, "buyer", stack.stack_id)
+
+    assert claimed.owner_character_id == "buyer"
+    assert claimed.is_carried is True
+    assert engine.get_resource_stack(stack.stack_id).owner_character_id == "buyer"
+    assert store.list_events(world.world_id)[-1].event_type.value == "inventory.stack_claimed"
+
+
+def test_character_cannot_claim_resource_from_another_location(tmp_path):
+    store, world, seller, buyer, other, engine, *_ = setup_inventory(tmp_path)
+    stack = engine.issue_resource(
+        world.world_id, "elsewhere", "stone", "Stone", 8, "pieces",
+        "scenario placed loose resource",
+    )
+
+    with pytest.raises(EconomicError, match="at the resource location"):
+        engine.claim_resource(world.world_id, "buyer", stack.stack_id)
