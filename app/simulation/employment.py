@@ -6,7 +6,7 @@ from app.domain.economy import (
 )
 from app.domain.labor import (
     ApplicationStatus, EmploymentContract, EmploymentStatus,
-    JobApplication, JobPosting, JobStatus, WorkRecord,
+    JobApplication, JobPosting, JobStatus, WorkRecord, WorkSchedule,
 )
 from app.domain.models import EventType, WorldEvent, WorldState, CharacterState
 from app.persistence.sqlite_store import SQLiteStore
@@ -101,6 +101,7 @@ class EmploymentEngine:
         self, world: WorldState, employer_character_id: str, employer_account_id: str,
         title: str, hourly_wage_minor: int, currency: str, positions: int = 1,
         required_skills: dict[str, float] | None = None, description: str = "",
+        work_schedule: WorkSchedule | None = None,
     ) -> JobPosting:
         if isinstance(hourly_wage_minor, bool) or not isinstance(hourly_wage_minor, int) or hourly_wage_minor <= 0:
             raise LaborError("Hourly wage must be a positive integer in minor currency units.")
@@ -123,7 +124,7 @@ class EmploymentEngine:
                 employer_account_id=employer_account_id, location_id=location_id,
                 title=title, description=description, currency=currency,
                 hourly_wage_minor=hourly_wage_minor, positions=positions,
-                required_skills=required_skills or {},
+                required_skills=required_skills or {}, work_schedule=work_schedule,
             )
             connection.execute(
                 "INSERT INTO job_postings VALUES (?, ?, ?, ?, ?, ?)",
@@ -297,6 +298,7 @@ class EmploymentEngine:
                 worker_account_id=worker_account.account_id,
                 location_id=job.location_id, currency=job.currency,
                 hourly_wage_minor=job.hourly_wage_minor, started_at=occurred_at,
+                work_schedule=job.work_schedule,
             )
             accepted = JobApplication.model_validate({
                 **application.model_dump(mode="python"),
