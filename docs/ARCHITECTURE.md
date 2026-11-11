@@ -221,3 +221,8 @@ The first implementation should be small enough to understand end to end:
 - save and restore.
 
 The prototype should be testable without paid API calls. LLM integration can be added behind the same decision interface after the state and event loop works.
+
+
+## Inventory and resource exchange
+
+The experimental economy layer includes stackable resource records, explicit units, carried-versus-stored location semantics, direct co-located handovers, and partial-quantity local offers. Carried inventory follows character movement inside the same persistence transaction. Monetary settlement and resource quantity/ownership changes are atomic. See [Inventory & Resource Exchange v0](specifications/INVENTORY_RESOURCE_EXCHANGE_V0.md) and [Economic Foundations v0](specifications/ECONOMIC_FOUNDATIONS_V0.md).
