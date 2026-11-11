@@ -229,7 +229,7 @@ class EmploymentEngine:
                     (declined.status.value, declined.model_dump_json(), application_id),
                 )
                 self.store._insert_event(connection, WorldEvent(
-                    world_id=job.world_id, event_type=EventType.JOB_APPLICATION_SUBMITTED,
+                    world_id=job.world_id, event_type=EventType.JOB_APPLICATION_DECIDED,
                     occurred_at=occurred_at, actor_character_id=employer_character_id,
                     location_id=job.location_id,
                     payload={"application_id": application_id, "job_id": job.job_id, "decision": "declined"},
