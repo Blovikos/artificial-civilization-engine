@@ -215,3 +215,8 @@ Direct messages record directional interaction history for both participants: fi
 
 
 Direct communication can optionally use `SocialReactionEngine` to assess each participant's private interpretation independently. The provider sees the same message content but receives only the subject's own traits, goals, relationships, and recent memories. Reactions and private memories are committed atomically with delivery. The feature is opt-in; without a provider, no relationship scores change.
+
+
+## Social Conflict v0
+
+Direct-message interactions can optionally be assessed for conflict independently from each participant's perspective. A conflict episode is created when at least one participant perceives conflict; another participant may see the same exchange as ordinary disagreement. Each perspective stores subjective severity, stance, and private note. Only participants who perceive conflict receive a private conflict memory. Episodes and their identification event are persisted atomically with message delivery. Without a configured conflict provider, no automatic conflict detection occurs. This is an experimental perception interface, not a validated psychological model. See `docs/specifications/SOCIAL_CONFLICT_V0.md`.
