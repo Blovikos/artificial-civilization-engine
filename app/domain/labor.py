@@ -24,6 +24,62 @@ class EmploymentStatus(str, Enum):
     TERMINATED = "terminated"
 
 
+class WorkSchedule(ACEModel):
+    """Recurring weekly work hours expressed in simulation-local clock time."""
+    weekdays: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4])
+    start_seconds_of_day: int = Field(default=9 * 3600, ge=0, le=86399)
+    duration_seconds: int = Field(default=8 * 3600, ge=1, le=24 * 3600)
+    break_duration_seconds: int = Field(default=3600, ge=0, le=6 * 3600)
+    overtime_limit_seconds: int = Field(default=0, ge=0, le=6 * 3600)
+    grace_period_seconds: int = Field(default=15 * 60, ge=0, le=6 * 3600)
+
+    @model_validator(mode="after")
+    def validate_schedule(self):
+        if not self.weekdays or len(self.weekdays) != len(set(self.weekdays)):
+            raise ValueError("Work schedule weekdays must be non-empty and unique.")
+        if any(day < 0 or day > 6 for day in self.weekdays):
+            raise ValueError("Work schedule weekdays must use 0=Monday through 6=Sunday.")
+        if self.break_duration_seconds > self.duration_seconds:
+            raise ValueError("Scheduled break cannot exceed shift duration.")
+        return self
+
+
+class WorkShiftStatus(str, Enum):
+    SCHEDULED = "scheduled"
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    MISSED = "missed"
+    CANCELLED = "cancelled"
+
+
+class WorkShift(ACEModel):
+    shift_id: str = Field(default_factory=new_id)
+    world_id: str
+    contract_id: str
+    worker_character_id: str
+    employer_character_id: str
+    location_id: str
+    starts_at: datetime
+    ends_at: datetime
+    overtime_ends_at: datetime
+    status: WorkShiftStatus = WorkShiftStatus.SCHEDULED
+    clocked_in_at: datetime | None = None
+    clocked_out_at: datetime | None = None
+    worked_seconds: int = Field(default=0, ge=0)
+    break_seconds: int = Field(default=0, ge=0)
+    overtime_seconds: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def validate_shift(self):
+        if self.ends_at <= self.starts_at or self.overtime_ends_at < self.ends_at:
+            raise ValueError("Work shift time bounds are invalid.")
+        if self.status == WorkShiftStatus.ACTIVE and self.clocked_in_at is None:
+            raise ValueError("An active shift requires a clock-in timestamp.")
+        if self.status in {WorkShiftStatus.COMPLETED, WorkShiftStatus.MISSED, WorkShiftStatus.CANCELLED} and self.clocked_out_at is None and self.status != WorkShiftStatus.MISSED:
+            raise ValueError("A finished shift requires a clock-out timestamp.")
+        return self
+
+
 class JobPosting(ACEModel):
     job_id: str = Field(default_factory=new_id)
     world_id: str
@@ -35,6 +91,7 @@ class JobPosting(ACEModel):
     currency: str = Field(min_length=3, max_length=3)
     hourly_wage_minor: int = Field(gt=0)
     required_skills: dict[str, float] = Field(default_factory=dict)
+    work_schedule: WorkSchedule | None = None
     positions: int = Field(default=1, ge=1, le=1000)
     hired_count: int = Field(default=0, ge=0)
     status: JobStatus = JobStatus.OPEN
@@ -75,6 +132,7 @@ class EmploymentContract(ACEModel):
     location_id: str
     currency: str = Field(min_length=3, max_length=3)
     hourly_wage_minor: int = Field(gt=0)
+    work_schedule: WorkSchedule | None = None
     status: EmploymentStatus = EmploymentStatus.ACTIVE
     started_at: datetime = Field(default_factory=utc_now)
     terminated_at: datetime | None = None
@@ -102,4 +160,5 @@ class WorkRecord(ACEModel):
     occurred_at: datetime = Field(default_factory=utc_now)
     wage_paid_minor: int = Field(default=0, ge=0)
     transaction_id: str | None = None
+    shift_id: str | None = None
     idempotency_key: str = Field(min_length=1, max_length=200)
