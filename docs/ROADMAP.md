@@ -209,3 +209,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [x] Release real public job vacancies after labor dismissal/voluntary resignation, plus privacy-bounded consensual local replacement hiring and atomic production membership (PR #33, GitHub Actions #43119584716 Python 3.11/3.12 successful). [Specification](specifications/LOCAL_REEMPLOYMENT_AFTER_DISCIPLINE_V1.md).
 
 - [ ] Integrate character-led nutrition/rest and public hiring responses in multi-seed crisis experiments; compare economic recovery against disciplinary-only baseline without artificial replenishment.
+
+- [ ] Actor-private fatigue choices and real-world-time sleep, with per-day idempotent recovery and offline 30-day resource/payroll/money stress checks (pending CI). [Specification](specifications/INDIVIDUAL_RECOVERY_AND_CRISIS_CAUSALITY_V1.md).
+- [ ] GUI / observer client **after the core actor loop matures**: read-only map, inhabitants, private/public visibility boundaries, real-time events, company financial and ecological charts, and replayable offline experiments; actions later via permissioned API. Keep simulation headless and independent of rendering/provider.

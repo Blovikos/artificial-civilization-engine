@@ -45,7 +45,8 @@ class HouseholdDemandMarket:
                 PRIMARY KEY(notice_id,local_day)
             )""")
 
-    def advance_buyer_needs(self, world_id: str, day: int, at) -> int:
+    def advance_buyer_needs(self, world_id: str, day: int, at,
+                            *, already_elapsed_seconds: int = 0) -> int:
         """Apply one day of physiological hunger to each buyer once.
 
         This experimental virtual-day checkpoint is transactional. It is NOT an
@@ -53,6 +54,8 @@ class HouseholdDemandMarket:
         """
         if type(day) is not int or day<0:
             raise ValueError("Day must be nonnegative.")
+        if type(already_elapsed_seconds) is not int or not 0<=already_elapsed_seconds<=86400:
+            raise ValueError("Already elapsed physical time must be between 0 and one day.")
         with self.store._connect() as c:
             c.execute("""CREATE TABLE IF NOT EXISTS household_daily_needs(
                 world_id TEXT NOT NULL,buyer_character_id TEXT NOT NULL,
@@ -78,7 +81,11 @@ class HouseholdDemandMarket:
                 # No hidden sleep or drinking is invented here. Keep the
                 # unrelated energy/thirst systems under their own action
                 # policies while advancing hunger in this food-only scenario.
-                daily_hunger=24*NeedsEngine().rates.hunger_per_hour
+                # The SimulationEngine already advanced physiology during the
+                # actor's causal sleep actions. Apply only the unmodeled
+                # remainder of this virtual day, avoiding double hunger.
+                daily_hunger=((86400-already_elapsed_seconds)/3600
+                    *NeedsEngine().rates.hunger_per_hour)
                 actor.body.hunger=min(1.0,actor.body.hunger+daily_hunger)
                 c.execute("UPDATE character_snapshots SET state_json=? WHERE world_id=? AND character_id=?",
                           (actor.model_dump_json(),world_id,cid))

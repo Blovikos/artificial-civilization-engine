@@ -11,6 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from app.experiments.civilization import ExperimentConfig, audit, initialize
+from app.domain.models import WorldObject
 from app.experiments.economic_activity import seed_workplaces, work_opportunities
 from app.experiments.fortnight_market import _material_inventory
 from app.persistence.sqlite_store import SQLiteStore
@@ -21,6 +22,7 @@ from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
 from app.simulation.autonomous_households import AutonomousHouseholdScheduler
 from app.simulation.individual_economic_agency import IndividualHarvestScheduler
 from app.simulation.labor_discipline import LaborDiscipline
+from app.simulation.daily_personal_recovery import DailyPersonalRecovery
 from app.simulation.local_adaptive_economy import (
     AdaptiveEnterpriseProvider, LocalSourceView, choose_local_harvest,
 )
@@ -30,7 +32,13 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     adaptive: bool=False, regeneration_per_day: int=2,
                     individual_households: bool=False,
                     individual_work_and_harvest: bool=False,
-                    enforce_attendance: bool=False):
+                    enforce_attendance: bool=False, individual_recovery: bool=False,
+                    initial_fatigue: bool=False, finite_community_food: bool=False):
+    if type(initial_fatigue) is not bool or type(finite_community_food) is not bool:
+        raise ValueError("Physical stress and community food options must be boolean.")
+    if type(individual_recovery) is not bool or (
+        individual_recovery and not individual_work_and_harvest):
+        raise ValueError("Individual rest requires individual work and harvesting.")
     if type(days) is not int or not 2<=days<=90:
         raise ValueError("Renewable trial requires 2–90 days.")
     if type(regeneration_per_day) is not int or not 0<=regeneration_per_day<=2:
@@ -52,6 +60,31 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         ExperimentConfig(seed=seed,residents=12,enterprises=3,days=days,
                          ticks_per_day=12),store)
     jobs=seed_workplaces(store,world,people,organizations)
+    if initial_fatigue:
+        # Explicit exogenous physical initial condition, equal in the paired
+        # control/response trials. There is no energy grant during the run.
+        for person in people:
+            if person.character_id in {
+                    cid for job in jobs for cid in (job.manager_id,job.worker_id)}:
+                person.body.energy=0.15
+                store.save_character(person)
+    if finite_community_food:
+        # Finite initial public pantry; authoritative eat action decreases it.
+        # No replenishment and no cash creation. Baseline has the same stock.
+        for location in world.locations:
+            key=f"{location}-community-food"
+            world.objects[key]=WorldObject(object_id=key,
+                name=f"Community food at {location}",location_id=location,
+                properties={"consumable_type":"food","quantity":24,
+                    "hunger_relief":0.55,"consumption_duration_seconds":1800})
+        store.save_world(world)
+    recovery=DailyPersonalRecovery(store) if individual_recovery else None
+    if recovery is not None:
+        # Scenario parameter: a two-hour nap gives 0.25 energy only through
+        # real SimulationEngine.sleep, advancing everybody's physical clock.
+        world.properties["sleep_duration_seconds"]=2*3600
+        world.properties["sleep_energy_recovery"]=0.25
+        store.save_world(world)
     discipline=LaborDiscipline(store) if enforce_attendance else None
     if discipline:
         for job in jobs:
@@ -77,6 +110,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             sources.append((job,source.source_id))
     market=EnterpriseEngine(store)
     opened=audit(store,world.world_id)
+    public_opening=dict(opened["public_provisions_remaining"])
+    public_previous=dict(public_opening)
     initial_material=_material_inventory(store,world.world_id)
     start=world.simulation_time
     daily=[]
@@ -85,6 +120,17 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         if world.simulation_time<scheduled:
             world.simulation_time=scheduled
             store.save_world(world)
+        care_started_at=world.simulation_time
+        if recovery is not None:
+            care=recovery.run_day(world,day,
+                [p for job in jobs for p in (job.manager_id,job.worker_id)])
+        else:
+            from app.simulation.daily_personal_recovery import RecoveryDay
+            care=RecoveryDay(slept=0,ate=0,declined=0,rejected=0)
+        # This already elapsed interval has been applied to everybody by
+        # SimulationEngine.step; the food-only daily needs checkpoint must
+        # charge only the rest of the virtual day.
+        already_elapsed=min(86400,int((world.simulation_time-care_started_at).total_seconds()))
         regenerated=harvested=0
         skipped_extraction=0
         for job,source_id in sources:
@@ -116,7 +162,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 harvested+=receipt.quantity
             else:
                 skipped_extraction+=1
-        needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time)
+        needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time,
+            already_elapsed_seconds=already_elapsed)
         persons=[store.load_character(f"resident-{i:03d}") for i in range(12)]
         labor=work_opportunities(store,world,persons,jobs,day=day,
             individual_work=individual_work_and_harvest,discipline=discipline)
@@ -162,6 +209,15 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             eaten=sum(household.consume_owned_flour(world.world_id,job.worker_id,day,
                        world.simulation_time) for job in jobs)
         snap=audit(store,world.world_id)
+        public_remaining=snap["public_provisions_remaining"]
+        if any(available<0 or available>public_previous.get(key,0)
+               for key,available in public_remaining.items()):
+            raise AssertionError("Finite public provisions increased during the run.")
+        public_eaten=sum(public_previous.get(key,0)-public_remaining.get(key,0)
+                         for key in public_previous)
+        if public_eaten!=care.ate:
+            raise AssertionError("Every public food debit needs a real eating action.")
+        public_previous=dict(public_remaining)
         if snap["total_account_balance_minor"]!=opened["total_account_balance_minor"]:
             raise AssertionError("Renewable trial minted or destroyed money.")
         material=_material_inventory(store,world.world_id)
@@ -178,6 +234,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 raise AssertionError(f"Physical conservation failed for {key}")
         daily.append({"day":day+1,"renewed":regenerated,"harvested":harvested,
                       "skipped_extraction":skipped_extraction,
+                      "personal_sleep_actions":care.slept,
+                      "personal_public_meals":care.ate,
+                      "rest_refusals":care.declined,
+                      "rejected_rest_actions":care.rejected,
                       "rejected_offers":rejected_offers,
                       "work_completed":labor["orders_completed"],
                       "voluntary_work_declines":labor["voluntary_work_declines"],
@@ -197,6 +257,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
         "enforce_attendance":enforce_attendance,
+        "individual_recovery":individual_recovery,
+        "initial_fatigue":initial_fatigue,
+        "finite_community_food":finite_community_food,
+        "opening_public_provisions":public_opening,
+        "closing_public_provisions":final["public_provisions_remaining"],
         "regeneration_per_day":regeneration_per_day,
         "funding_during_run_minor":0,
         "opening_world_cash_minor":opened["total_account_balance_minor"],
@@ -231,13 +296,19 @@ def main():
     parser.add_argument("--individual-households",action="store_true")
     parser.add_argument("--individual-work-and-harvest",action="store_true")
     parser.add_argument("--enforce-attendance",action="store_true")
+    parser.add_argument("--individual-recovery",action="store_true")
+    parser.add_argument("--initial-fatigue",action="store_true")
+    parser.add_argument("--finite-community-food",action="store_true")
     parser.add_argument("--regeneration-per-day",type=int,default=2)
     args=parser.parse_args()
     report=renewable_trial(output=args.output,seed=args.seed,days=args.days,
         adaptive=args.adaptive,regeneration_per_day=args.regeneration_per_day,
         individual_households=args.individual_households,
         individual_work_and_harvest=args.individual_work_and_harvest,
-        enforce_attendance=args.enforce_attendance)
+        enforce_attendance=args.enforce_attendance,
+        individual_recovery=args.individual_recovery,
+        initial_fatigue=args.initial_fatigue,
+        finite_community_food=args.finite_community_food)
     print(json.dumps({"seed":report["seed"],"days":report["days"],
         "paid_orders":sum(d["paid_orders"] for d in report["daily"]),
         "work_completed":sum(d["work_completed"] for d in report["daily"]),
@@ -248,6 +319,11 @@ def main():
         "adaptive":report["adaptive"],
         "individual_work_and_harvest":report["individual_work_and_harvest"],
         "individual_households":report["individual_households"],
+        "individual_recovery":report["individual_recovery"],
+        "personal_sleep_actions":sum(d["personal_sleep_actions"] for d in report["daily"]),
+        "personal_public_meals":sum(d["personal_public_meals"] for d in report["daily"]),
+        "initial_fatigue":report["initial_fatigue"],
+        "finite_community_food":report["finite_community_food"],
         "voluntary_work_declines":sum(d["voluntary_work_declines"] for d in report["daily"]),
         "disciplinary_warnings":sum(d["disciplinary_warnings"] for d in report["daily"]),
         "disciplinary_dismissals":sum(d["disciplinary_dismissals"] for d in report["daily"]),
