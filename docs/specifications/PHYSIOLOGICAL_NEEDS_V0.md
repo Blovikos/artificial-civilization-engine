@@ -28,9 +28,19 @@ The needs engine receives the duration of the attempted action in seconds. A ten
 
 Needs advance on the private character copy before the atomic persistence commit. If persistence fails, the caller's live character state remains unchanged.
 
+## Basic consumption and sleep actions
+
+The simulation supports three explicit actions:
+
+- `eat` consumes one available `WorldObject` whose `properties` contain `consumable_type: food` and a positive `quantity`. Optional `hunger_relief` defaults to 0.25; optional `consumption_duration_seconds` defaults to 300.
+- `drink` works the same way with `consumable_type: water`. Optional `thirst_relief` defaults to 0.25.
+- `sleep` defaults to eight simulated hours and restores 0.8 energy after time-based needs have advanced. The world can override these with `sleep_duration_seconds` and `sleep_energy_recovery` properties.
+
+Food and water must be present in the character's current location. Consumption decrements the object's quantity. Effects are applied at action completion, after needs have advanced for the action duration. These are prototype rules, not calibrated physiology. The deterministic policy does not yet choose these actions automatically.
+
 ## Deliberate omissions
 
-- Eating, drinking and sleeping actions.
+- Metabolism, exertion, temperature, illness, injury and individual physiology.
 - Metabolism, exertion, temperature, illness, injury and individual physiology.
 - Threshold-driven behavior or automatic action selection based on needs.
 - Scientific calibration of rates.
