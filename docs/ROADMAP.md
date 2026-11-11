@@ -121,3 +121,13 @@ The long-term ambition remains a full artificial civilization. Deferring these i
 ## Planned integrated civilization experiment
 
 Before wider scaling, create a reproducible 3-settlement 30–50-resident, 6–10-enterprise simulation over 90 virtual days, with daily economic/behavioral telemetry and strict ledger/inventory/causality/privacy audits. Distinguish technical invariants from legitimate economic collapse. See [Civilization Integration Experiment v1](experiments/CIVILIZATION_INTEGRATION_EXPERIMENT_V1.md). This is an experiment plan, not a completed run.
+
+
+## Civilization integration harness (initial executable slice)
+
+- [x] A headless CLI seeds three settlements, persistent inhabitants, enterprises, inventories and audited initial funding; it runs the ordinary WorldSimulationScheduler and reloads the world from SQLite midway.
+- [x] Offline CI smoke on Python 3.11/3.12, daily CSV/JSON output, financial ledger and stock-conservation checks.
+- [x] Optional replaceable OpenRouter/NVIDIA Nemotron proposal adapter, strictly opt-in with environment key and call/token budgets.
+- [ ] Extended genuinely self-sustaining 90-day production/labor/freight cycle, full invariants, fault scenarios, multiple seeded comparisons, reproducible canonical event trace and long-run performance thresholds.
+
+See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
