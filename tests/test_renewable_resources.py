@@ -40,7 +40,7 @@ def test_authority_locality_capacity_and_failed_extraction_are_atomic(tmp_path):
     source=natural.create_source(world.world_id,"town","ore","kg",capacity=2,
         initial_quantity=2,regeneration_per_day=0)
     natural.advance_day(source.source_id,0,now)
-    with pytest.raises(ValueError,match="manager"):
+    with pytest.raises(ValueError,match="active organization member"):
         natural.harvest(source.source_id,seller.organization_id,"intruder",
             sfac.facility_id,0,1,now)
     with pytest.raises(RenewableResourceError,match="Insufficient"):
