@@ -7,6 +7,7 @@ from app.domain.models import (
     CharacterState,
     EventType,
     Location,
+    MemorySource,
     OwnershipRequestStatus,
     WorldObject,
     WorldState,
@@ -96,7 +97,9 @@ def test_owner_acceptance_transfers_object_and_records_both_histories(tmp_path):
     assert any(event.event_type == EventType.OWNERSHIP_REQUEST_ACCEPTED for event in events)
     assert len(store.list_memories(owner.character_id)) == 2
     assert len(store.list_memories(requester.character_id)) == 2
-    assert store.list_memories(requester.character_id)[-1].source == "reported"
+    requester_memories = store.list_memories(requester.character_id)
+    response_memory = next(memory for memory in requester_memories if memory.source == MemorySource.REPORTED)
+    assert response_memory.source_character_id == owner.character_id
 
 
 def test_owner_decline_keeps_ownership_unchanged(tmp_path):
