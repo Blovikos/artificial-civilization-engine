@@ -289,7 +289,7 @@ class SQLiteStore:
             connection.execute(
                 "INSERT INTO social_messages(message_id, world_id, sender_character_id, recipient_character_id, sent_at, message_json, conversation_id, turn_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (message.message_id, message.world_id, message.sender_character_id,
-                 message.recipient_character_id, message.sent_at.isoformat(), message.model_dump_json()),
+                 message.recipient_character_id, message.sent_at.isoformat(), message.model_dump_json(), message.conversation_id, message.turn_number),
             )
             self._insert_memory(connection, memory)
             self._upsert_character(connection, recipient)
