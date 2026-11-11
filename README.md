@@ -156,3 +156,8 @@ A provider-independent dialogue interface now lets a replaceable cognitive provi
 ## Autonomous social scheduling
 
 Inhabitants can receive periodic, persisted opportunities to consider social contact. The scheduler discovers co-located candidates, prioritizes an active conversation when its latest turn is addressed to the inhabitant, and delegates the choice to the replaceable dialogue provider. A character can still choose not to speak. The application runner must currently invoke the scheduler as simulation time advances. See [Autonomous Social Scheduling v0](docs/specifications/AUTONOMOUS_SOCIAL_SCHEDULING_V0.md).
+
+
+## World simulation scheduler
+
+A deterministic round-robin world runner dispatches one inhabitant action per tick. Action duration advances the shared virtual clock and physiological needs for all supplied inhabitants in the same SQLite transaction; optional autonomous social checks run at the resulting simulation time. This is sequential event-driven scheduling, not simultaneous action resolution. See [World Simulation Scheduler v0](docs/specifications/WORLD_SIMULATION_SCHEDULER_V0.md).
