@@ -25,6 +25,10 @@ jobs:
         run: python -m app.experiments.civilization --days 2 --residents 6 --enterprises 3 --ticks-per-day 2 --database "${{ runner.temp }}/civilization.sqlite3" --output "${{ runner.temp }}/civilization_report"
       - name: Integrated economy smoke (real wages and production, no LLM)
         run: python -m app.experiments.civilization --days 2 --residents 9 --enterprises 3 --ticks-per-day 2 --integrated-economy --database "${{ runner.temp }}/integrated.sqlite3" --output "${{ runner.temp }}/integrated_report"
+      - name: Renewable earned-wage economy (30 virtual days, two seeds, no API)
+        run: |
+          python -m app.experiments.renewable_economy --days 30 --seed 77 --output "${{ runner.temp }}/renewable_seed77"
+          python -m app.experiments.renewable_economy --days 30 --seed 88 --output "${{ runner.temp }}/renewable_seed88"
       - name: Upload smoke metrics
         if: always()
         uses: actions/upload-artifact@v4
@@ -33,4 +37,6 @@ jobs:
           path: |
             ${{ runner.temp }}/civilization_report/
             ${{ runner.temp }}/integrated_report/
+            ${{ runner.temp }}/renewable_seed77/renewable-report.json
+            ${{ runner.temp }}/renewable_seed88/renewable-report.json
           if-no-files-found: ignore
