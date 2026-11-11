@@ -229,7 +229,7 @@ class AutonomousLaborScheduler:
                     results.append(LaborScheduleResult(actor.character_id, "worker", "quit", decision, contract.contract_id))
                 except LaborError:
                     results.append(LaborScheduleResult(actor.character_id, "worker", "termination_rejected", decision))
-            else:  # work
+            elif decision.action == "work":
                 if not decision.contract_id or decision.job_id is not None or decision.duration_seconds is None:
                     results.append(LaborScheduleResult(actor.character_id, "worker", "invalid_decision", decision))
                     continue
