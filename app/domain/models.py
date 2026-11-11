@@ -55,6 +55,7 @@ class EventType(str, Enum):
     MESSAGE_SENT = "social.message_sent"
     MESSAGE_DELIVERED = "social.message_delivered"
     LIFE_STAGE_CHANGED = "biology.life_stage_changed"
+    PHYSICAL_DEVELOPMENT_UPDATED = "biology.physical_development_updated"
 
 
 class Location(ACEModel):
@@ -84,9 +85,22 @@ class WorldState(ACEModel):
     schema_version: int = 1
 
 
+class PhysicalDevelopmentProfile(ACEModel):
+    """Individualized, configurable growth endpoints for the experimental model."""
+
+    birth_height_cm: float = Field(default=50.0, gt=0, le=100)
+    adult_height_cm: float = Field(default=170.0, gt=0, le=250)
+    birth_weight_kg: float = Field(default=3.3, gt=0, le=20)
+    adult_weight_kg: float = Field(default=65.0, gt=0, le=300)
+    growth_end_age_days: float = Field(default=18 * 365, gt=0)
+
+
 class BodyState(ACEModel):
     age_days: float = Field(default=18 * 365, ge=0)
     life_stage: str | None = None
+    height_cm: float | None = Field(default=None, gt=0, le=300)
+    weight_kg: float | None = Field(default=None, gt=0, le=500)
+    physical_development: PhysicalDevelopmentProfile | None = None
     health: float = Field(default=1.0, ge=0.0, le=1.0)
     energy: float = Field(default=1.0, ge=0.0, le=1.0)
     hunger: float = Field(default=0.0, ge=0.0, le=1.0)
