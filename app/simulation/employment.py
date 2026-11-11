@@ -6,7 +6,8 @@ from app.domain.economy import (
 )
 from app.domain.labor import (
     ApplicationStatus, EmploymentContract, EmploymentStatus,
-    JobApplication, JobPosting, JobStatus, WorkRecord, WorkSchedule,
+    JobApplication, JobPosting, JobStatus, WorkRecord, WorkSchedule, WorkShift,
+    WorkShiftStatus,
 )
 from app.domain.models import EventType, WorldEvent, WorldState, CharacterState
 from app.persistence.sqlite_store import SQLiteStore
@@ -394,7 +395,7 @@ class EmploymentEngine:
 
     def validate_work(
         self, contract_id: str, worker_character_id: str, duration_seconds: int,
-        occurred_at: datetime,
+        occurred_at: datetime, shift_id: str | None = None,
     ) -> None:
         """Preflight a work session; the commit path repeats every check under write lock."""
         if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or not 0 < duration_seconds <= 24 * 60 * 60:
@@ -429,6 +430,17 @@ class EmploymentEngine:
                 raise LaborError("Payroll accounts must belong to the contract participants and match its currency.")
             if employer_account.balance_minor < 0:
                 raise LaborError("Employer account has an invalid negative balance.")
+            if contract.work_schedule is not None:
+                if shift_id is None:
+                    raise LaborError("This contract requires an active scheduled shift.")
+                from app.simulation.shifts import ShiftEngine
+                from datetime import timedelta
+                ShiftEngine(self.store, self).validate_work(
+                    shift_id, contract_id, worker_character_id,
+                    occurred_at - timedelta(seconds=duration_seconds), duration_seconds,
+                )
+            elif shift_id is not None:
+                raise LaborError("An unscheduled contract cannot use a shift ID.")
             total_due = (
                 contract.hourly_wage_minor * (contract.accrued_work_seconds + duration_seconds)
             ) // 3600
@@ -438,7 +450,7 @@ class EmploymentEngine:
 
     def record_work(
         self, contract_id: str, worker_character_id: str, duration_seconds: int,
-        occurred_at: datetime, idempotency_key: str,
+        occurred_at: datetime, idempotency_key: str, shift_id: str | None = None,
     ) -> WorkRecord:
         if not idempotency_key or len(idempotency_key) > 200:
             raise LaborError("A non-empty work idempotency key is required.")
@@ -446,7 +458,7 @@ class EmploymentEngine:
             connection.execute("BEGIN IMMEDIATE")
             return record_work_in_transaction(
                 self.store, connection, contract_id, worker_character_id,
-                duration_seconds, occurred_at, idempotency_key,
+                duration_seconds, occurred_at, idempotency_key, shift_id,
             )
 
     def list_work_records(self, contract_id: str) -> list[WorkRecord]:
@@ -470,6 +482,7 @@ class EmploymentEngine:
 def record_work_in_transaction(
     store: SQLiteStore, connection, contract_id: str, worker_character_id: str,
     duration_seconds: int, occurred_at: datetime, idempotency_key: str,
+    shift_id: str | None = None,
 ) -> WorkRecord:
     """Apply work accounting and payroll inside a caller-owned transaction."""
     if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or not 0 < duration_seconds <= 24 * 60 * 60:
@@ -497,6 +510,37 @@ def record_work_in_transaction(
         raise LaborError("Worker does not hold an active contract.")
     if occurred_at < contract.started_at:
         raise LaborError("Work cannot be recorded before the contract started.")
+    shift = None
+    if contract.work_schedule is not None:
+        if shift_id is None:
+            raise LaborError("This contract requires an active scheduled shift.")
+        shift_row = connection.execute(
+            "SELECT shift_json FROM work_shifts WHERE shift_id = ?", (shift_id,)
+        ).fetchone()
+        if shift_row is None:
+            raise LaborError("Work shift does not exist.")
+        shift = WorkShift.model_validate_json(shift_row["shift_json"])
+        from datetime import timedelta
+        session_started_at = occurred_at - timedelta(seconds=duration_seconds)
+        if (
+            shift.contract_id != contract_id
+            or shift.worker_character_id != worker_character_id
+            or shift.status != WorkShiftStatus.ACTIVE
+            or shift.clocked_in_at is None
+            or session_started_at < shift.clocked_in_at
+            or occurred_at > shift.overtime_ends_at
+        ):
+            raise LaborError("Work session does not fit the worker's active shift.")
+        if shift.continuous_work_seconds + duration_seconds > contract.work_schedule.max_continuous_work_seconds:
+            raise LaborError("A qualifying break is required before more continuous work.")
+        if shift.break_seconds > contract.work_schedule.break_duration_seconds:
+            raise LaborError("Shift break allowance has been exceeded.")
+        if shift.worked_seconds + duration_seconds > (
+            contract.work_schedule.duration_seconds + contract.work_schedule.overtime_limit_seconds
+        ):
+            raise LaborError("Work session exceeds the shift's maximum paid duration.")
+    elif shift_id is not None:
+        raise LaborError("An unscheduled contract cannot use a shift ID.")
     previous_records = connection.execute(
         "SELECT record_json FROM work_records WHERE contract_id = ?", (contract_id,)
     ).fetchall()
@@ -587,6 +631,7 @@ def record_work_in_transaction(
         duration_seconds=duration_seconds, occurred_at=occurred_at,
         wage_paid_minor=wage_due,
         transaction_id=transaction.transaction_id if transaction else None,
+        shift_id=shift_id,
         idempotency_key=idempotency_key,
     )
     connection.execute(
@@ -598,6 +643,20 @@ def record_work_in_transaction(
         (record.work_record_id, record.world_id, record.contract_id,
          idempotency_key, record.model_dump_json()),
     )
+    if shift is not None:
+        from datetime import timedelta
+        session_started_at = occurred_at - timedelta(seconds=duration_seconds)
+        overtime_start = max(session_started_at, shift.ends_at)
+        overtime_seconds = max(0, int((occurred_at - overtime_start).total_seconds()))
+        changed_shift = shift.model_copy(update={
+            "worked_seconds": shift.worked_seconds + duration_seconds,
+            "continuous_work_seconds": shift.continuous_work_seconds + duration_seconds,
+            "overtime_seconds": shift.overtime_seconds + overtime_seconds,
+        })
+        connection.execute(
+            "UPDATE work_shifts SET shift_json = ? WHERE shift_id = ?",
+            (changed_shift.model_dump_json(), shift.shift_id),
+        )
     store._insert_event(connection, WorldEvent(
         world_id=contract.world_id, event_type=EventType.WORK_RECORDED,
         occurred_at=occurred_at, actor_character_id=worker_character_id,
