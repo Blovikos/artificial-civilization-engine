@@ -1,0 +1,1 @@
+One-time calibrated deterministic validation: 7 authoritative virtual days, seed 77, 40 residents, 8 enterprises, finite food and water, real action durations, zero external API calls. Do not edit marker.
