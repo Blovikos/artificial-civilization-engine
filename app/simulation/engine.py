@@ -502,6 +502,7 @@ class ActionExecution:
     duration_seconds: int | None = None
     body_effects: dict[str, float] | None = None
     work_session: dict | None = None
+    work_break: dict | None = None
 
 
 class ActionExecutor:
@@ -514,6 +515,7 @@ class ActionExecutor:
         proposal: ActionProposal,
         world_characters: list[CharacterState] | None = None,
         employment_engine=None,
+        shift_engine=None,
     ) -> ActionExecution:
         if proposal.world_id != world.world_id:
             return ActionExecution(ActionResult(
@@ -736,6 +738,7 @@ class ActionExecutor:
             contract_id = proposal.parameters.get("contract_id")
             duration = proposal.parameters.get("duration_seconds")
             intensity = proposal.parameters.get("intensity", 0.5)
+            shift_id = proposal.parameters.get("shift_id")
             if not isinstance(contract_id, str) or not contract_id.strip():
                 return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="Work requires a contract_id.", failure_code="invalid_contract"))
             if isinstance(duration, bool) or not isinstance(duration, int) or not 1 <= duration <= 24 * 3600:
@@ -746,7 +749,7 @@ class ActionExecutor:
                 return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="Employment service is not connected to the simulation engine.", failure_code="labor_system_unavailable"))
             completion_time = world.simulation_time + timedelta(seconds=duration)
             try:
-                employment_engine.validate_work(contract_id, character.character_id, duration, completion_time)
+                employment_engine.validate_work(contract_id, character.character_id, duration, completion_time, shift_id)
             except (ValueError, TypeError) as exc:
                 return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason=str(exc), failure_code="work_not_permitted"))
             event = WorldEvent(
@@ -766,7 +769,39 @@ class ActionExecutor:
                 work_session={"contract_id": contract_id,
                     "worker_character_id": character.character_id,
                     "duration_seconds": duration, "occurred_at": completion_time,
-                    "idempotency_key": f"simulation-work:{proposal.action_id}"},
+                    "idempotency_key": f"simulation-work:{proposal.action_id}",
+                    "shift_id": shift_id},
+            )
+
+        if proposal.action_type == "work_break":
+            shift_id = proposal.parameters.get("shift_id")
+            duration = proposal.parameters.get("duration_seconds")
+            if not isinstance(shift_id, str) or not shift_id.strip():
+                return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="A work break requires a shift_id.", failure_code="invalid_shift"))
+            if isinstance(duration, bool) or not isinstance(duration, int) or not 1 <= duration <= 4 * 3600:
+                return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="Break duration must be an integer from 1 second to 4 hours.", failure_code="invalid_duration"))
+            if shift_engine is None:
+                return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason="Shift service is not connected to the simulation engine.", failure_code="shift_system_unavailable"))
+            try:
+                shift_engine.validate_break(shift_id, character.character_id, world.simulation_time, duration)
+            except (ValueError, TypeError) as exc:
+                return ActionExecution(ActionResult(action_id=proposal.action_id, accepted=False, reason=str(exc), failure_code="break_not_permitted"))
+            completion_time = world.simulation_time + timedelta(seconds=duration)
+            event = WorldEvent(
+                world_id=world.world_id, event_type=EventType.ACTION_EXECUTED,
+                actor_character_id=character.character_id, occurred_at=completion_time,
+                location_id=character.body.location_id,
+                payload={"action_id": proposal.action_id, "action_type": "work_break",
+                         "shift_id": shift_id, "duration_seconds": duration},
+            )
+            return ActionExecution(
+                result=ActionResult(action_id=proposal.action_id, accepted=True,
+                    reason="Work break completed.", resulting_event_ids=[event.event_id],
+                    completed_at=completion_time),
+                event=event, duration_seconds=duration,
+                work_break={"shift_id": shift_id,
+                    "worker_character_id": character.character_id,
+                    "duration_seconds": duration, "started_at": world.simulation_time},
             )
 
         if proposal.action_type == "sleep":
@@ -936,12 +971,14 @@ class SimulationEngine:
         decision_policy: SimpleDecisionPolicy | None = None,
         executor: ActionExecutor | None = None,
         employment_engine=None,
+        shift_engine=None,
     ):
         self.store = store
         self.perception = perception or PerceptionEngine()
         self.decision_policy = decision_policy or SimpleDecisionPolicy()
         self.executor = executor or ActionExecutor()
         self.employment_engine = employment_engine
+        self.shift_engine = shift_engine
         self.needs_engine = NeedsEngine()
         self.biological_engine = BiologicalEngine(self.needs_engine)
         self.physical_development_engine = PhysicalDevelopmentEngine()
@@ -1047,6 +1084,7 @@ class SimulationEngine:
             working_world, working_character, selected_proposal,
             world_characters=world_characters or [character],
             employment_engine=self.employment_engine,
+            shift_engine=self.shift_engine,
         )
         result = execution.result
         duration_seconds = execution.duration_seconds or working_world.tick_duration_seconds
@@ -1327,6 +1365,7 @@ class SimulationEngine:
             additional_characters=list(other_working.values()),
             scheduler_next_character_id=scheduler_next_character_id,
             work_session=execution.work_session if result.accepted else None,
+            work_break=execution.work_break if result.accepted else None,
         )
 
         # Publish the committed state to the caller's objects only after commit.
