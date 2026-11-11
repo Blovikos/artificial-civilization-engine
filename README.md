@@ -111,3 +111,8 @@ Characters now record rejected attempts as personal experienced memories, includ
 ## Structured action failures
 
 Rejected actions carry stable machine-readable failure codes alongside human-readable reasons. Codes are included in rejection events and personal experience memories as a foundation for cautious failure-aware decisions. See [Structured Action Failures v0](docs/specifications/STRUCTURED_ACTION_FAILURES_V0.md).
+
+
+## Failure-aware consumable selection
+
+The baseline policy now avoids retrying a consumable after a remembered configuration failure when the relevant configuration is unchanged. It fingerprints the consumable type, effect value, and duration; if those fields change, the previous failure no longer blocks reconsideration. This is a narrow rule-based use of failure memory, not general reasoning or causal learning. See [Failure-Aware Consumable Selection v0](docs/specifications/FAILURE_AWARE_CONSUMABLE_SELECTION_V0.md).
