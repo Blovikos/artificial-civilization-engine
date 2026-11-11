@@ -194,3 +194,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [x] Local bounded adaptive enterprise listing/pricing and ecological extraction based on locally available resources; 90-day baseline/scarcity/drought matrix and strict daily audits (PR #28, Python 3.11/3.12 CI #43108761728 successful). [Specification](specifications/LOCAL_ADAPTIVE_ECONOMY_90DAY_V1.md).
 
 - [ ] Expand from scenario-managed work and demand notices to genuine individual actor-proposed harvesting, employment and nutrition with verified multi-seed crisis recovery and sustained operating capital. [Stress findings](experiments/ANALYSIS_LOCAL_ADAPTIVE_90DAY_STRESS_V1.md).
+
+- [ ] Individual, replaceable local household food preference provider; actual wallet/offer-based purchase and physiology via existing authoritative services; repeated 30-day trial (pending CI). [Spec](specifications/INDIVIDUAL_HOUSEHOLD_FOOD_CHOICE_V1.md).
