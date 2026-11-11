@@ -44,7 +44,7 @@ class TestimonyVerdict(str, Enum):
 
 
 @dataclass(frozen=True)
-class TestimonyEvaluation:
+class ClaimAssessment:
     verdict: TestimonyVerdict
     matching_belief_ids: tuple[str, ...] = ()
     conflicting_belief_ids: tuple[str, ...] = ()
@@ -86,14 +86,14 @@ class SocialInformationEngine:
         )
 
 
-class TestimonyEvaluator:
+class ClaimEvaluator:
     """Compares structured testimony with the recipient's current beliefs only."""
 
     def evaluate(
         self,
         recipient: CharacterState,
         claim: SocialClaim,
-    ) -> TestimonyEvaluation:
+    ) -> ClaimAssessment:
         relevant = [
             belief for belief in recipient.beliefs
             if belief.is_current
@@ -109,13 +109,13 @@ class TestimonyEvaluator:
             if belief.object_value != claim.object_value
         )
         if matching:
-            return TestimonyEvaluation(TestimonyVerdict.CORROBORATED, matching)
+            return ClaimAssessment(TestimonyVerdict.CORROBORATED, matching)
         if conflicting:
-            return TestimonyEvaluation(
+            return ClaimAssessment(
                 TestimonyVerdict.CONTRADICTED,
                 conflicting_belief_ids=conflicting,
             )
-        return TestimonyEvaluation(TestimonyVerdict.UNKNOWN)
+        return ClaimAssessment(TestimonyVerdict.UNKNOWN)
 
 
 class TrustModel:
