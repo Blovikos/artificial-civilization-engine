@@ -318,3 +318,8 @@ Current limits: historical endowments can have unknown material cost; paid wages
 ## 35. Capitalized direct labor with conservative operating contribution — pending CI
 
 Production completion closes directly consumed material cost and real order-attributed paid wages in the same authoritative transaction, conservatively preserving unknown cost on manually contributed labor or seeded inputs. Retail resale continues to conserve integer historical inventory cost. New internal reports expose cost closure and bounded realized operating contribution, **not** full net profit. See `docs/specifications/DIRECT_LABOR_CAPITALIZATION_V1.md`. PR CI on Python 3.11/3.12 and integration are required before claiming delivery.
+
+
+## 36. Direct labor capitalization delivered, CI verified
+
+PR #26 merged at `d8420cb2b6209b88a8c0cb434fdd74b28ea116cb`. GitHub Actions [43104784262](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43104784262) completed successfully on both Python 3.11 and 3.12 after correcting failing initial tests. Real wage payments are added to finished production stock only when all production contributions have authoritative paid-work attribution and all material costs are known. Otherwise the output's full historical inventory valuation stays `None`, while a dedicated cost-close journal records whichever components are known. Partial sales retain integer cost conservation. `enterprise_operating_contribution` reports a deliberately restricted historical contribution and never claims net profit; freight, loan interest, taxes, depreciation, opening inventory basis and time/accrual accounting remain deferred. The documentation commit has a separate main CI verification gate.

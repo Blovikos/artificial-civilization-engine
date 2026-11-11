@@ -185,4 +185,4 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 - [x] Production payroll attribution v1: real work-to-order wage records, atomic paid labor mapping, remaining nonproductive wages and explicitly unattributed labor (PR CI Python 3.11/3.12 verified). See [specification](specifications/PRODUCTION_PAYROLL_ATTRIBUTION_V1.md).
 
-- [ ] Direct labor capitalization and conservative limited operating contribution (implementation pending CI). Completed orders close direct material and truly paid wages to one inventory cost; unknown contributions stay unknown. See [specification](specifications/DIRECT_LABOR_CAPITALIZATION_V1.md).
+- [x] Direct labor capitalization and conservative limited operating contribution (PR #26, Actions 43104784262 Python 3.11/3.12 successful). Completed orders close direct material and truly paid wages to one inventory cost; unknown contributions stay unknown. See [specification](specifications/DIRECT_LABOR_CAPITALIZATION_V1.md).
