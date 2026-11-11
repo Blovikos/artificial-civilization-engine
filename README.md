@@ -86,3 +86,8 @@ The prototype creates and maintains simple self-generated goals from urgent phys
 ## Individual spatial knowledge
 
 Characters now maintain a minimal learned map based only on their own observations. Seeing an exit reveals its destination identifier, not the destination's contents or connections. A location's details and exits enter the character's knowledge only after they arrive and observe it. See [Spatial Knowledge v0](docs/specifications/SPATIAL_KNOWLEDGE_V0.md).
+
+
+## Belief system
+
+Characters now maintain a minimal evidence-grounded belief record from direct observations. Beliefs retain their supporting memory IDs and confidence, and repeated observations add evidence without duplicating the proposition. This is a provenance foundation, not yet natural-language inference or contradiction resolution. See [Belief System v0](docs/specifications/BELIEF_SYSTEM_V0.md).
