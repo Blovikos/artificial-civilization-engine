@@ -8,9 +8,9 @@ The developer defines the initial conditions and the rules of the world. The dev
 
 ## Project status
 
-**Stage:** Small-community simulation with organization-integrated employment and autonomous enterprise operations  
+**Stage:** Small-community economy with organization employment, enterprise commerce and inter-facility logistics  
 **Version:** 0.1  
-**Implementation status:** Persistent deterministic simulation, individual cognition, social and biological foundations, economic ledger, workforce scheduling, organizations, treasury-backed employment, and labor-driven production. Production LLM provider integration, logistics, credit, and comprehensive enterprise bankruptcy remain incomplete
+**Implementation status:** Persistent deterministic simulation, individual cognition, social and biological foundations, economic ledger, workforce scheduling, organizations, treasury-backed employment, and labor-driven production. Production LLM provider integration, inter-organization freight, credit, and comprehensive enterprise bankruptcy remain incomplete
 
 This repository deliberately starts with a narrow technical foundation. The first prototype is an experiment, not a reduction of the long-term vision.
 
@@ -279,11 +279,17 @@ The model remains experimental: weekly rosters do not include holidays or daylig
 ## Organizations & labor-driven production v0
 
 Organizations are persistent economic actors with their own non-overdraft treasury accounts, founder/manager/worker memberships, location-bound facilities, and separately owned resource stock. Managers can provision audited starting stock and create production orders against scenario-defined recipes. Orders reserve inputs and advance only when active members physically present at the facility contribute labor; declared skills affect credited productive time through an experimental bounded coefficient. When required labor is complete, reserved inputs are consumed and organization-owned output is created atomically with the final contribution and events. Facility capacity limits simultaneous active orders, and cancellation releases reservations. This is an organization and labor-gated production foundation: it does not yet connect organization membership to the existing character-employer employment contracts or payroll. See [Organizations & Labor-Driven Production v0](docs/specifications/ORGANIZATIONS_LABOR_DRIVEN_PRODUCTION_V0.md).
-\n\n## Organization-integrated employment and productive work\n\nOrganizations may now employ workers through manager-authorized job postings and pay wages from their own treasuries. An authoritative worker action may advance organization production and payroll in a single SQLite transaction, with validated facility, membership, skill, work time and production reservations. This does not yet provide autonomous enterprise procurement, sales or insolvency operations. See [Organization-Integrated Employment & Productive Work v1](docs/specifications/ORGANIZATION_INTEGRATED_EMPLOYMENT_V1.md).\n
+
+
+## Organization-integrated employment and productive work
+
+Organizations may now employ workers through manager-authorized job postings and pay wages from their own treasuries. An authoritative worker action may advance organization production and payroll in a single SQLite transaction, with validated facility, membership, skill, work time and production reservations. Subsequent enterprise operations add local procurement, sales and bounded insolvency assessment. See [Organization-Integrated Employment & Productive Work v1](docs/specifications/ORGANIZATION_INTEGRATED_EMPLOYMENT_V1.md).
+
 
 ## Autonomous enterprise operations
 
-Organization managers can create local offers from production stock; residents or other organizations can buy quantities with audited, balanced treasury settlement. Offers reserve inventory against production inputs. Enterprises can record operating expenses, inspect ledger-derived cash flow, and move between active and policy-defined liquidity-insolvent states. An optional, provider-independent manager decision scheduler acts through validated world operations and does not expose inhabitants' private memories. See [Autonomous Enterprise Operations v0](docs/specifications/AUTONOMOUS_ENTERPRISE_OPERATIONS_V0.md). This is a bounded prototype, not yet a full market with credit or bankruptcy.\n
+Organization managers can create local offers from production stock; residents or other organizations can buy quantities with audited, balanced treasury settlement. Offers reserve inventory against production inputs. Enterprises can record operating expenses, inspect ledger-derived cash flow, and move between active and policy-defined liquidity-insolvent states. An optional, provider-independent manager decision scheduler acts through validated world operations and does not expose inhabitants' private memories. See [Autonomous Enterprise Operations v0](docs/specifications/AUTONOMOUS_ENTERPRISE_OPERATIONS_V0.md). This is a bounded prototype, not yet a full market with credit or bankruptcy.
+
 
 ## Supply chain and inter-facility logistics
 
