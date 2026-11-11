@@ -357,3 +357,8 @@ The optional [paired enterprise model benchmark](docs/experiments/ROUTERAI_QWEN_
 
 
 **Verified Qwen vs Gemma paired study (2026-11-11):** Both paid RouterAI models returned **5/5 valid, successfully executed enterprise decisions** on the same five actor-local observations. Qwen created three offers and bought grain/ore in two affordable cases; Gemma created five offers and bought nothing. All decision executions passed cash/material audit. This illustrates genuine policy divergence, **not proof of superior profits or long-run outcomes**. Further paid experiments require manual dispatch. See [full paired study](docs/experiments/ANALYSIS_ROUTERAI_QWEN_GEMMA_PAIRED_V1.md).
+
+
+### Fourteen-day wage-funded local-market comparison
+
+The [wage-funded demand study](docs/experiments/ROUTERAI_FORTNIGHT_WAGE_DEMAND.md) tests repeated Qwen/Gemma enterprise decisions in independent 14-day ACE markets. Workers receive **real wages** and publish anonymous local demand; real company listings are sold only through authenticated, transactionally settled purchases. The comparison checks ledger balance and conservation across company **and personally held** stock. Initial capital and raw goods are endowed; resulting cash contribution is **not** net profit. Purchasing goods does not yet physiologically consume them. Real API calls use explicit bounded, user-authorized workflow dispatch.
