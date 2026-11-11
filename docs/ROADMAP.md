@@ -205,3 +205,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [ ] Bounded pre-committed shift attendance, observed excuses, graduated warnings and dismissals with honest payroll/no-fine semantics; individual choice stress test (pending CI). [Spec](specifications/GRADUATED_ATTENDANCE_AND_DISCIPLINE_V1.md).
 
 - [ ] Verify work attendance against immutable work records before sanction and reject early no-show accusations (pending PR CI). See [discipline specification](specifications/GRADUATED_ATTENDANCE_AND_DISCIPLINE_V1.md).
+
+- [ ] Release a real public job vacancy on labor dismissal/voluntary quit, allow mutually voluntary local replacement applications and hiring without revealing disciplinary histories (pending CI). [Specification](specifications/LOCAL_REEMPLOYMENT_AFTER_DISCIPLINE_V1.md).
