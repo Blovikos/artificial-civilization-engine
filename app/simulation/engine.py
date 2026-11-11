@@ -18,6 +18,7 @@ from app.domain.models import (
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.needs import NeedsEngine
 from app.simulation.goals import GoalEngine
+from app.simulation.memory import MemoryQuery, MemoryRetrievalEngine
 
 
 class KnowledgeEngine:
@@ -117,6 +118,16 @@ class PerceptionEngine:
         if location is None:
             raise PerceptionError("Character's current location does not exist.")
 
+        memories = memories or []
+        retrieval = MemoryRetrievalEngine()
+
+        def familiarity_key(obj):
+            recalled = retrieval.retrieve(
+                memories,
+                MemoryQuery(tags=(f"consumed:{obj.object_id}",), limit=1),
+            )
+            return (0 if recalled else 1, obj.object_id)
+
         visible_objects = [
             obj for obj in world.objects.values()
             if obj.location_id == location_id
@@ -156,6 +167,7 @@ class SimpleDecisionPolicy:
         world: WorldState,
         character: CharacterState,
         observation: Observation,
+        memories: list[MemoryEntry] | None = None,
     ) -> ActionProposal:
         def proposal(action_type: str, parameters: dict | None = None, rationale: str = ""):
             return ActionProposal(
@@ -180,11 +192,15 @@ class SimpleDecisionPolicy:
                  and isinstance(obj.properties.get("quantity", 0), (int, float))
                  and not isinstance(obj.properties.get("quantity", 0), bool)
                  and obj.properties.get("quantity", 0) >= 1),
-                key=lambda obj: obj.object_id,
+                key=familiarity_key,
             )
             if water:
-                return proposal("drink", {"object_id": water[0].object_id},
-                                "Thirst is high and water is available nearby.")
+                familiar = familiarity_key(water[0])[0] == 0
+                rationale = (
+                    "Selected water previously consumed successfully, based on personal memory."
+                    if familiar else "Thirst is high and water is available nearby."
+                )
+                return proposal("drink", {"object_id": water[0].object_id}, rationale)
 
         if character.body.hunger >= 0.6:
             food = sorted(
@@ -193,11 +209,15 @@ class SimpleDecisionPolicy:
                  and isinstance(obj.properties.get("quantity", 0), (int, float))
                  and not isinstance(obj.properties.get("quantity", 0), bool)
                  and obj.properties.get("quantity", 0) >= 1),
-                key=lambda obj: obj.object_id,
+                key=familiarity_key,
             )
             if food:
-                return proposal("eat", {"object_id": food[0].object_id},
-                                "Hunger is high and food is available nearby.")
+                familiar = familiarity_key(food[0])[0] == 0
+                rationale = (
+                    "Selected food previously consumed successfully, based on personal memory."
+                    if familiar else "Hunger is high and food is available nearby."
+                )
+                return proposal("eat", {"object_id": food[0].object_id}, rationale)
 
         if character.body.energy <= 0.2:
             return proposal("sleep", rationale="Energy is low; sleep is selected for recovery.")
@@ -497,8 +517,9 @@ class SimulationEngine:
         observation = self.perception.observe(working_world, working_character)
         observation.observed_at = working_world.simulation_time
         self.knowledge_engine.learn_from(working_character, observation)
+        prior_memories = self.store.list_memories(working_character.character_id)
         selected_proposal = proposal or self.decision_policy.decide(
-            working_world, working_character, observation
+            working_world, working_character, observation, memories=prior_memories
         )
 
         # A replayed action ID returns its original result without applying it
@@ -588,6 +609,13 @@ class SimulationEngine:
                 event_id=execution.event.event_id,
                 occurred_at=completion_time,
                 recorded_at=completion_time,
+                tags=(
+                    [f"consumed:{execution.event.payload['object_id']}",
+                     f"action:{execution.event.payload['action_type']}",
+                     f"location:{execution.event.location_id}"]
+                    if execution.event.payload.get("action_type") in {"eat", "drink"}
+                    else []
+                ),
             )
             working_character.memory_ids.append(experienced_memory.memory_id)
             memories.append(experienced_memory)
