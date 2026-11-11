@@ -35,6 +35,7 @@ from app.domain.organization import OrganizationProductionOrder
 from app.experiments.economic_activity import seed_workplaces, work_opportunities
 from app.experiments.work_attendance import attend_workplaces
 from app.experiments.personal_care import attend_basic_needs
+from app.simulation.openrouter_provider import DEFAULT_MODEL
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class ExperimentConfig:
     days: int = 90
     ticks_per_day: int = 12
     provider: str = "deterministic"
+    llm_model: str = DEFAULT_MODEL
     llm_max_calls: int = 25
     llm_max_tokens: int = 100_000
     integrated_economy: bool = False
@@ -54,8 +56,10 @@ class ExperimentConfig:
             raise ValueError("Require 3–200 residents and 3–resident_count enterprises.")
         if not 1 <= self.days <= 365 or not 1 <= self.ticks_per_day <= 96:
             raise ValueError("Days and ticks-per-day must be in the supported range.")
-        if self.provider not in ("deterministic", "openrouter"):
+        if self.provider not in ("deterministic", "routerai", "openrouter"):
             raise ValueError("Unknown provider.")
+        if not isinstance(self.llm_model, str) or not (3 <= len(self.llm_model) <= 160) or "/" not in self.llm_model or any(c.isspace() for c in self.llm_model):
+            raise ValueError("Invalid RouterAI model ID.")
         if self.integrated_economy and self.residents < 2*self.enterprises:
             raise ValueError("Integrated scenario requires at least two residents per enterprise.")
         if 86400 % self.ticks_per_day:
@@ -247,10 +251,10 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     world,people,organizations,policies=initialize(config,store)
     workplaces=seed_workplaces(store,world,people,organizations) if config.integrated_economy else []
     market=EnterpriseEngine(store)
-    if config.provider=="openrouter":
-        from app.simulation.openrouter_provider import OpenRouterEnterpriseProvider
-        provider=OpenRouterEnterpriseProvider(
-            max_calls=config.llm_max_calls,max_total_tokens=config.llm_max_tokens
+    if config.provider in ("routerai", "openrouter"):
+        from app.simulation.openrouter_provider import RouterAIEnterpriseProvider
+        provider=RouterAIEnterpriseProvider(
+            model=config.llm_model,max_calls=config.llm_max_calls,max_total_tokens=config.llm_max_tokens
         )
     else:
         provider=RuleBasedEnterpriseProvider(policies)
@@ -361,7 +365,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
         raise RuntimeError("Experiment produced no daily world checkpoints.")
     valid_model_responses=getattr(provider,"successful_responses",0)
     live_failed=(require_llm_decisions and (
-        config.provider!="openrouter" or valid_model_responses==0
+        config.provider not in ("routerai", "openrouter") or valid_model_responses==0
     ))
     # CSV contains canonical JSON for the nested per-resource accounting fields.
     for row in rows:
@@ -420,17 +424,19 @@ def main() -> None:
     parser.add_argument("--ticks-per-day",type=int,default=12)
     parser.add_argument("--seed",type=int,default=42)
     parser.add_argument("--integrated-economy",action="store_true",help="Enable staffed production, wages and economic activity.")
-    parser.add_argument("--provider",choices=("deterministic","openrouter"),default="deterministic")
+    parser.add_argument("--provider",choices=("deterministic","routerai","openrouter"),default="deterministic")
+    parser.add_argument("--llm-model",default=DEFAULT_MODEL,
+                        help="RouterAI model ID, e.g. qwen/qwen3-30b-a3b-instruct-2507.")
     parser.add_argument("--llm-max-calls",type=int,default=25)
     parser.add_argument("--llm-max-tokens",type=int,default=100000)
     parser.add_argument("--require-llm-decisions",action="store_true",
-                        help="Fail unless a live OpenRouter response yields a validated decision.")
+                        help="Fail unless a live RouterAI response yields a validated decision.")
     parser.add_argument("--database",type=Path,default=Path("data/civilization.sqlite3"))
     parser.add_argument("--output",type=Path,default=Path("data/civilization_report"))
     args=parser.parse_args()
     cfg=ExperimentConfig(seed=args.seed,residents=args.residents,
         enterprises=args.enterprises,days=args.days,ticks_per_day=args.ticks_per_day,
-        provider=args.provider,integrated_economy=args.integrated_economy,
+        provider=args.provider,llm_model=args.llm_model,integrated_economy=args.integrated_economy,
         llm_max_calls=args.llm_max_calls,
         llm_max_tokens=args.llm_max_tokens)
     print(json.dumps(run(cfg,args.database,args.output,
