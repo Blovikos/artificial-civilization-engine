@@ -49,3 +49,8 @@ The old fixed-count scheduler loop was a clock-label approximation: action durat
 ## Attendance and economic intention experiment
 
 A bounded scenario-level policy can recommend one actor-specific, personally learned hop toward the workplace when livelihood/needs/schedule support attending. `SimulationEngine.step` authorizes the real movement; a separate action validates work and production. No route knowledge or income from other characters is exposed. The enterprise model is provided nonbinding opportunity hints based solely on public local offers and owned stacks. The [v1 specification](../specifications/VOLUNTARY_WORK_ATTENDANCE_V1.md) lists evidence and limitations.
+
+
+## Initial work attendance evidence and finite-provision experiment
+
+The first seed-77 seven-day experiment [43023376108](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43023376108) found 0 commute attempts: 80 actor-days refused due to health or needs, and 8 lacked a learned route. This extension endows each settlement with finite public food/water and executes a bounded personal eat/drink decision through the real ACE engine before attendance selection. Outcomes report actual consumed units and independently check no uncaused resource increase. The scenario still needs physical recovery and route-learning economics for sustained employment.
