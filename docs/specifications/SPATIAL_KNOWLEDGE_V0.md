@@ -41,3 +41,8 @@ When no higher-priority physiological action or reachable active goal is selecte
 3. If no frontier is reachable through the learned map, wait.
 
 The route planner never reads exits from unobserved locations. The authoritative world still validates every attempted movement. This is a deliberately simple deterministic exploration policy, not general-purpose planning or human-like curiosity.
+
+
+## Goal-directed navigation v0
+
+For an active goal with a destination, the policy first uses a directly visible exit. If the destination is already a visited, known location, it can instead find a shortest route through the character's learned exits and move one step along it. Unknown locations and unobserved connections are never inspected. If no learned route exists, ordinary frontier exploration may still proceed, but it is not treated as progress toward that goal.
