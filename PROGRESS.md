@@ -195,3 +195,8 @@ Added a runnable, parametrized 3-settlement/enterprise/population scenario with 
 ## 13. Secret-backed manual OpenRouter smoke workflow — merged, offline CI verified
 
 Adds `.github/workflows/openrouter-live-smoke.yml`, a manual-only, capped `OPENROUTER_API_KEY`-backed live model smoke, plus per-run outcome counts and fail-closed success check if no valid model response occurs. It avoids uploading prompt/reasoning/secret data and is independent from offline Python 3.11/3.12 test workflows. Merged as PR #8 in `9c78ea3e2f97ec4ba3ae1a17cbf0082f763e3746`; PR CI run `43013149254` passed on Python 3.11 and 3.12. The live API has **not** been run merely by creating this workflow; run it via the Actions tab after merge.
+
+
+## 14. Nemotron live smoke diagnostics fix — pending CI
+
+Manual live Actions run `43013554821` verified the repository secret passed to the runner, but returned no validated LLM decisions. The original scheduler swallowed categorized request failure information. This stage adds sanitized provider HTTP/transport/JSON/reasoning-budget codes, limits reasoning tokens, increases the completion allowance, and preserves a failure manifest for debugging. The original run does not establish which provider condition failed; do not claim the live API passed until a new manually dispatched workflow succeeds. 
