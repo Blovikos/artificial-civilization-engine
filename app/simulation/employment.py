@@ -138,7 +138,8 @@ class EmploymentEngine:
                 location_id=location_id,
                 payload={"job_id": job.job_id, "title": job.title,
                          "hourly_wage_minor": hourly_wage_minor, "currency": currency,
-                         "positions": positions, "required_skills": job.required_skills},
+                         "positions": positions, "required_skills": job.required_skills,
+                         "work_schedule": job.work_schedule.model_dump(mode="json") if job.work_schedule else None},
             ))
             return job
 
