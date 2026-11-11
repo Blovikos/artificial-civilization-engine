@@ -8,9 +8,9 @@ The developer defines the initial conditions and the rules of the world. The dev
 
 ## Project status
 
-**Stage:** First vertical slice with basic needs-driven action selection / early prototype  
+**Stage:** Small-community simulation with organization-integrated employment and productive production  
 **Version:** 0.1  
-**Implementation status:** Deterministic perception → memory → needs-aware decision and self-generated physiological goals → validation → action → persistence loop implemented; LLM integration not yet added
+**Implementation status:** Persistent deterministic simulation, individual cognition, social and biological foundations, economic ledger, workforce scheduling, organizations, treasury-backed employment, and labor-driven production. Production LLM integration and autonomous enterprise operations remain incomplete
 
 This repository deliberately starts with a narrow technical foundation. The first prototype is an experiment, not a reduction of the long-term vision.
 
