@@ -126,6 +126,19 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
             outcomes[reason]+=1
             outcomes["work_skipped"]+=1
             continue
+        # The employer must actually have an executable production shift.
+        # An unavailable task cannot trigger an absence sanction.
+        order=None
+        try:
+            order=orgs.start_production(
+                job.organization_id,job.manager_id,job.facility_id,job.recipe,
+                required_labor_seconds=100,idempotency_key=f"experiment:{day}:{job.organization_id}",
+                occurred_at=world.simulation_time,
+            )
+        except OrganizationError:
+            outcomes["production_unavailable"]+=1
+            outcomes["work_skipped"]+=1
+            continue
         if individual_work:
             with store._connect() as c:
                 personal=c.execute("""SELECT balance_minor FROM economic_accounts WHERE
@@ -141,6 +154,8 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
             decision=WorkChoice.model_validate(
                 (work_provider or NeedsAwareWorkProvider()).decide(req))
             if decision.action!="work":
+                # No unearned output, and no standing production reservation.
+                orgs.cancel_production(order.order_id,job.manager_id,world.simulation_time)
                 outcomes["voluntary_work_declines"]+=1
                 if discipline is not None:
                     attendance=discipline.record_absence(job.contract_id,worker.character_id,
@@ -153,19 +168,6 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
                         outcomes["excused_absences"]+=1
                 outcomes["work_skipped"]+=1
                 continue
-        # Work is only attempted when an actually available owned resource can
-        # be reserved; production start itself checks all competing claims.
-        order=None
-        try:
-            order=orgs.start_production(
-                job.organization_id,job.manager_id,job.facility_id,job.recipe,
-                required_labor_seconds=100,idempotency_key=f"experiment:{day}:{job.organization_id}",
-                occurred_at=world.simulation_time,
-            )
-        except OrganizationError:
-            outcomes["production_unavailable"]+=1
-            outcomes["work_skipped"]+=1
-            continue
         proposal=ActionProposal(
             world_id=world.world_id,actor_character_id=worker.character_id,
             action_type="work",parameters={
