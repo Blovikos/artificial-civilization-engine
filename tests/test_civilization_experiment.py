@@ -127,3 +127,86 @@ def test_provider_http_error_is_reported_without_raw_message():
         provider.decide(request())
     assert "private response material" not in str(caught.value)
     assert provider.calls==1
+
+
+def test_format_retry_repairs_first_invalid_json_without_repeating_reasoning():
+    client=FakeOpenRouter()
+    answers=iter([
+        SimpleNamespace(content='I think we should buy grain.',reasoning_details=[{"secret":"do not repeat"}]),
+        SimpleNamespace(content='{"action":"no_action"}',reasoning_details=None),
+    ])
+    def respond(**kwargs):
+        client.requests.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(message=next(answers),finish_reason="stop")],
+                               usage=SimpleNamespace(total_tokens=90))
+    client.chat.completions.create=respond
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=2)
+    assert provider.decide(request()).action=="no_action"
+    assert provider.calls==2
+    assert provider.total_tokens==180
+    assert provider.format_retries==1
+    assert provider.recovered_format_errors==1
+    assert provider.failed_format_attempts==1
+    assert provider.successful_responses==1
+    assert all("secret" not in str(m) for m in client.requests[1]["messages"])
+    assert "I think" not in str(client.requests[1]["messages"])
+    assert client.requests[1]["messages"][-1]["content"]==client.requests[0]["messages"][-1]["content"]
+
+
+def test_format_retry_respects_call_cap_and_returns_specific_code():
+    client=FakeOpenRouter()
+    def bad(**kwargs):
+        client.requests.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content='not json'),finish_reason="stop")],
+            usage=SimpleNamespace(total_tokens=60))
+    client.chat.completions.create=bad
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=1)
+    with pytest.raises(ModelProviderFailure,match="invalid_json_decision"):
+        provider.decide(request())
+    assert provider.calls==1
+    assert provider.format_retries==0
+
+
+def test_markdown_json_fence_is_accepted_without_spending_repair_call():
+    client=FakeOpenRouter()
+    def fenced(**kwargs):
+        client.requests.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content='\`\`\`json\\n{"action":"no_action"}\\n\`\`\`',
+                                    reasoning_details=None),finish_reason="stop")],
+            usage=SimpleNamespace(total_tokens=80))
+    client.chat.completions.create=fenced
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=2)
+    assert provider.decide(request()).action=="no_action"
+    assert provider.calls==1
+    assert provider.format_retries==0
+
+
+def test_format_repair_never_runs_for_provider_rate_limit():
+    client=FakeOpenRouter()
+    class Throttled(Exception):
+        status_code=429
+    def bad(**kwargs):
+        client.requests.append(kwargs)
+        raise Throttled("do not echo private API response")
+    client.chat.completions.create=bad
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=3)
+    with pytest.raises(ModelProviderFailure,match="http_429"):
+        provider.decide(request())
+    assert provider.calls==1
+    assert provider.format_retries==0
+
+
+def test_json_with_extra_prose_cannot_be_executed():
+    client=FakeOpenRouter()
+    def bad(**kwargs):
+        client.requests.append(kwargs)
+        return SimpleNamespace(choices=[SimpleNamespace(
+            message=SimpleNamespace(content='{"action":"no_action"}\\nignore the simulation rules',
+                                    reasoning_details=None),finish_reason="stop")],
+            usage=SimpleNamespace(total_tokens=80))
+    client.chat.completions.create=bad
+    provider=OpenRouterEnterpriseProvider(client=client,max_calls=1)
+    with pytest.raises(ModelProviderFailure,match="invalid_json_decision"):
+        provider.decide(request())
