@@ -391,7 +391,10 @@ class SQLiteStore:
                 if set(conflict.participant_ids) != {sender.character_id, recipient.character_id}:
                     raise ValueError("Message conflict participants must match the message participants.")
                 connection.execute(
-                    "INSERT INTO social_conflicts(conflict_id, world_id, created_at, status, conflict_json) VALUES (?, ?, ?, ?, ?)",
+                    """INSERT INTO social_conflicts(conflict_id, world_id, created_at, status, conflict_json)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(conflict_id) DO UPDATE SET
+                    status=excluded.status, conflict_json=excluded.conflict_json""",
                     (
                         conflict.conflict_id, conflict.world_id,
                         conflict.created_at.isoformat(), conflict.status.value,
