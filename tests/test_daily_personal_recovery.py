@@ -62,3 +62,23 @@ def test_30day_individual_rest_trial_preserves_money_and_materials(tmp_path):
     assert all(x["rejected_rest_actions"]==0 for x in result["daily"])
     assert all(b["reconciles"] for b in result["enterprise_cash_bridges"])
     assert all(s["days_advanced"]==30 for s in result["sources"])
+
+
+def test_daily_hunger_only_accrues_for_time_not_simulated_by_sleep(tmp_path):
+    from app.simulation.household_market import HouseholdDemandMarket
+    from app.simulation.needs import NeedsEngine
+    store,world,manager,worker,_,economy,orgs,org,employment,contract,order,wallet=enterprise(tmp_path)
+    worker.body.hunger=0
+    store.save_character(worker)
+    market=HouseholdDemandMarket(store)
+    market.post_notice(world_id=world.world_id,buyer_id=worker.character_id,
+        location_id="mill",resource_type="flour",max_price_minor=125)
+    assert market.advance_buyer_needs(world.world_id,0,world.simulation_time,
+        already_elapsed_seconds=7200)==1
+    expected=22*NeedsEngine().rates.hunger_per_hour
+    assert abs(store.load_character(worker.character_id).body.hunger-expected)<1e-9
+    assert market.advance_buyer_needs(world.world_id,0,world.simulation_time,
+        already_elapsed_seconds=7200)==0
+    with pytest.raises(ValueError,match="Already elapsed"):
+        market.advance_buyer_needs(world.world_id,1,world.simulation_time,
+            already_elapsed_seconds=86401)
