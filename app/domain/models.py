@@ -52,6 +52,8 @@ class EventType(str, Enum):
     BELIEF_CREATED = "belief.created"
     BELIEF_UPDATED = "belief.updated"
     BELIEF_SUPERSEDED = "belief.superseded"
+    MESSAGE_SENT = "social.message_sent"
+    MESSAGE_DELIVERED = "social.message_delivered"
 
 
 class Location(ACEModel):
@@ -191,6 +193,18 @@ class Observation(ACEModel):
     visible_object_descriptions: list[str] = Field(default_factory=list)
     visible_exit_ids: list[str] = Field(default_factory=list)
     observed_at: datetime = Field(default_factory=utc_now)
+
+
+class SocialMessage(ACEModel):
+    """A direct message delivered between inhabitants in the same location."""
+    message_id: str = Field(default_factory=new_id)
+    world_id: str
+    sender_character_id: str
+    recipient_character_id: str
+    location_id: str
+    content: str = Field(min_length=1, max_length=4000)
+    sent_at: datetime = Field(default_factory=utc_now)
+    delivered_at: datetime = Field(default_factory=utc_now)
 
 
 class ActionProposal(ACEModel):
