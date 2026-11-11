@@ -162,11 +162,20 @@ def test_shift_overtime_is_bounded_and_recorded(tmp_path):
     engine = SimulationEngine(store, employment_engine=employment, shift_engine=shifts)
     first = run_action(engine, world, worker, [employer, worker], "work", {
         "contract_id": contract.contract_id, "shift_id": shift.shift_id,
-        "duration_seconds": 8 * 3600,
+        "duration_seconds": 4 * 3600,
     })
     assert first.result.accepted
+    short_break = run_action(engine, world, worker, [employer, worker], "work_break", {
+        "shift_id": shift.shift_id, "duration_seconds": 900,
+    })
+    assert short_break.result.accepted
+    second = run_action(engine, world, worker, [employer, worker], "work", {
+        "contract_id": contract.contract_id, "shift_id": shift.shift_id,
+        "duration_seconds": 4 * 3600,
+    })
+    assert second.result.accepted
     rest = run_action(engine, world, worker, [employer, worker], "work_break", {
-        "shift_id": shift.shift_id, "duration_seconds": 3600,
+        "shift_id": shift.shift_id, "duration_seconds": 2700,
     })
     assert rest.result.accepted
     overtime = run_action(engine, world, worker, [employer, worker], "work", {
