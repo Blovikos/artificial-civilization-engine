@@ -1,12 +1,7 @@
 name: ACE paired RouterAI Qwen vs Gemma observations
 
 on:
-  # A single exact-path marker authorizes this one-time paid comparison;
-  # ordinary pushes, PRs and model-code CI do not call external providers.
-  push:
-    branches: [main]
-    paths:
-      - .github/experiment-triggers/routerai-paired-qwen-gemma-seed77-once.txt
+  # Further paid calls require explicit manual dispatch only.
   workflow_dispatch:
 
 permissions:
