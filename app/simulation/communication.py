@@ -263,6 +263,7 @@ class CommunicationEngine:
         )
         sender.relationships = sender_working.relationships
         recipient.relationships = recipient_working.relationships
+        sender.memory_ids = sender_working.memory_ids
         recipient.memory_ids = recipient_working.memory_ids
         return MessageDelivery(message=message, recipient_memory=memory)
 
