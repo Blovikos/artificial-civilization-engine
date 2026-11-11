@@ -27,7 +27,7 @@ Long-term ambition includes a complete biological lifecycle, complex production 
 
 - Repository: `Blovikos/artificial-civilization-engine` (private GitHub repository).
 - Default branch: `main`.
-- Latest verified commit: `c30023f4ed825aa913fe3cac6885762e834a774d`.
+- Latest verified base commit before the current development branch: `c30023f4ed825aa913fe3cac6885762e834a774d`.
 - Latest verified GitHub Actions run: [42983791818](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/42983791818) — completed successfully for the current `main` commit.
 - The test workflow runs on Python 3.11 and 3.12.
 - Stack: Python, Pydantic, SQLite, pytest; modular monolith.
@@ -113,7 +113,7 @@ The project has moved beyond the original one-person vertical slice. It now has 
 
 The next major architectural gap is the connection between **organizations, labor, and production**. At present, a character can be employed and paid, and a production process can consume inputs and create outputs, but these mechanisms do not yet form an autonomous enterprise that hires people, schedules work, operates facilities, manages stock, sells output, pays expenses, and can become profitable or fail.
 
-### Proposed next major stage (not yet implemented)
+### Latest development stage — Organizations & Labor-Driven Production v0 (implementation branch; CI pending)
 
 **Organizations & Labor-Driven Production v0**
 
@@ -129,7 +129,7 @@ Treat this as one cohesive stage, not a series of tiny disconnected patches. Can
 9. Autonomous organizational decisions should use bounded, role-appropriate context; organization records must not grant agents unrestricted access to private character memories.
 10. Tests for transactionality, idempotency, resource conservation, payroll, production accounting, and Python 3.11/3.12 CI.
 
-This is a proposed direction, not a promise that every item must fit unchanged. Inspect the current code and architecture first, then define a cohesive stage with explicit boundaries. Do not implement speculative complexity merely to tick every bullet.
+Implemented on branch `organizations-labor-production-v0`: organization identities and treasury accounts, role-based membership, facilities with parallel-order capacity, organization-owned resource stock, reservation-backed production orders, skill-aware labor contributions, and atomic input consumption/output creation on completion. The implementation is not yet merged and CI has not yet been verified. The next major gap after this stage is to connect organization membership to employment contracts, payroll, and autonomous enterprise management. Do not treat organization labor contributions as time-integrated work until they are wired into the authoritative simulation action pipeline.
 
 ## 5. Development workflow and collaboration rules
 

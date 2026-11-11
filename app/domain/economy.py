@@ -13,6 +13,7 @@ from app.domain.models import ACEModel, new_id, utc_now
 
 class EconomicAccountType(str, Enum):
     CHARACTER = "character"
+    ORGANIZATION = "organization"
     SYSTEM = "system"
 
 
@@ -38,10 +39,10 @@ class EconomicAccount(ACEModel):
             raise ValueError("Currency must be a three-letter uppercase code.")
         if self.account_type == EconomicAccountType.SYSTEM and not self.allow_overdraft:
             raise ValueError("System accounts must explicitly allow overdraft.")
-        if self.account_type == EconomicAccountType.CHARACTER and self.allow_overdraft:
-            raise ValueError("Character accounts cannot allow overdraft.")
-        if self.account_type == EconomicAccountType.CHARACTER and self.balance_minor < 0:
-            raise ValueError("Character account balance cannot be negative.")
+        if self.account_type in {EconomicAccountType.CHARACTER, EconomicAccountType.ORGANIZATION} and self.allow_overdraft:
+            raise ValueError("Character and organization accounts cannot allow overdraft.")
+        if self.account_type in {EconomicAccountType.CHARACTER, EconomicAccountType.ORGANIZATION} and self.balance_minor < 0:
+            raise ValueError("Character and organization account balances cannot be negative.")
         return self
 
 
