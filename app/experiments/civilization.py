@@ -178,7 +178,11 @@ def audit(store: SQLiteStore, world_id: str) -> dict:
             "stock_and_transit_units":total_stock,
             "production_delta_units":production_delta_units,
             "completed_production_orders":len(completed_orders),
-            "work_records":c.execute("SELECT COUNT(*) AS n FROM work_records WHERE world_id=?", (world_id,)).fetchone()["n"],
+            "work_records":(
+                c.execute("SELECT COUNT(*) AS n FROM work_records WHERE world_id=?", (world_id,)).fetchone()["n"]
+                if c.execute("SELECT 1 FROM sqlite_master WHERE name='work_records'").fetchone()
+                else 0
+            ),
             "enterprise_purchases":c.execute("SELECT COUNT(*) AS n FROM enterprise_purchases WHERE world_id=?", (world_id,)).fetchone()["n"],
             "population":population,"active_enterprises":active_orgs,
             "cash_in_organizations_minor":sum(x["balance_minor"] for x in accounts
