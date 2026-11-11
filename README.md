@@ -220,3 +220,8 @@ Direct communication can optionally use `SocialReactionEngine` to assess each pa
 ## Social Conflict v0
 
 Direct-message interactions can optionally be assessed for conflict independently from each participant's perspective. A conflict episode is created when at least one participant perceives conflict; another participant may see the same exchange as ordinary disagreement. Each perspective stores subjective severity, stance, and private note. Only participants who perceive conflict receive a private conflict memory. Episodes and their identification event are persisted atomically with message delivery. Without a configured conflict provider, no automatic conflict detection occurs. This is an experimental perception interface, not a validated psychological model. See `docs/specifications/SOCIAL_CONFLICT_V0.md`.
+
+
+## Conflict Dynamics v0
+
+Active interpersonal conflicts can evolve through later direct interactions. Each participant independently updates their tension, may recognize a conflict later, and may maintain, resolve, or withdraw from it. The episode remains active while at least one participant still considers it ongoing; private notes and memories remain participant-specific. This is provider-driven and opt-in, with no automatic time decay or forced reconciliation. See `docs/specifications/CONFLICT_DYNAMICS_V0.md`.
