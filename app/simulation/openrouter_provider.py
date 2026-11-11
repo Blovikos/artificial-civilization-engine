@@ -1,7 +1,7 @@
-"""OpenRouter enterprise decision adapter, isolated from ACE world authority.
+"""Bounded, provider-independent OpenRouter enterprise decision adapter.
 
-Optional OpenAI-compatible transport. No network calls unless explicitly selected.
-Secrets are read from the environment, never stored in scenario manifests.
+Remote suggestions are parsed, validated, and never directly mutate ACE world state.
+Only sanitized failure categories are exposed. Credentials and reasoning stay private.
 """
 import json
 import os
@@ -14,7 +14,7 @@ DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
 
 class ModelProviderFailure(ValueError):
-    """Sanitized model failure category, without response, prompt or credential."""
+    """Sanitized failure category. Never include provider exception text."""
 
     def __init__(self, code: str):
         self.code = code
@@ -22,29 +22,61 @@ class ModelProviderFailure(ValueError):
 
 
 class ModelBudgetExceeded(ValueError):
-    """Explicit model budget reached before another remote request."""
+    """Call/token budget exhausted before an additional remote request."""
+
+
+def _parse_decision(content: str) -> EnterpriseDecision:
+    """Accept a JSON object or one markdown JSON fence; reject extra prose.
+
+    Never interpret free-form language as authority to mutate simulation state.
+    """
+    text = content.strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if len(lines) < 3 or lines[0].strip().lower() not in {"```", "```json"} or lines[-1].strip() != "```":
+            raise ModelProviderFailure("invalid_json_decision")
+        text = "\n".join(lines[1:-1]).strip()
+    try:
+        payload = json.loads(text)
+        if not isinstance(payload, dict):
+            raise ValueError("Only an object is a valid decision.")
+        # Ignore hallucinated supplementary keys only as Pydantic's established
+        # domain schema permits; authoritative action still validates each field.
+        return EnterpriseDecision.model_validate(payload)
+    except (ValueError, TypeError):
+        raise ModelProviderFailure("invalid_json_decision") from None
 
 
 class OpenRouterEnterpriseProvider:
-    """Return validated proposals; only EnterpriseEngine may mutate world state."""
+    """Strictly bounded proposal provider with one optional format-only retry.
+
+    A retry uses the same bounded public EnterpriseRequest, not a global-world
+    search, and never bypasses the domain gateway. Failed calls count toward
+    the budget. Backoff/network retries are deliberately disabled.
+    """
 
     def __init__(
         self, *, client: Any = None, model: str = DEFAULT_MODEL,
         max_calls: int = 25, max_total_tokens: int = 100_000,
         max_output_tokens: int = 2048, preserve_reasoning: bool = True,
+        max_format_retries: int = 1,
     ):
         if any(type(v) is not int or v < 1 for v in (
             max_calls, max_total_tokens, max_output_tokens
-        )):
-            raise ValueError("Model budgets must be positive integers.")
+        )) or type(max_format_retries) is not int or max_format_retries not in (0, 1):
+            raise ValueError("Model budgets must be positive; format retries must be 0 or 1.")
         self.model = model
         self.max_calls = max_calls
         self.max_total_tokens = max_total_tokens
         self.max_output_tokens = max_output_tokens
         self.preserve_reasoning = preserve_reasoning
+        self.max_format_retries = max_format_retries
         self.calls = 0
         self.total_tokens = 0
         self.successful_responses = 0
+        self.format_retries = 0
+        self.recovered_format_errors = 0
+        self.failed_format_attempts = 0
         self._history: dict[str, list[dict]] = {}
         if client is None:
             key = os.getenv("OPENROUTER_API_KEY")
@@ -57,29 +89,10 @@ class OpenRouterEnterpriseProvider:
             client = OpenAI(base_url=DEFAULT_BASE_URL, api_key=key, timeout=60.0, max_retries=0)
         self.client = client
 
-    def decide(self, request: EnterpriseRequest) -> EnterpriseDecision:
+    def _request(self, messages: list[dict]):
         if self.calls >= self.max_calls or self.total_tokens >= self.max_total_tokens:
             raise ModelBudgetExceeded("OpenRouter request/token budget exhausted.")
-        public = request.model_dump(mode="json")
-        user_message = {
-            "role": "user",
-            "content": json.dumps(public, ensure_ascii=False, sort_keys=True),
-        }
-        messages: list[dict] = [
-            {"role": "system", "content": (
-                "You are a manager proposing ONE local organization decision for an artificial "
-                "civilization simulation. You know only the provided organization context. "
-                "No unseen inventory, other agents' private memories or hidden world state. "
-                "Reply ONLY with one JSON object matching EnterpriseDecision: "
-                "action is buy, list, expense, assess, or no_action; "
-                "all chosen IDs and quantities must be justified by the provided data. "
-                "Prefer no_action when uncertain. Never request real payments."
-            )},
-        ]
-        messages.extend(self._history.get(request.organization_id, []))
-        messages.append(user_message)
-        # Count a request *before* the network call, including timeouts and malformed outputs.
-        self.calls += 1
+        self.calls += 1  # Attempted requests include errors and timeouts.
         try:
             result = self.client.chat.completions.create(
                 model=self.model,
@@ -91,7 +104,6 @@ class OpenRouterEnterpriseProvider:
                 },
             )
         except Exception as exc:
-            # Never propagate provider error messages: they may echo credentials or prompts.
             status = getattr(exc, "status_code", None)
             if isinstance(status, int):
                 code = f"http_{status}" if status in {400, 401, 402, 403, 404, 408, 422, 429, 500, 502, 503, 504} else "http_other"
@@ -103,37 +115,73 @@ class OpenRouterEnterpriseProvider:
         if used > 0:
             self.total_tokens += used
         else:
-            # Reject unknown token usage rather than falsely claiming a precise cap.
+            # Provider did not report usage: prevent subsequent calls.
             self.total_tokens = self.max_total_tokens
         if not getattr(result, "choices", None):
             raise ModelProviderFailure("missing_choices")
         choice = result.choices[0]
         message = choice.message
-        content = message.content or ""
-        if not content.strip():
-            reason = getattr(choice, "finish_reason", None)
-            if reason == "length":
+        if not (message.content or "").strip():
+            if getattr(choice, "finish_reason", None) == "length":
                 raise ModelProviderFailure("output_limit_reached")
             raise ModelProviderFailure("empty_content")
-        if content.strip().startswith("```"):
-            text = content.strip().splitlines()
-            if len(text) >= 3 and text[-1].strip() == "```":
-                content = "\n".join(text[1:-1])
-        try:
-            decision = EnterpriseDecision.model_validate_json(content)
-        except Exception as exc:
-            raise ModelProviderFailure("invalid_json_decision") from None
-        if self.preserve_reasoning:
-            # OpenRouter's reasoning_details must be replayed unchanged, not summarized.
-            details = getattr(message, "reasoning_details", None)
-            if details is None:
-                details = (getattr(message, "model_extra", None) or {}).get("reasoning_details")
-            assistant_message = {"role": "assistant", "content": message.content}
-            if details is not None:
-                assistant_message["reasoning_details"] = details
-            # Limit context and keep it ephemeral. It is not persisted as character memory.
-            self._history[request.organization_id] = [
-                user_message, assistant_message
-            ] if details is not None else []
-        self.successful_responses += 1
-        return decision
+        return message
+
+    def decide(self, request: EnterpriseRequest) -> EnterpriseDecision:
+        user_message = {
+            "role": "user",
+            "content": json.dumps(request.model_dump(mode="json"), ensure_ascii=False, sort_keys=True),
+        }
+        system_message = {"role": "system", "content": (
+            "You manage one enterprise in an artificial civilization. You only know "
+            "the supplied organization records and locally visible offers. Never "
+            "infer other characters' private cognition or hidden world state. "
+            "Choose exactly ONE action: no_action, list, buy, expense, or assess. "
+            "Return exactly one JSON object with action and the required fields, "
+            "without commentary or markdown. Example: {\"action\":\"no_action\"}. "
+            "For list use stack_id, quantity, unit_price_minor; for buy use "
+            "offer_id, quantity, facility_id; for assess use reserve_target_minor. "
+            "Prefer no_action rather than inventing IDs or quantities. "
+            "You cannot make real-world payments."
+        )}
+        messages = [system_message, *self._history.get(request.organization_id, []), user_message]
+        recovered = False
+        for attempt in range(self.max_format_retries + 1):
+            message = self._request(messages)
+            try:
+                decision = _parse_decision(message.content)
+            except ModelProviderFailure as exc:
+                if exc.code != "invalid_json_decision":
+                    raise
+                self.failed_format_attempts += 1
+                if attempt >= self.max_format_retries:
+                    raise
+                # A dedicated budget check avoids a futile repair when only
+                # one request was permitted. No second request on network errors.
+                if self.calls >= self.max_calls or self.total_tokens >= self.max_total_tokens:
+                    raise
+                self.format_retries += 1
+                recovered = True
+                # Do not echo the malformed content, reasoning or private context
+                # into a second request. The same public observation is supplied.
+                messages = [
+                    {**system_message, "content": system_message["content"] +
+                     " IMPORTANT: Your previous reply was not valid JSON. "
+                     "Return only a valid JSON object, nothing else."},
+                    user_message,
+                ]
+                continue
+            if recovered:
+                self.recovered_format_errors += 1
+            if self.preserve_reasoning:
+                details = getattr(message, "reasoning_details", None)
+                if details is None:
+                    details = (getattr(message, "model_extra", None) or {}).get("reasoning_details")
+                assistant_message = {"role": "assistant", "content": message.content}
+                if details is not None:
+                    assistant_message["reasoning_details"] = details
+                # Only one previous valid exchange, isolated by organization.
+                self._history[request.organization_id] = [user_message, assistant_message] if details is not None else []
+            self.successful_responses += 1
+            return decision
+        raise AssertionError("Unreachable format retry state.")
