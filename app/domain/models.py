@@ -72,6 +72,7 @@ class EventType(str, Enum):
     SOCIAL_MOTIVATION_UPDATED = "social.motivation_updated"
     SOCIAL_MOTIVATION_COMPLETED = "social.motivation_completed"
     SOCIAL_MOTIVATION_ABANDONED = "social.motivation_abandoned"
+    ACTIVITY_COMPLETED = "activity.completed"
 
 
 class Location(ACEModel):
