@@ -361,6 +361,28 @@ class EmploymentEngine:
                  contract.employer_character_id, contract.worker_character_id,
                  contract.status.value, contract.model_dump_json()),
             )
+            if job.employer_organization_id:
+                # A real accepted company contract is also the source of its
+                # worker's production authorization. Without this, replacements
+                # can be paid but cannot produce. Join atomically with hiring.
+                from app.domain.organization import OrganizationMembership, OrganizationRole
+                joined=connection.execute("""SELECT 1 FROM organization_memberships
+                    WHERE organization_id=? AND character_id=? AND left_at IS NULL""",
+                    (job.employer_organization_id,worker.character_id)).fetchone()
+                if joined is None:
+                    membership=OrganizationMembership(world_id=job.world_id,
+                        organization_id=job.employer_organization_id,
+                        character_id=worker.character_id,
+                        role=OrganizationRole.WORKER,joined_at=occurred_at)
+                    connection.execute("INSERT INTO organization_memberships VALUES(?,?,?,?,?,?)",
+                        (membership.membership_id,job.world_id,job.employer_organization_id,
+                         worker.character_id,None,membership.model_dump_json()))
+                    self.store._insert_event(connection,WorldEvent(
+                        world_id=job.world_id,event_type=EventType.ORGANIZATION_MEMBER_ADDED,
+                        occurred_at=occurred_at,actor_character_id=employer_character_id,
+                        location_id=job.location_id,
+                        payload={"organization_id":job.employer_organization_id,
+                                 "character_id":worker.character_id,"role":"worker"}))
             self.store._insert_event(connection, WorldEvent(
                 world_id=job.world_id, event_type=EventType.EMPLOYMENT_STARTED,
                 occurred_at=occurred_at, actor_character_id=employer_character_id,
