@@ -15,6 +15,7 @@ from app.domain.models import (
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.social_reactions import SocialReactionEngine
 from app.simulation.social_conflicts import SocialConflictEngine
+from app.simulation.conflict_dynamics import ConflictDynamicsEngine
 from app.domain.models import ConflictPerspective
 
 
@@ -36,10 +37,12 @@ class CommunicationEngine:
         store: SQLiteStore,
         reaction_engine: SocialReactionEngine | None = None,
         conflict_engine: SocialConflictEngine | None = None,
+        conflict_dynamics_engine: ConflictDynamicsEngine | None = None,
     ):
         self.store = store
         self.reaction_engine = reaction_engine
         self.conflict_engine = conflict_engine
+        self.conflict_dynamics_engine = conflict_dynamics_engine
 
     def send(
         self,
@@ -182,7 +185,10 @@ class CommunicationEngine:
                 additional_events.append(relationship_event)
 
         conflicts = []
-        if self.conflict_engine is not None:
+        active_conflicts = self.store.list_social_conflicts(message.world_id, status="active")
+        pair_ids = {sender.character_id, recipient.character_id}
+        pair_has_active_conflict = any(set(item.participant_ids) == pair_ids for item in active_conflicts)
+        if self.conflict_engine is not None and not pair_has_active_conflict:
             participants = (
                 (sender_working, recipient_working, None),
                 (recipient_working, sender_working, memory),
@@ -255,6 +261,71 @@ class CommunicationEngine:
                     )
                     subject.memory_ids.append(conflict_memory.memory_id)
                     additional_memories.append(conflict_memory)
+        if self.conflict_dynamics_engine is not None:
+            for existing in active_conflicts:
+                if set(existing.participant_ids) != pair_ids:
+                    continue
+                updated_conflict = existing.model_copy(deep=True)
+                changed_perspectives = []
+                for subject, target, subject_memory in (
+                    (sender_working, recipient_working, None),
+                    (recipient_working, sender_working, memory),
+                ):
+                    previous = updated_conflict.perspectives[subject.character_id]
+                    updated, decision = self.conflict_dynamics_engine.update_participant(
+                        updated_conflict, subject, target, previous,
+                        event_id=event.event_id,
+                        interaction_id=message.message_id,
+                        interaction_kind="direct_message",
+                        interaction_content=content,
+                        memories=self.store.list_memories(subject.character_id)
+                        + ([subject_memory] if subject_memory is not None else []),
+                    )
+                    if updated != previous:
+                        updated_conflict.perspectives[subject.character_id] = updated
+                        changed_perspectives.append((subject, target, previous, updated, decision))
+                if not changed_perspectives:
+                    continue
+                updated_conflict = self.conflict_dynamics_engine.refresh_status(updated_conflict, now)
+                was_active = existing.status.value == "active"
+                event_type = (
+                    EventType.SOCIAL_CONFLICT_RESOLVED
+                    if was_active and updated_conflict.status.value != "active"
+                    else EventType.SOCIAL_CONFLICT_UPDATED
+                )
+                dynamics_event = WorldEvent(
+                    world_id=message.world_id,
+                    event_type=event_type,
+                    occurred_at=now,
+                    actor_character_id=sender.character_id,
+                    location_id=message.location_id,
+                    correlation_id=message.message_id,
+                    payload={
+                        "conflict_id": existing.conflict_id,
+                        "interaction_id": message.message_id,
+                        "changed_participant_ids": [item[0].character_id for item in changed_perspectives],
+                        "status": updated_conflict.status.value,
+                        "tensions": {subject.character_id: updated.tension for subject, _, _, updated, _ in changed_perspectives},
+                    },
+                )
+                additional_events.append(dynamics_event)
+                for subject, target, previous, updated, decision in changed_perspectives:
+                    note = decision.private_note or updated.private_note
+                    if not note and updated.tension != previous.tension:
+                        note = f"My unresolved conflict with {target.name} changed in intensity."
+                    if note:
+                        dynamics_memory = MemoryEntry(
+                            character_id=subject.character_id,
+                            source=MemorySource.EXPERIENCED,
+                            content=note,
+                            event_id=dynamics_event.event_id,
+                            occurred_at=now,
+                            recorded_at=now,
+                            tags=["social", "conflict", "conflict_dynamics", f"conflict:{existing.conflict_id}", f"target:{target.character_id}", f"message:{message.message_id}"],
+                        )
+                        subject.memory_ids.append(dynamics_memory.memory_id)
+                        additional_memories.append(dynamics_memory)
+                conflicts.append(updated_conflict)
         self.store.commit_message(
             message, sender_working, recipient_working, memory, event, conversation,
             additional_memories=additional_memories,
