@@ -13,6 +13,7 @@ from app.domain.models import (
     utc_now,
 )
 from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.social_reactions import SocialReactionEngine
 
 
 class CommunicationError(ValueError):
@@ -28,8 +29,9 @@ class MessageDelivery:
 class CommunicationEngine:
     """Delivers direct messages without granting global knowledge or telepathy."""
 
-    def __init__(self, store: SQLiteStore):
+    def __init__(self, store: SQLiteStore, reaction_engine: SocialReactionEngine | None = None):
         self.store = store
+        self.reaction_engine = reaction_engine
 
     def send(
         self,
@@ -111,8 +113,70 @@ class CommunicationEngine:
                 "turn_number": turn_number,
             },
         )
+        additional_memories = []
+        additional_events = []
+        if self.reaction_engine is not None:
+            for subject, target, subject_memory in (
+                (sender_working, recipient_working, None),
+                (recipient_working, sender_working, memory),
+            ):
+                reaction = self.reaction_engine.assess_interaction(
+                    subject,
+                    target,
+                    event_id=event.event_id,
+                    interaction_id=message.message_id,
+                    interaction_kind="direct_message",
+                    interaction_content=content,
+                    memories=self.store.list_memories(subject.character_id)
+                    + ([subject_memory] if subject_memory is not None else []),
+                )
+                relationship_event = WorldEvent(
+                    world_id=message.world_id,
+                    event_type=EventType.RELATIONSHIP_UPDATED,
+                    occurred_at=now,
+                    actor_character_id=subject.character_id,
+                    location_id=message.location_id,
+                    correlation_id=message.message_id,
+                    payload={
+                        "target_character_id": target.character_id,
+                        "interaction_kind": "direct_message",
+                        "message_id": message.message_id,
+                        "familiarity_delta": reaction.familiarity_delta,
+                        "trust_delta": reaction.trust_delta,
+                        "affection_delta": reaction.affection_delta,
+                        "respect_delta": reaction.respect_delta,
+                    },
+                )
+                self.reaction_engine.apply(
+                    subject,
+                    target.character_id,
+                    reaction,
+                    event_id=relationship_event.event_id,
+                    occurred_at=now,
+                )
+                reaction_memory = MemoryEntry(
+                    character_id=subject.character_id,
+                    source=MemorySource.EXPERIENCED,
+                    content=(
+                        reaction.note
+                        or f"My view of {target.name} was affected by our interaction."
+                    ),
+                    event_id=relationship_event.event_id,
+                    occurred_at=now,
+                    recorded_at=now,
+                    tags=[
+                        "social", "relationship_update", "direct_message",
+                        f"target:{target.character_id}", f"message:{message.message_id}",
+                    ],
+                )
+                subject.memory_ids.append(reaction_memory.memory_id)
+                additional_memories.append(reaction_memory)
+                additional_events.append(relationship_event)
+
         self.store.commit_message(
-            message, sender_working, recipient_working, memory, event, conversation
+            message, sender_working, recipient_working, memory, event, conversation,
+            additional_memories=additional_memories,
+            additional_events=additional_events,
         )
         sender.relationships = sender_working.relationships
         recipient.relationships = recipient_working.relationships
