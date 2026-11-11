@@ -700,11 +700,14 @@ class EconomicEngine:
             }
             if locations[giver_character_id] != stack.location_id or locations[receiver_character_id] != stack.location_id:
                 raise EconomicError("Both participants must be at the resource location.")
-            reserved = connection.execute(
-                """SELECT COALESCE(SUM(CAST(json_extract(offer_json, '$.quantity') AS INTEGER)), 0) AS quantity
-                   FROM resource_offers WHERE stack_id = ? AND status = 'active'""",
+            reserved_rows = connection.execute(
+                "SELECT offer_json FROM resource_offers WHERE stack_id = ? AND status = 'active'",
                 (stack_id,),
-            ).fetchone()["quantity"]
+            ).fetchall()
+            reserved = sum(
+                ResourceOffer.model_validate_json(item["offer_json"]).quantity
+                for item in reserved_rows
+            )
             if stack.quantity - quantity < reserved:
                 raise EconomicError("Some of this stack quantity is reserved by active offers.")
             now = WorldState.model_validate_json(
@@ -792,11 +795,14 @@ class EconomicEngine:
             seller = CharacterState.model_validate_json(character_row["state_json"])
             if seller.body.location_id != stack.location_id:
                 raise EconomicError("Seller must be at the resource location.")
-            reserved = connection.execute(
-                """SELECT COALESCE(SUM(CAST(json_extract(offer_json, '$.quantity') AS INTEGER)), 0) AS quantity
-                   FROM resource_offers WHERE stack_id = ? AND status = 'active'""",
+            reserved_rows = connection.execute(
+                "SELECT offer_json FROM resource_offers WHERE stack_id = ? AND status = 'active'",
                 (stack_id,),
-            ).fetchone()["quantity"]
+            ).fetchall()
+            reserved = sum(
+                ResourceOffer.model_validate_json(item["offer_json"]).quantity
+                for item in reserved_rows
+            )
             if quantity + reserved > stack.quantity:
                 raise EconomicError("Offer quantity exceeds unreserved stack quantity.")
             # Listing stock places it at this location rather than carrying it away.
