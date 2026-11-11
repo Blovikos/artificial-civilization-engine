@@ -120,6 +120,11 @@ class EventType(str, Enum):
     FREIGHT_DELIVERED = "freight.delivered"
     FREIGHT_CANCELLED = "freight.cancelled"
     FREIGHT_DEFAULTED = "freight.defaulted"
+    ENTERPRISE_LOAN_OFFERED = "enterprise.loan_offered"
+    ENTERPRISE_LOAN_ACCEPTED = "enterprise.loan_accepted"
+    ENTERPRISE_LOAN_REPAID = "enterprise.loan_repaid"
+    ENTERPRISE_LOAN_DEFAULTED = "enterprise.loan_defaulted"
+    ENTERPRISE_LOAN_CANCELLED = "enterprise.loan_cancelled"
 
 
 class Location(ACEModel):
