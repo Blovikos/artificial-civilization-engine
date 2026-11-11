@@ -67,6 +67,8 @@ class WorldState(ACEModel):
     world_id: str = Field(default_factory=new_id)
     name: str
     simulation_time: datetime = Field(default_factory=utc_now)
+    simulation_tick: int = Field(default=0, ge=0)
+    tick_duration_seconds: int = Field(default=60, ge=1)
     locations: dict[str, Location] = Field(default_factory=dict)
     objects: dict[str, WorldObject] = Field(default_factory=dict)
     properties: dict[str, Any] = Field(default_factory=dict)

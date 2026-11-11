@@ -1,5 +1,6 @@
-"""First vertical slice: perceive, remember, decide, validate, act, persist."""
+"""First vertical slice: perceive, remember, decide, validate, act, and persist."""
 from dataclasses import dataclass
+from datetime import timedelta
 
 from app.domain.models import (
     ActionProposal,
@@ -84,6 +85,7 @@ class SimpleDecisionPolicy:
                     action_type="move",
                     parameters={"destination_id": destination_id},
                     rationale=f"Selected a visible destination related to goal: {goal.description}",
+                    proposed_at=world.simulation_time,
                 )
 
         return ActionProposal(
@@ -91,6 +93,7 @@ class SimpleDecisionPolicy:
             actor_character_id=character.character_id,
             action_type="wait",
             rationale="No active goal currently suggests an available movement.",
+            proposed_at=world.simulation_time,
         )
 
 
@@ -167,6 +170,7 @@ class ActionExecutor:
             world_id=world.world_id,
             event_type=EventType.ACTION_EXECUTED,
             actor_character_id=character.character_id,
+            occurred_at=world.simulation_time,
             location_id=destination_id,
             payload={
                 "action_id": proposal.action_id,
@@ -180,6 +184,7 @@ class ActionExecutor:
             accepted=True,
             reason="Movement completed.",
             resulting_event_ids=[event.event_id],
+            completed_at=world.simulation_time + timedelta(seconds=world.tick_duration_seconds),
         )
         return ActionExecution(result=result, event=event)
 
@@ -218,6 +223,7 @@ class SimulationEngine:
         working_character = character.model_copy(deep=True)
 
         observation = self.perception.observe(working_world, working_character)
+        observation.observed_at = working_world.simulation_time
         selected_proposal = proposal or self.decision_policy.decide(
             working_world, working_character, observation
         )
@@ -241,6 +247,7 @@ class SimulationEngine:
             world_id=working_world.world_id,
             event_type=EventType.OBSERVATION_RECORDED,
             actor_character_id=working_character.character_id,
+            occurred_at=working_world.simulation_time,
             location_id=observation.location_id,
             payload=observation.model_dump(mode="json"),
         )
@@ -255,6 +262,8 @@ class SimulationEngine:
                 f"Visible: {', '.join(observation.visible_object_descriptions) or 'nothing notable'}."
             ),
             event_id=observation_event.event_id,
+            occurred_at=working_world.simulation_time,
+            recorded_at=working_world.simulation_time,
         )
         working_character.memory_ids.append(observed_memory.memory_id)
         memories.append(observed_memory)
@@ -262,6 +271,7 @@ class SimulationEngine:
             world_id=working_world.world_id,
             event_type=EventType.MEMORY_RECORDED,
             actor_character_id=working_character.character_id,
+            occurred_at=working_world.simulation_time,
             location_id=observation.location_id,
             payload={
                 "memory_id": observed_memory.memory_id,
@@ -273,6 +283,7 @@ class SimulationEngine:
             world_id=working_world.world_id,
             event_type=EventType.ACTION_PROPOSED,
             actor_character_id=working_character.character_id,
+            occurred_at=working_world.simulation_time,
             location_id=working_character.body.location_id,
             payload=selected_proposal.model_dump(mode="json"),
         ))
@@ -292,6 +303,8 @@ class SimulationEngine:
                     f"to {execution.event.payload['to_location_id']}."
                 ),
                 event_id=execution.event.event_id,
+                occurred_at=working_world.simulation_time,
+                recorded_at=working_world.simulation_time,
             )
             working_character.memory_ids.append(movement_memory.memory_id)
             memories.append(movement_memory)
@@ -300,12 +313,20 @@ class SimulationEngine:
                 world_id=working_world.world_id,
                 event_type=EventType.ACTION_REJECTED,
                 actor_character_id=working_character.character_id,
+                occurred_at=working_world.simulation_time,
                 location_id=working_character.body.location_id,
                 payload={
                     "action_id": selected_proposal.action_id,
                     "reason": result.reason,
                 },
             ))
+
+        # A successful step advances virtual time by one configured tick.
+        # All observations/events/memories above belong to the step's start time.
+        working_world.simulation_time += timedelta(
+            seconds=working_world.tick_duration_seconds
+        )
+        working_world.simulation_tick += 1
 
         # One transaction covers snapshots, event history, memories and the
         # action ledger. If any write fails, none of them becomes durable.
@@ -318,6 +339,8 @@ class SimulationEngine:
         )
 
         # Publish the committed state to the caller's objects only after commit.
+        world.simulation_time = working_world.simulation_time
+        world.simulation_tick = working_world.simulation_tick
         character.body = working_character.body
         character.memory_ids = working_character.memory_ids
 

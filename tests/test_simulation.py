@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from app.domain.models import (
     ActionProposal,
     BodyState,
@@ -38,6 +40,8 @@ def build_world_and_character():
     world = WorldState(
         world_id="test-world",
         name="Test world",
+        simulation_time=datetime(2026, 1, 1, 9, 0, tzinfo=timezone.utc),
+        tick_duration_seconds=60,
         locations={"room": room, "garden": garden},
         objects={"lamp": lamp},
     )
@@ -190,3 +194,72 @@ def test_failed_step_commit_rolls_back_database_and_live_state(tmp_path):
     assert store.load_character(character.character_id) is None
     assert store.list_events(world.world_id) == []
     assert store.list_memories(character.character_id) == []
+
+
+
+def test_successful_step_advances_virtual_clock_by_one_tick(tmp_path):
+    store = SQLiteStore(tmp_path / "clock.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    start_time = world.simulation_time
+
+    step = SimulationEngine(store).step(world, character)
+
+    assert world.simulation_tick == 1
+    assert world.simulation_time == start_time + timedelta(minutes=1)
+    assert step.observation.observed_at == start_time
+    assert all(event.occurred_at == start_time for event in step.events)
+    assert all(memory.occurred_at == start_time for memory in step.memories)
+    assert step.result.completed_at == world.simulation_time
+
+    restored = store.load_world(world.world_id)
+    assert restored is not None
+    assert restored.simulation_tick == 1
+    assert restored.simulation_time == world.simulation_time
+
+
+def test_wait_also_consumes_one_simulation_tick(tmp_path):
+    store = SQLiteStore(tmp_path / "wait-clock.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    start_time = world.simulation_time
+    wait = ActionProposal(
+        world_id=world.world_id,
+        actor_character_id=character.character_id,
+        action_type="wait",
+        proposed_at=start_time,
+    )
+
+    step = SimulationEngine(store).step(world, character, proposal=wait)
+
+    assert step.result.accepted is True
+    assert world.simulation_tick == 1
+    assert world.simulation_time == start_time + timedelta(seconds=world.tick_duration_seconds)
+    assert character.body.location_id == "room"
+
+
+def test_failed_step_does_not_advance_live_world_clock(tmp_path):
+    import sqlite3
+    import pytest
+
+    database = tmp_path / "clock-rollback.sqlite3"
+    store = SQLiteStore(database)
+    store.initialize()
+    world, character = build_world_and_character()
+    original_time = world.simulation_time
+    original_tick = world.simulation_tick
+
+    with sqlite3.connect(database) as connection:
+        connection.execute("""
+            CREATE TRIGGER reject_clock_memory
+            BEFORE INSERT ON character_memories
+            BEGIN
+                SELECT RAISE(ABORT, 'clock persistence failure');
+            END;
+        """)
+
+    with pytest.raises(sqlite3.IntegrityError, match="clock persistence failure"):
+        SimulationEngine(store).step(world, character)
+
+    assert world.simulation_time == original_time
+    assert world.simulation_tick == original_tick

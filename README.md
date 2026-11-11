@@ -60,3 +60,8 @@ Initially this may involve one inhabitant and a deliberately small environment. 
 Prefer a small working system over a large speculative architecture. Keep boundaries clear, write tests for important invariants, and document decisions when they become consequential. Do not introduce distributed infrastructure, costly model calls, or premature optimization before the prototype demonstrates a need.
 
 See [the product charter](docs/PRODUCT_CHARTER.md) and [the architecture overview](docs/ARCHITECTURE.md) for the current foundation.
+
+
+## Simulation time
+
+The current prototype uses a deterministic virtual clock. Each successfully committed simulation step advances the world by one minute by default. See [Simulation Time v0](docs/specifications/SIMULATION_TIME_V0.md).
