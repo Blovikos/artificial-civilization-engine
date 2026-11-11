@@ -15,11 +15,28 @@ from app.simulation.economy import EconomicEngine
 from app.simulation.employment import EmploymentEngine, LaborError
 
 
+class PublicJobView(BaseModel):
+    """Only public notice terms: never expose internal treasury identifiers."""
+    model_config=ConfigDict(extra="forbid")
+    job_id: str
+    location_id: str
+    title: str
+    currency: str
+    hourly_wage_minor: int
+    required_skills: dict[str,float]
+
+    @classmethod
+    def from_posting(cls,job: JobPosting) -> "PublicJobView":
+        return cls(job_id=job.job_id,location_id=job.location_id,title=job.title,
+            currency=job.currency,hourly_wage_minor=job.hourly_wage_minor,
+            required_skills=dict(job.required_skills))
+
+
 class CandidateOpportunity(BaseModel):
     model_config=ConfigDict(extra="forbid")
     actor_id: str
     location_id: str
-    public_job: JobPosting
+    public_job: PublicJobView
     own_skills: dict[str,float]
     own_active_contracts: int
 
@@ -36,7 +53,7 @@ class EmployerCandidate(BaseModel):
 class EmployerOpportunity(BaseModel):
     model_config=ConfigDict(extra="forbid")
     employer_id: str
-    public_job: JobPosting
+    public_job: PublicJobView
     candidates: list[EmployerCandidate]
 
 
@@ -96,6 +113,7 @@ class LocalReemployment:
                     c,job.employer_organization_id,employer_id,world_id)
             elif job.employer_character_id!=employer_id:
                 raise LaborError("Only the vacancy employer may recruit.")
+        public=PublicJobView.from_posting(job)
         eligible=[]
         applications=0
         for cid in sorted(candidate_ids):
@@ -110,7 +128,7 @@ class LocalReemployment:
             active=self.employment.list_contracts(world_id,cid)
             mine=sum(x.worker_character_id==cid and x.status.value=="active" for x in active)
             req=CandidateOpportunity(actor_id=cid,location_id=actor.body.location_id,
-                public_job=job,own_skills=dict(actor.skills),own_active_contracts=mine)
+                public_job=public,own_skills=dict(actor.skills),own_active_contracts=mine)
             choice=CandidateDecision.model_validate(self.policy.candidate(req))
             if choice.action!="apply":
                 continue
@@ -123,7 +141,7 @@ class LocalReemployment:
         if not eligible:
             return ReemploymentOutcome(job_id,applications,None,None)
         choice=EmployerDecision.model_validate(self.policy.employer(
-            EmployerOpportunity(employer_id=employer_id,public_job=job,candidates=eligible)))
+            EmployerOpportunity(employer_id=employer_id,public_job=public,candidates=eligible)))
         if choice.action!="hire":
             return ReemploymentOutcome(job_id,applications,None,None)
         if not any(c.actor_id==choice.candidate_id for c in eligible):
