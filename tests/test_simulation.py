@@ -132,6 +132,7 @@ def test_simulation_step_perceives_remembers_moves_and_persists(tmp_path):
         EventType.OBSERVATION_RECORDED,
         EventType.MEMORY_RECORDED,
         EventType.BELIEF_CREATED,
+        EventType.BELIEF_CREATED,
         EventType.ACTION_PROPOSED,
         EventType.ACTION_EXECUTED,
     ]
@@ -664,8 +665,11 @@ def test_observation_creates_belief_with_memory_provenance(tmp_path):
 
     step = SimulationEngine(store).step(world, character)
 
-    assert len(character.beliefs) == 1
-    belief = character.beliefs[0]
+    assert len(character.beliefs) == 2
+    belief = next(item for item in character.beliefs if item.predicate == "current_location")
+    owner_belief = next(item for item in character.beliefs if item.predicate == "current_owner")
+    assert owner_belief.object_value == "__unowned__"
+    assert owner_belief.evidence_count == 1
     assert belief.statement == "Object 'lamp' is currently located in 'room'."
     assert belief.subject_id == "lamp"
     assert belief.predicate == "current_location"
