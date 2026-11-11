@@ -284,3 +284,7 @@ Organizations are persistent economic actors with their own non-overdraft treasu
 ## Autonomous enterprise operations
 
 Organization managers can create local offers from production stock; residents or other organizations can buy quantities with audited, balanced treasury settlement. Offers reserve inventory against production inputs. Enterprises can record operating expenses, inspect ledger-derived cash flow, and move between active and policy-defined liquidity-insolvent states. An optional, provider-independent manager decision scheduler acts through validated world operations and does not expose inhabitants' private memories. See [Autonomous Enterprise Operations v0](docs/specifications/AUTONOMOUS_ENTERPRISE_OPERATIONS_V0.md). This is a bounded prototype, not yet a full market with credit or bankruptcy.\n
+
+## Supply chain and inter-facility logistics
+
+Organizations can plan recipe-specific resource shortages, purchase locally offered stock within treasury limits, and dispatch resource quantities between their own facilities over personally learned, authoritative world routes. Cargo exists as persisted in-transit stock until virtual-time arrival; deliveries and dispatches are transactional and idempotent. See [Supply Chain & Logistics v1](docs/specifications/SUPPLY_CHAIN_LOGISTICS_V1.md). This does not yet support remote inter-organization purchases or real vehicle transport.
