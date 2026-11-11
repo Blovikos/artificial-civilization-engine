@@ -77,6 +77,7 @@ class EventType(str, Enum):
     MARKET_OFFER_CREATED = "economy.market_offer_created"
     ECONOMIC_TRANSACTION_COMPLETED = "economy.transaction_completed"
     RESOURCE_STACK_CREATED = "inventory.stack_created"
+    RESOURCE_STACK_CLAIMED = "inventory.stack_claimed"
     RESOURCE_STACK_TRANSFERRED = "inventory.stack_transferred"
     RESOURCE_OFFER_CREATED = "inventory.offer_created"
     RESOURCE_PURCHASE_COMPLETED = "inventory.purchase_completed"
