@@ -1,7 +1,12 @@
-name: Civilization v2 RouterAI paid model comparison (manual)
+name: Civilization v2 RouterAI paid model comparison (explicit manual or one-shot)
 
 on:
-  # Paid calls must never be triggered by a push or PR.
+  # Single explicitly authorized paid evaluation. A normal code push cannot
+  # match this one-time marker. Remove this trigger after the run.
+  push:
+    branches: [main]
+    paths:
+      - .github/experiment-triggers/routerai-qwen-paid-seed77-7d-once.txt
   workflow_dispatch:
     inputs:
       max_calls:
@@ -74,7 +79,7 @@ jobs:
         run: |
           python -m app.experiments.civilization \
             --seed "${{ inputs.seed || '77' }}" --days 7 --residents 40 --enterprises 8 \
-            --ticks-per-day 12 --integrated-economy --provider routerai --llm-model "${{ inputs.model }}" \
+            --ticks-per-day 12 --integrated-economy --provider routerai --llm-model "${{ inputs.model || 'qwen/qwen3-30b-a3b-instruct-2507' }}" \
             --llm-max-calls "${{ inputs.max_calls || '3' }}" --llm-max-tokens 15000 \
             --require-llm-decisions \
             --database "${{ runner.temp }}/civ-routerai.sqlite3" \
