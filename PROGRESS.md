@@ -1,0 +1,159 @@
+# ACE — Project Progress & Working Context
+
+> Living handoff document for ChatGPT Projects and future development sessions.
+> Last verified against GitHub `main`: **2026-11-11**.
+> Repository: https://github.com/Blovikos/artificial-civilization-engine
+
+## 1. What this project is
+
+**Artificial Civilization Engine (ACE)** is a long-term research and engineering project for a persistent simulated world populated by autonomous artificial individuals. The objective is not to generate a scripted story or a collection of chatbots: it is to build the mechanisms from which individual lives, relationships, organizations, economies, cultures, institutions, and eventually civilizations can emerge.
+
+The developer defines initial conditions and world rules, not the inhabitants' predetermined roles, moral alignment, social order, or historical destination.
+
+Core principles:
+- The simulated world is authoritative; model outputs are proposals, never direct world-state mutations.
+- Each inhabitant has bounded, subjective knowledge. They must not receive hidden world state or other inhabitants' private cognition.
+- Personal memories preserve provenance: observed, experienced, reported, inferred, etc.
+- Characters may form, revise, or abandon goals, beliefs, relationships, habits, and social intentions through experience.
+- The world should continue independently of observation.
+- No scripted requirement that society becomes peaceful, democratic, technologically advanced, or any other predetermined form. Conflict, cooperation, crime, institutions, and social change may emerge through rules and actions.
+- Do not claim that simulated inhabitants are conscious. Functional autonomy and memory do not establish subjective experience.
+- LLM providers must remain replaceable. Deterministic domain logic and validation remain authoritative.
+- Start with a modular monolith and measurable experiments; do not prematurely introduce distributed infrastructure or expensive model calls.
+
+Long-term ambition includes a complete biological lifecycle, complex production chains, multiple settlements and states, and potentially populations of thousands. These are research goals, not current capabilities or MVP requirements.
+
+## 2. Current repository state
+
+- Repository: `Blovikos/artificial-civilization-engine` (private GitHub repository).
+- Default branch: `main`.
+- Latest verified commit: `c30023f4ed825aa913fe3cac6885762e834a774d`.
+- Latest verified GitHub Actions run: [42983791818](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/42983791818) — completed successfully for the current `main` commit.
+- The test workflow runs on Python 3.11 and 3.12.
+- Stack: Python, Pydantic, SQLite, pytest; modular monolith.
+- Local development environment: Windows / PowerShell, project path historically `D:\\ase\\v2\\artificial-civilization-engine`, Python virtual environment `.venv`, VS Code and Git.
+
+**Important documentation note:** `docs/ROADMAP.md` and the later sections of `README.md` describe substantial implemented functionality. However, the short status block near the top of README still says “first vertical slice” and “LLM integration not yet added”. Treat that banner as stale; verify implementation against code, specifications, commits, and CI rather than relying on that one line.
+
+## 3. Implemented foundations
+
+The following capabilities are present in the repository. Their exact boundaries and limitations are described in the linked specifications.
+
+### Simulation core
+- Persistent world and character state; SQLite snapshots and event history.
+- Deterministic virtual clock and action-duration accounting.
+- Transactional simulation steps, rollback safety, and action idempotency.
+- Bounded perception: only locally visible objects and accessible exits are exposed.
+- Individual learned spatial maps and navigation over known routes.
+- Physiology foundations: hunger, thirst, energy; food, water, sleep.
+- Physiological goals and a deterministic baseline decision policy.
+
+### Cognition and individual continuity
+- Personal episodic memories and lexical memory retrieval.
+- Evidence-backed beliefs, belief updates, and supersession.
+- Structured action failures and limited failure-aware behavior.
+- Social testimony, source-specific trust updates, and reported memories.
+- Provider-independent dialogue interfaces and persistent conversation sessions.
+- Social motivations and autonomous social initiative.
+- Replaceable provider protocols for several cognition/decision domains; no claim that a production LLM provider is fully integrated by default.
+
+### Social systems
+- Direct co-located communication and relationship continuity.
+- Optional independent participant-specific social reactions.
+- Social conflict identification and later conflict dynamics.
+- Ownership requests and autonomous owner-side responses.
+- Social opportunity discovery, known-route mobility, and mutually assessed encounters.
+- Optional autonomous everyday activity selection and execution.
+- Participant-specific context boundaries: private memories/cognition are not shared with the other participant.
+
+### Biology and physical condition
+- Biological age progression and configurable life stages.
+- Optional individualized physical growth profiles.
+- Optional physical-condition profiles and capability assessment.
+- Exercise exposure, fatigue, recovery, and coarse physical adaptation.
+- These are experimental abstractions, not clinically validated human models.
+- Full reproduction, pregnancy, heredity, disease, and complete life/death lifecycle are not yet established by these foundations.
+
+### Economy, resources, and production
+- Currency wallets using integer minor units.
+- Audited funding, balanced double-entry ledger transfers, and idempotent transactions.
+- Object ownership, inventory stacks, carried versus stored resources, partial transfers, local offers, and purchases.
+- Scenario-defined production recipes, input reservations, virtual-time progress, cancellation, and output creation.
+- These are foundations, not yet a self-sustaining economy: autonomous firms, workforce-dependent output, dynamic prices, supply chains, and organization-level accounting remain incomplete.
+
+### Employment and labor — latest completed major stage
+Implemented in the current `main`:
+- Local job postings, applications, skill-gated hiring, contracts, and termination.
+- Autonomous worker and employer decisions through provider interfaces.
+- Recurring weekly shift templates and persistent shift instances.
+- Attendance based on presence at the workplace during the configured grace window; missed-shift outcomes.
+- Authoritative `work` and unpaid `work_break` actions.
+- Work duration advances shared virtual time and normal time-dependent biological systems.
+- Work intensity adds coarse occupational fatigue.
+- Continuous-work limits and bounded overtime.
+- Work records, contract accrual, shift totals, payroll, balanced ledger entries, events, action results, and world/character snapshots are committed transactionally.
+- Action replay cannot duplicate work or payroll.
+
+Specification: `docs/specifications/LABOR_TIME_SHIFTS_ATTENDANCE_V0.md`.
+
+Known labor limitations:
+- No employer organizations yet.
+- No holiday calendar, timezone database, daylight-saving policy, or rotating/on-call rosters.
+- No proactive prevention or automatic resolution of overlapping contracts and conflicting shifts.
+- Breaks are explicit actions; they are not automatically enforced by the scheduler.
+- Overtime is paid at base rate; no premium multipliers.
+- No taxes, benefits, paid leave, labor-law model, collective bargaining, or labor disputes.
+- Payroll is settled after each work action rather than in a periodic payroll cycle.
+- No task-specific productivity, injury, ergonomic, skill-learning, or production-output model.
+- World scheduling remains sequential, not simultaneous.
+
+## 4. Current development position
+
+The project has moved beyond the original one-person vertical slice. It now has foundations for individual cognition, social interaction, biological progression, resource ownership, markets, production, and employment.
+
+The next major architectural gap is the connection between **organizations, labor, and production**. At present, a character can be employed and paid, and a production process can consume inputs and create outputs, but these mechanisms do not yet form an autonomous enterprise that hires people, schedules work, operates facilities, manages stock, sells output, pays expenses, and can become profitable or fail.
+
+### Proposed next major stage (not yet implemented)
+
+**Organizations & Labor-Driven Production v0**
+
+Treat this as one cohesive stage, not a series of tiny disconnected patches. Candidate scope:
+1. Organization domain model and lifecycle; organizations own accounts, facilities, inventories, job postings, and production assets.
+2. Employer authority moves from an individual character to an organization while retaining individual managers/decision-makers where appropriate.
+3. Organization-level accounting and audited transactions.
+4. Facility/workstation capacity and production jobs that require actual labor input.
+5. Worker task assignment and task progress through authoritative simulation time.
+6. Output depends on completed work, required skills, available inputs, facility capacity, and elapsed time.
+7. Hiring, staffing, wages, shift rosters, and production demand connect through explicit validated rules.
+8. Revenue, operating costs, cash-flow constraints, insolvency, and orderly shutdown/failure foundations.
+9. Autonomous organizational decisions should use bounded, role-appropriate context; organization records must not grant agents unrestricted access to private character memories.
+10. Tests for transactionality, idempotency, resource conservation, payroll, production accounting, and Python 3.11/3.12 CI.
+
+This is a proposed direction, not a promise that every item must fit unchanged. Inspect the current code and architecture first, then define a cohesive stage with explicit boundaries. Do not implement speculative complexity merely to tick every bullet.
+
+## 5. Development workflow and collaboration rules
+
+These are important preferences for future ChatGPT sessions:
+
+1. **Work from the actual GitHub repository.** Before modifying code, fetch the latest `main` versions of relevant files and current blob SHAs. Do not rely only on this document or an old conversation summary.
+2. Use the GitHub integration for repository changes. The user works on Windows locally, but does not want to run local tests after every small package.
+3. Prefer GitHub Actions as the validation gate. Check both Python 3.11 and 3.12. Do not claim CI passed until the actual run is complete and successful.
+4. Make logically cohesive, substantial stages. Combine tightly related mechanisms into a larger working capability instead of releasing one tiny subsystem at a time.
+5. Do not ask the user to choose the next obvious engineering task. Make a reasoned choice and proceed unless a genuine product decision blocks implementation.
+6. Do not send progress narration after every small change. Report after a major stage is complete, with commit, CI result, implemented behavior, and honest limitations.
+7. Keep documentation in sync: relevant specification, README, architecture, and roadmap.
+8. Preserve transactional guarantees, idempotency, bounded knowledge, actor-specific privacy, and authoritative validation as cross-cutting invariants.
+9. Avoid invented commit hashes, test counts, workflow IDs, or implemented capabilities. Verify them.
+10. The user is the sole developer at present, has limited programming experience, and uses AI coding assistance. Prefer clear explanations and practical instructions over assuming deep familiarity with the codebase.
+
+## 6. How to start a new ChatGPT Project
+
+Add this file as a Project source and add the GitHub repository link:
+https://github.com/Blovikos/artificial-civilization-engine
+
+Also add these repository documents as Project sources:
+- `docs/PRODUCT_CHARTER.md`
+- `docs/ARCHITECTURE.md`
+- `docs/ROADMAP.md`
+
+At the start of a new development session, inspect the current repository state and this progress file. The repository code and current specifications take precedence over this handoff if they disagree. Update this file after each major completed stage so it remains a useful handoff rather than a stale changelog.
