@@ -30,6 +30,8 @@ class WorkSchedule(ACEModel):
     start_seconds_of_day: int = Field(default=9 * 3600, ge=0, le=86399)
     duration_seconds: int = Field(default=8 * 3600, ge=1, le=24 * 3600)
     break_duration_seconds: int = Field(default=3600, ge=0, le=6 * 3600)
+    minimum_break_seconds: int = Field(default=15 * 60, ge=1, le=2 * 3600)
+    max_continuous_work_seconds: int = Field(default=4 * 3600, ge=1, le=24 * 3600)
     overtime_limit_seconds: int = Field(default=0, ge=0, le=6 * 3600)
     grace_period_seconds: int = Field(default=15 * 60, ge=0, le=6 * 3600)
 
@@ -68,6 +70,7 @@ class WorkShift(ACEModel):
     worked_seconds: int = Field(default=0, ge=0)
     break_seconds: int = Field(default=0, ge=0)
     overtime_seconds: int = Field(default=0, ge=0)
+    continuous_work_seconds: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def validate_shift(self):
