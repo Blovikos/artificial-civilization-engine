@@ -8,9 +8,9 @@ The developer defines the initial conditions and the rules of the world. The dev
 
 ## Project status
 
-**Stage:** Engineering foundation / pre-prototype  
-**Version:** 0.1 (foundational documentation)  
-**Implementation status:** Not yet implemented
+**Stage:** Domain foundation / early prototype  
+**Version:** 0.1  
+**Implementation status:** Initial domain schemas and SQLite persistence adapter added; simulation loop not yet implemented
 
 This repository deliberately starts with a narrow technical foundation. The first prototype is an experiment, not a reduction of the long-term vision.
 
@@ -47,8 +47,10 @@ Initially this may involve one inhabitant and a deliberately small environment. 
 - `docs/ARCHITECTURE.md` — logical architecture and simulation flow.
 - `docs/ROADMAP.md` — staged development plan.
 - `docs/decisions/` — architecture decision records.
-- `app/` — application code (initial skeleton).
-- `tests/` — automated tests.
+- `app/domain/` — validated domain schemas for worlds, characters, memories, goals, beliefs, relationships, events, and action proposals.
+- `app/persistence/` — initial SQLite snapshot, event, and personal-memory storage.
+- `app/` — application code.
+- `tests/` — automated tests for domain validation and persistence.
 
 ## Development philosophy
 
