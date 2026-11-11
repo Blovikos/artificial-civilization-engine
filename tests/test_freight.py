@@ -126,6 +126,10 @@ def test_carrier_driver_must_be_employed_present_and_know_route(tmp_path):
     f=freight_world(tmp_path)
     a=propose(f)
     f["engine"].accept(a.agreement_id,"buyer",f["now"])
+    intruder=f["people"][3]
+    intruder.known_exits={"town":["elsewhere"]}
+    intruder.known_location_ids=["town","elsewhere"]
+    f["store"].save_character(intruder)
     with pytest.raises(FreightError,match="carrier employment"):
         f["engine"].dispatch(a.agreement_id,"intruder",f["now"])
     f["driver"].known_exits={}
