@@ -5,6 +5,7 @@ from app.domain.models import CharacterState, WorldState
 from app.simulation.engine import SimulationEngine, SimulationStep
 from app.simulation.social_scheduler import SocialScheduleResult, SocialScheduler
 from app.simulation.social_mobility import SocialMobilityResult, SocialMobilityScheduler
+from app.simulation.daily_activities import DailyActivityResult, DailyActivityScheduler
 from app.simulation.ownership_response import (
     OwnershipResponseScheduleResult,
     OwnershipResponseScheduler,
@@ -18,6 +19,7 @@ class WorldTickResult:
     social_results: list[SocialScheduleResult]
     ownership_response_results: list[OwnershipResponseScheduleResult] = field(default_factory=list)
     social_mobility_results: list[SocialMobilityResult] = field(default_factory=list)
+    daily_activity_results: list[DailyActivityResult] = field(default_factory=list)
 
 
 class WorldSimulationScheduler:
@@ -29,11 +31,13 @@ class WorldSimulationScheduler:
         social_scheduler: SocialScheduler | None = None,
         ownership_response_scheduler: OwnershipResponseScheduler | None = None,
         social_mobility_scheduler: SocialMobilityScheduler | None = None,
+        daily_activity_scheduler: DailyActivityScheduler | None = None,
     ):
         self.engine = engine
         self.social_scheduler = social_scheduler
         self.ownership_response_scheduler = ownership_response_scheduler
         self.social_mobility_scheduler = social_mobility_scheduler
+        self.daily_activity_scheduler = daily_activity_scheduler
         self._next_character_id_by_world: dict[str, str | None] = {}
         self._loaded_world_ids: set[str] = set()
 
@@ -70,4 +74,10 @@ class WorldSimulationScheduler:
             self.social_mobility_scheduler.run_cycle(world, characters)
             if self.social_mobility_scheduler else []
         )
-        return WorldTickResult(actor.character_id, step, social, ownership_responses, mobility)
+        daily_activities = (
+            self.daily_activity_scheduler.run_cycle(world, characters)
+            if self.daily_activity_scheduler else []
+        )
+        return WorldTickResult(
+            actor.character_id, step, social, ownership_responses, mobility, daily_activities
+        )
