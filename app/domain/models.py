@@ -46,6 +46,9 @@ class EventType(str, Enum):
     ACTION_REJECTED = "action.rejected"
     ACTION_EXECUTED = "action.executed"
     MEMORY_RECORDED = "memory.recorded"
+    GOAL_CREATED = "goal.created"
+    GOAL_UPDATED = "goal.updated"
+    GOAL_COMPLETED = "goal.completed"
 
 
 class Location(ACEModel):
@@ -106,6 +109,10 @@ class Goal(ACEModel):
     priority: float = Field(default=0.5, ge=0.0, le=1.0)
     created_at: datetime = Field(default_factory=utc_now)
     target_conditions: dict[str, Any] = Field(default_factory=dict)
+    category: str = "general"
+    source: str = "self_generated"
+    reason: str = ""
+    updated_at: datetime = Field(default_factory=utc_now)
 
 
 class Relationship(ACEModel):
