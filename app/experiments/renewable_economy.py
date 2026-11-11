@@ -250,7 +250,8 @@ def main():
         "individual_households":report["individual_households"],
         "voluntary_work_declines":sum(d["voluntary_work_declines"] for d in report["daily"]),
         "disciplinary_warnings":sum(d["disciplinary_warnings"] for d in report["daily"]),
-        "disciplinary_dismissals":sum(d["disciplinary_dismissals"] for d in report["daily"])},indent=2))
+        "disciplinary_dismissals":sum(d["disciplinary_dismissals"] for d in report["daily"]),
+        "enforce_attendance":report["enforce_attendance"]},indent=2))
 
 
 if __name__=="__main__":
