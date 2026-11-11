@@ -664,6 +664,56 @@ class EconomicEngine:
             ).fetchall()
         return [ResourceStack.model_validate_json(row["stack_json"]) for row in rows]
 
+    def claim_resource(
+        self, world_id: str, character_id: str, stack_id: str
+    ) -> ResourceStack:
+        """Pick up an unowned resource stack at the character's current location."""
+        with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT stack_json FROM resource_stacks WHERE stack_id = ? AND world_id = ?",
+                (stack_id, world_id),
+            ).fetchone()
+            if row is None:
+                raise EconomicError("Resource stack does not exist in this world.")
+            stack = ResourceStack.model_validate_json(row["stack_json"])
+            if stack.owner_character_id is not None:
+                raise EconomicError("Resource stack already has an owner.")
+            character_row = connection.execute(
+                "SELECT state_json FROM character_snapshots WHERE character_id = ? AND world_id = ?",
+                (character_id, world_id),
+            ).fetchone()
+            if character_row is None:
+                raise EconomicError("Character must be persisted in this world.")
+            from app.domain.models import CharacterState
+            character = CharacterState.model_validate_json(character_row["state_json"])
+            if character.body.location_id != stack.location_id:
+                raise EconomicError("Character must be at the resource location to claim it.")
+            world_row = connection.execute(
+                "SELECT state_json FROM world_snapshots WHERE world_id = ?", (world_id,)
+            ).fetchone()
+            if world_row is None:
+                raise EconomicError("World snapshot is missing.")
+            now = WorldState.model_validate_json(world_row["state_json"]).simulation_time
+            claimed = ResourceStack.model_validate({
+                **stack.model_dump(mode="python"),
+                "owner_character_id": character_id, "is_carried": True,
+                "updated_at": now,
+            })
+            connection.execute(
+                """UPDATE resource_stacks
+                   SET owner_character_id = ?, is_carried = 1, stack_json = ?
+                   WHERE stack_id = ? AND owner_character_id IS NULL""",
+                (character_id, claimed.model_dump_json(), stack_id),
+            )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=world_id, event_type=EventType.RESOURCE_STACK_CLAIMED,
+                occurred_at=now, actor_character_id=character_id,
+                location_id=stack.location_id,
+                payload={"stack_id": stack_id, "quantity": stack.quantity, "unit": stack.unit},
+            ))
+            return claimed
+
     def transfer_resource(
         self, world_id: str, giver_character_id: str, receiver_character_id: str,
         stack_id: str, quantity: int,
