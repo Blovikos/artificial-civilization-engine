@@ -1,3 +1,5 @@
+> **HISTORICAL RUNBOOK:** This document describes the former OpenRouter/NVIDIA Nemotron experiments. The active provider is now RouterAI and uses a **separate** API key and non-thinking paid model. See [current RouterAI runbook](ROUTERAI_PAID_RUNBOOK.md). None of the old OpenRouter CLI commands below applies unchanged to the current router.
+
 # Running ACE's civilization experiment with OpenRouter (Nemotron)
 
 The runtime has two **explicitly selected** modes: offline deterministic decisions (default) and optional network decisions from NVIDIA Nemotron via OpenRouter. No secret is stored in the repository, logs, SQLite world data, or output manifests.

@@ -344,3 +344,8 @@ As of November 11, 2026, ACE's optional OpenRouter integration defaults to `nvid
 
 
 **Ultra endpoint diagnosis:** The first manual Nemotron 3 Ultra smoke returned two empty completions (no valid model decision). ACE now supports a single budgeted reasoning-disabled retry on empty output, with only allow-listed finish status and reported token-count telemetry. The feature is covered by fake-client tests; a successful real-provider rerun has not yet been verified. See [Nemotron runbook](docs/experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
+
+
+### RouterAI paid provider (current)
+
+ACE's optional enterprise LLM now uses **[RouterAI](https://routerai.ru)** at `https://routerai.ru/api/v1`, with **`qwen/qwen3-30b-a3b-instruct-2507`** as the inexpensive, non-thinking default. `--provider routerai --llm-model <MODEL_ID>` selects another paid model (including `google/gemma-4-31b-it` or `deepseek/deepseek-v3.2`) without modifying the engine. The old CLI option `--provider openrouter` is a compatibility alias to RouterAI; it no longer contacts OpenRouter. Supply a separate `ROUTERAI_API_KEY` only when intentionally invoking paid inference. Old keys and NVIDIA-only routing are not reused. Manual CI workflows choose the model and cap paid calls; all push/PR tests remain offline. See [RouterAI paid runbook](docs/experiments/ROUTERAI_PAID_RUNBOOK.md). Older Nemotron references are historical experiment notes, not the active default.

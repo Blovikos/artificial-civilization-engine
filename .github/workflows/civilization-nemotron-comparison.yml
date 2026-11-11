@@ -1,24 +1,20 @@
-name: Civilization v2 Nemotron 3 Ultra comparison (manual or one-shot)
+name: Civilization v2 RouterAI paid model comparison (manual)
 
 on:
-  # One-time explicit rollout marker. Other main pushes cannot call OpenRouter.
-  push:
-    branches: [main]
-    paths:
-      - .github/experiment-triggers/civilization-nemotron-seed77-v1.txt
+  # Paid calls must never be triggered by a push or PR.
   workflow_dispatch:
     inputs:
       max_calls:
-        description: "Maximum OpenRouter requests, including one optional format repair"
+        description: "Maximum RouterAI requests, including one optional format repair"
         required: true
-        default: "5"
+        default: "3"
         type: choice
         options:
           - "3"
           - "5"
           - "10"
       seed:
-        description: "Use the same seed for the offline baseline and real Nemotron run"
+        description: "Use the same seed for the offline baseline and real RouterAI model run"
         required: true
         default: "77"
         type: choice
@@ -26,6 +22,16 @@ on:
           - "77"
           - "42"
           - "123"
+
+      model:
+        description: "RouterAI paid model for the matched seven-day experiment"
+        required: true
+        default: "qwen/qwen3-30b-a3b-instruct-2507"
+        type: choice
+        options:
+          - "qwen/qwen3-30b-a3b-instruct-2507"
+          - "google/gemma-4-31b-it"
+          - "deepseek/deepseek-v3.2"
 
 permissions:
   contents: read
@@ -36,7 +42,7 @@ concurrency:
 
 jobs:
   integrated-comparison:
-    name: 7-day baseline vs Nemotron 3 Ultra (Python 3.11)
+    name: 7-day baseline vs RouterAI paid model (Python 3.11)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -49,10 +55,10 @@ jobs:
       - name: Check secret exists without logging it
         shell: bash
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ROUTERAI_API_KEY: ${{ secrets.ROUTERAI_API_KEY }}
         run: |
-          if [[ -z "$OPENROUTER_API_KEY" ]]; then
-            echo "::error::OPENROUTER_API_KEY is not available."
+          if [[ -z "$ROUTERAI_API_KEY" ]]; then
+            echo "::error::ROUTERAI_API_KEY is not available."
             exit 1
           fi
       - name: Matched seven-day deterministic baseline
@@ -62,17 +68,17 @@ jobs:
             --ticks-per-day 12 --integrated-economy --provider deterministic \
             --database "${{ runner.temp }}/civ-baseline.sqlite3" \
             --output "${{ runner.temp }}/civ-baseline-report"
-      - name: Matched seven-day OpenRouter Nemotron experiment
+      - name: Matched seven-day RouterAI paid model experiment
         env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ROUTERAI_API_KEY: ${{ secrets.ROUTERAI_API_KEY }}
         run: |
           python -m app.experiments.civilization \
             --seed "${{ inputs.seed || '77' }}" --days 7 --residents 40 --enterprises 8 \
-            --ticks-per-day 12 --integrated-economy --provider openrouter \
-            --llm-max-calls "${{ inputs.max_calls || '5' }}" --llm-max-tokens 40000 \
+            --ticks-per-day 12 --integrated-economy --provider routerai --llm-model "${{ inputs.model }}" \
+            --llm-max-calls "${{ inputs.max_calls || '3' }}" --llm-max-tokens 15000 \
             --require-llm-decisions \
-            --database "${{ runner.temp }}/civ-nemotron.sqlite3" \
-            --output "${{ runner.temp }}/civ-nemotron-report"
+            --database "${{ runner.temp }}/civ-routerai.sqlite3" \
+            --output "${{ runner.temp }}/civ-routerai-report"
       - name: Compare sanitized experiment metrics
         if: always()
         shell: bash
@@ -83,11 +89,12 @@ jobs:
           import os
           root=Path(os.environ["RUNNER_TEMP"])
           reports={}
-          for label in ("baseline","nemotron"):
+          for label in ("baseline","routerai"):
               path=root/f"civ-{label}-report"/"manifest.json"
               if path.exists():
                   data=json.loads(path.read_text())
                   reports[label]={
+                      "provider_model":data.get("provider_model"),
                       "actual_virtual_days":data.get("actual_virtual_days"),
                       "work":data.get("integrated_work_outcomes"),
                       "completed_production_orders":data.get("final",{}).get("completed_production_orders"),
@@ -104,12 +111,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: civ-nemotron-comparison-${{ github.run_id }}
+          name: civ-routerai-comparison-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/civ-baseline-report/manifest.json
             ${{ runner.temp }}/civ-baseline-report/daily_metrics.csv
-            ${{ runner.temp }}/civ-nemotron-report/manifest.json
-            ${{ runner.temp }}/civ-nemotron-report/daily_metrics.csv
+            ${{ runner.temp }}/civ-routerai-report/manifest.json
+            ${{ runner.temp }}/civ-routerai-report/daily_metrics.csv
             ${{ runner.temp }}/civ-comparison-summary.json
           if-no-files-found: warn
           retention-days: 14

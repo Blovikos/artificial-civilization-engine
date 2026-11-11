@@ -154,3 +154,7 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [x] Voluntary local livelihood attendance v1 and market-intent cues merged (PR #13); provisioned scenario with finite local eat/drink, resource audits and calibrated virtual action duration merged (PRs #14–15).
 - [x] Matched seed-77 seven-day trial showed 8 → 16 paid productions, 44 → 0 worker absence, but 0 actual commutes and increased manager absenteeism. See [field results](experiments/ANALYSIS_LIVELIHOOD_SEED77_7D.md).
 - [ ] Autonomous manager return, personally learned multi-hop commuting, adequate rest and actually paid/replenished nutrition; multi-seed 90-day sustainability evaluation remains open.
+
+
+- [ ] RouterAI paid-provider migration: separate secret, non-thinking Qwen3 Instruct default, per-run selectable Gemma/DeepSeek, manual-only paid workflows. Under CI review; historical OpenRouter experiments remain distinct.
+- [ ] Matched-cost multi-model benchmarking of truthful, actionable enterprise decisions and long-run agent sustainability. Do not equate paid LLM response validity with increased productivity.
