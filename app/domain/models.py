@@ -114,6 +114,12 @@ class EventType(str, Enum):
     ENTERPRISE_STATUS_CHANGED = "enterprise.status_changed"
     ORGANIZATION_SHIPMENT_DISPATCHED = "organization.shipment_dispatched"
     ORGANIZATION_SHIPMENT_DELIVERED = "organization.shipment_delivered"
+    FREIGHT_OFFERED = "freight.offered"
+    FREIGHT_FUNDED = "freight.funded"
+    FREIGHT_DISPATCHED = "freight.dispatched"
+    FREIGHT_DELIVERED = "freight.delivered"
+    FREIGHT_CANCELLED = "freight.cancelled"
+    FREIGHT_DEFAULTED = "freight.defaulted"
 
 
 class Location(ACEModel):

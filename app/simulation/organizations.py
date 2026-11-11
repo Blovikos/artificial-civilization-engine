@@ -208,7 +208,15 @@ class OrganizationEngine:
                         ).fetchall()
                         offered=sum(EnterpriseOffer.model_validate_json(row["offer_json"]).remaining_quantity
                                     for row in offer_rows)
-                    take=min(max(s.quantity-int(reserved)-offered,0),remaining)
+                    freight=0
+                    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='freight_agreements'").fetchone():
+                        from app.domain.freight import FreightAgreement
+                        contracts=c.execute(
+                            "SELECT agreement_json FROM freight_agreements WHERE status IN ('offered','funded')"
+                        ).fetchall()
+                        freight=sum(a.quantity for row in contracts
+                            if (a:=FreightAgreement.model_validate_json(row["agreement_json"])).stack_id==s.stack_id)
+                    take=min(max(s.quantity-int(reserved)-offered-freight,0),remaining)
                     if take:reserves.append((s.stack_id,take));remaining-=take
                     if not remaining:break
                 if remaining:raise OrganizationError("Insufficient unreserved organization stock: "+req.resource_type)

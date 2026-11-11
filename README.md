@@ -294,3 +294,8 @@ Organization managers can create local offers from production stock; residents o
 ## Supply chain and inter-facility logistics
 
 Organizations can plan recipe-specific resource shortages, purchase locally offered stock within treasury limits, and dispatch resource quantities between their own facilities over personally learned, authoritative world routes. Cargo exists as persisted in-transit stock until virtual-time arrival; deliveries and dispatches are transactional and idempotent. See [Supply Chain & Logistics v1](docs/specifications/SUPPLY_CHAIN_LOGISTICS_V1.md). This does not yet support remote inter-organization purchases or real vehicle transport.
+
+
+## Remote enterprise trade and freight agreements
+
+Independent organizations can negotiate remote, escrow-funded trade with identified carriers. Seller stock remains reserved until dispatch, a real carrier employee must be present and know a valid route, and buyer stock and merchant/carrier settlements occur only after virtual transit. Undispatched funded agreements default with automatic escrow refunds. This remains an abstract carrier assignment rather than physical vehicle/driver travel. See [Inter-Enterprise Freight v1](docs/specifications/INTER_ENTERPRISE_FREIGHT_V1.md). An eventual full-world experiment is specified in [Civilization Integration Experiment v1](docs/experiments/CIVILIZATION_INTEGRATION_EXPERIMENT_V1.md); it is not yet implemented or executed.

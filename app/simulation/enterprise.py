@@ -90,7 +90,15 @@ class EnterpriseEngine:
             "SELECT offer_json FROM enterprise_offers WHERE stack_id=? AND status='active'",
             (stack_id,),
         ).fetchall()
-        return int(production) + sum(
+        freight=0
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='freight_agreements'").fetchone():
+            from app.domain.freight import FreightAgreement, FreightStatus
+            contracts=c.execute(
+                "SELECT agreement_json FROM freight_agreements WHERE status IN ('offered','funded')",
+            ).fetchall()
+            freight=sum(a.quantity for row in contracts
+                if (a:=FreightAgreement.model_validate_json(row["agreement_json"])).stack_id==stack_id)
+        return int(production) + freight + sum(
             EnterpriseOffer.model_validate_json(row["offer_json"]).remaining_quantity
             for row in offers
         )
@@ -347,13 +355,30 @@ class EnterpriseEngine:
         sums={"sales_minor":0,"procurement_minor":0,"operating_cost_minor":0,
               "payroll_minor":0,"other_inflow_minor":0,"other_outflow_minor":0}
         net=0
+        cached_freight={}
         for row in rows:
             tx=EconomicTransaction.model_validate_json(row["transaction_json"])
             inbound=tx.credit_account_id==account.account_id
             net+=tx.amount_minor if inbound else -tx.amount_minor
-            if tx.kind=="enterprise_sale" and inbound:
+            if tx.kind=="freight_escrow" and not inbound:
+                # Buyer prepays goods and delivery service once; released escrow is
+                # not another debit from the buyer's account.
+                freight=cached_freight.get(tx.reference_id)
+                if freight is None:
+                    with self.store._connect() as lookup:
+                        contract=lookup.execute(
+                            "SELECT agreement_json FROM freight_agreements WHERE agreement_id=?",
+                            (tx.reference_id,),
+                        ).fetchone()
+                    from app.domain.freight import FreightAgreement
+                    freight=FreightAgreement.model_validate_json(contract["agreement_json"])
+                    cached_freight[tx.reference_id]=freight
+                sums["procurement_minor"]+=freight.goods_price_minor
+                sums["other_outflow_minor"]+=freight.freight_fee_minor
+                continue
+            if tx.kind in {"enterprise_sale","freight_goods"} and inbound:
                 label="sales_minor"
-            elif tx.kind=="enterprise_sale":
+            elif tx.kind in {"enterprise_sale","freight_goods"}:
                 label="procurement_minor"
             elif tx.kind=="enterprise_operating_expense" and not inbound:
                 label="operating_cost_minor"

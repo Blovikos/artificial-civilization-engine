@@ -239,3 +239,8 @@ A location-bounded enterprise marketplace sells organization-owned stock to othe
 ## Supply chain and inter-facility logistics
 
 Production input plans compare recipe requirements against physically available, unreserved facility stock; inbound shipments are separately accounted for and cannot start production before arrival. Manager-initiated transfers use only routes in that manager's learned map and verify each edge against authoritative world topology. Dispatch removes local stock into a persisted in-transit record; a virtual-time scheduler atomically delivers cargo to a receiving facility, with idempotent replay. Local shortages can trigger bounded purchases through the existing enterprise marketplace. See [Supply Chain & Logistics v1](specifications/SUPPLY_CHAIN_LOGISTICS_V1.md).
+
+
+## Inter-enterprise contracted remote freight
+
+An identified seller manager reserves organization stock in a remote trade agreement. An identified buyer manager explicitly prepays the seller price and separately specified carrier service fee into dedicated economic escrow. A legitimately employed carrier driver must be present at origin and know the authoritative route; dispatch withdraws stock into contract custody. Due virtual-time settlement creates buyer-owned stock and disburses escrow to seller/carrier atomically; pre-dispatch default refunds the buyer. Resource reservations are unified with active local offers and production orders. No provider receives a global map or private cognition. See [Remote Trade & Freight v1](specifications/INTER_ENTERPRISE_FREIGHT_V1.md). Full-world stress protocol: [Civilization Integration Experiment v1](experiments/CIVILIZATION_INTEGRATION_EXPERIMENT_V1.md).

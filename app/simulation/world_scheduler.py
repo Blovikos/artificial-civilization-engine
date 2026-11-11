@@ -15,6 +15,8 @@ from app.simulation.autonomous_labor import AutonomousLaborScheduler, LaborSched
 from app.simulation.enterprise_scheduler import AutonomousEnterpriseScheduler, EnterpriseScheduleResult
 from app.simulation.supply_chain import SupplyChainEngine
 from app.domain.supply_chain import OrganizationShipment
+from app.domain.freight import FreightAgreement
+from app.simulation.freight import FreightEngine
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,7 @@ class WorldTickResult:
     labor_results: list[LaborScheduleResult] = field(default_factory=list)
     enterprise_results: list[EnterpriseScheduleResult] = field(default_factory=list)
     shipment_results: list[OrganizationShipment] = field(default_factory=list)
+    freight_results: list[FreightAgreement] = field(default_factory=list)
 
 
 class WorldSimulationScheduler:
@@ -45,6 +48,7 @@ class WorldSimulationScheduler:
         labor_scheduler: AutonomousLaborScheduler | None = None,
         enterprise_scheduler: AutonomousEnterpriseScheduler | None = None,
         supply_chain_engine: SupplyChainEngine | None = None,
+        freight_engine: FreightEngine | None = None,
     ):
         self.engine = engine
         self.social_scheduler = social_scheduler
@@ -55,6 +59,7 @@ class WorldSimulationScheduler:
         self.labor_scheduler = labor_scheduler
         self.enterprise_scheduler = enterprise_scheduler
         self.supply_chain_engine = supply_chain_engine
+        self.freight_engine = freight_engine
         if labor_scheduler is not None:
             labor_scheduler.simulation_engine = engine
             engine.employment_engine = labor_scheduler.employment
@@ -116,8 +121,10 @@ class WorldSimulationScheduler:
                               if self.enterprise_scheduler else [])
         shipment_results = (self.supply_chain_engine.advance_world(world.world_id, world.simulation_time)
                             if self.supply_chain_engine else [])
+        freight_results = (self.freight_engine.advance_world(world.world_id, world.simulation_time)
+                           if self.freight_engine else [])
         return WorldTickResult(
             actor.character_id, step, social, ownership_responses, mobility,
             daily_activities, production_results, labor_results, enterprise_results,
-            shipment_results
+            shipment_results, freight_results
         )

@@ -180,3 +180,8 @@ The implementation stage adds local enterprise listings and procurement, quantit
 ## 9. Supply Chain & Logistics v1 — merged, validated
 
 Adds resource-demand planning for recipe batches, unreserved stock and inbound accounting, bounded local procurement, causal inter-facility shipment dispatch over manager-known and world-valid routes, transit custody and due delivery from the optional world scheduler. See `docs/specifications/SUPPLY_CHAIN_LOGISTICS_V1.md`. This is not a remote trade or transport-economy simulator; vehicle labor, inter-firm freight and sophisticated financial obligations remain deferred. Merged through PR #4 in commit `2505f78d3f206f413259776302d94c3b04207621`. GitHub Actions PR run `43005128923` completed successfully: 268 passed each on Python 3.11 and 3.12. Next cohesive stage should address staffed freight/logistics contracts, inter-enterprise remote trade and executable financial obligations while retaining bounded knowledge and transactionality.
+
+
+## 10. Inter-Enterprise Freight & Contractual Delivery v1 — in development
+
+Implements explicit seller proposals, remote buyer acceptance, full-price+freight escrow, carrier-employee dispatch with actor-known route verification, causal in-transit inventory, due seller/carrier payout, pre-dispatch deadline default and refund. Tests cover conserved inventory, balanced monetary settlement, authorization and replays. Specification: `docs/specifications/INTER_ENTERPRISE_FREIGHT_V1.md`. A separate full civilization integration experiment is planned at `docs/experiments/CIVILIZATION_INTEGRATION_EXPERIMENT_V1.md`; it has not yet run. CI and merge required before calling this stage finished.
