@@ -66,6 +66,8 @@ class EventType(str, Enum):
     RELATIONSHIP_UPDATED = "social.relationship_updated"
     SOCIAL_INTERACTION_RECORDED = "social.interaction_recorded"
     SOCIAL_CONFLICT_IDENTIFIED = "social.conflict_identified"
+    SOCIAL_CONFLICT_UPDATED = "social.conflict_updated"
+    SOCIAL_CONFLICT_RESOLVED = "social.conflict_resolved"
 
 
 class Location(ACEModel):
@@ -110,14 +112,31 @@ class SocialConflictStatus(str, Enum):
     ABANDONED = "abandoned"
 
 
+class ConflictResolutionState(str, Enum):
+    UNAWARE = "unaware"
+    ONGOING = "ongoing"
+    RESOLVED = "resolved"
+    WITHDRAWN = "withdrawn"
+
+
 class ConflictPerspective(ACEModel):
-    """One participant's private interpretation of a shared conflict episode."""
+    """One participant's private, evolving interpretation of a shared conflict."""
 
     participant_character_id: str
     perceives_conflict: bool
     perceived_severity: float = Field(default=0.0, ge=0.0, le=1.0)
+    tension: float = Field(default=0.0, ge=0.0, le=1.0)
+    resolution_state: ConflictResolutionState = ConflictResolutionState.UNAWARE
     stance: str = Field(default="", max_length=500)
     private_note: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def validate_perception_state(self):
+        if not self.perceives_conflict and self.tension != 0.0:
+            raise ValueError("A participant who does not perceive conflict must have zero tension.")
+        if self.perceives_conflict and self.resolution_state == ConflictResolutionState.UNAWARE:
+            self.resolution_state = ConflictResolutionState.ONGOING
+        return self
 
 
 class SocialConflict(ACEModel):
