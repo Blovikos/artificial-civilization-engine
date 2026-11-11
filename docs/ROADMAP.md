@@ -40,6 +40,7 @@ Expand to a handful of inhabitants:
 - [x] direct-observation ownership awareness with evidence-backed, revisable beliefs;
 - [x] persistent ownership requests with explicit owner acceptance or refusal;
 - [x] optional owner-side autonomous response decisions with private bounded context, defer/decline/accept outcomes, and persisted cooldown scheduling;
+- [x] optional asymmetric social reactions to ownership outcomes, with independent participant assessments and atomic relationship persistence;
 - initiative, refusal, and silence;
 - memory of interactions;
 - independent goals and conflicting interests.
