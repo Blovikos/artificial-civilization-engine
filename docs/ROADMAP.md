@@ -145,3 +145,7 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [x] First long-running seed-77 civilization evaluation executed; uncovered critical virtual-time discrepancy (90 requested reporting intervals = 355.009 virtual days), low work opportunity rate and finite nonrenewable inputs. See [long-run findings](experiments/ANALYSIS_SEED77_90D.md).
 - [ ] Correct authoritative clock-based experiment horizon, add cause-specific inactivity diagnostics and manual bounded OpenRouter-vs-deterministic seven-day comparison (under CI review).
 - [ ] Subsequent multi-seed 90-day *actual calendar-time* evaluation, endogenous supply and demand, transport, social behavior and production reinvestment.
+
+
+- [ ] Voluntary workplace attendance & economic intent v1 (implementation under CI review): scenario-level individual choices based on personal wage/needs/schedule and known routes, plus nonbinding local opportunity cues for enterprise LLM decisions.
+- [ ] Extend beyond scenario scaffolding to negotiated work/life preferences, wage utility learning, persistent personal daily planning and multi-seed 90-day trials with paid labor and AI strategy comparison.
