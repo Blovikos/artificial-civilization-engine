@@ -12,6 +12,7 @@ from app.simulation.ownership_response import (
 )
 from app.simulation.production import ProductionEngine, ProductionOrder
 from app.simulation.autonomous_labor import AutonomousLaborScheduler, LaborScheduleResult
+from app.simulation.enterprise_scheduler import AutonomousEnterpriseScheduler, EnterpriseScheduleResult
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class WorldTickResult:
     daily_activity_results: list[DailyActivityResult] = field(default_factory=list)
     production_results: list[ProductionOrder] = field(default_factory=list)
     labor_results: list[LaborScheduleResult] = field(default_factory=list)
+    enterprise_results: list[EnterpriseScheduleResult] = field(default_factory=list)
 
 
 class WorldSimulationScheduler:
@@ -38,6 +40,7 @@ class WorldSimulationScheduler:
         daily_activity_scheduler: DailyActivityScheduler | None = None,
         production_engine: ProductionEngine | None = None,
         labor_scheduler: AutonomousLaborScheduler | None = None,
+        enterprise_scheduler: AutonomousEnterpriseScheduler | None = None,
     ):
         self.engine = engine
         self.social_scheduler = social_scheduler
@@ -46,6 +49,7 @@ class WorldSimulationScheduler:
         self.daily_activity_scheduler = daily_activity_scheduler
         self.production_engine = production_engine
         self.labor_scheduler = labor_scheduler
+        self.enterprise_scheduler = enterprise_scheduler
         if labor_scheduler is not None:
             labor_scheduler.simulation_engine = engine
             engine.employment_engine = labor_scheduler.employment
@@ -103,7 +107,9 @@ class WorldSimulationScheduler:
                     world.world_id, elapsed_seconds, world.simulation_time,
                     f"world-tick:{world.simulation_tick}",
                 )
+        enterprise_results = (self.enterprise_scheduler.run_cycle(world, characters)
+                              if self.enterprise_scheduler else [])
         return WorldTickResult(
             actor.character_id, step, social, ownership_responses, mobility,
-            daily_activities, production_results, labor_results
+            daily_activities, production_results, labor_results, enterprise_results
         )
