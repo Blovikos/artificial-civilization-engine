@@ -39,3 +39,8 @@ The workplace opportunity policy is deterministic and **scenario-defined**, not 
 The workflow `.github/workflows/civilization-integration-v2.yml` is manually dispatched with a seed (42, 77 or 123) and a horizon of 7, 30 or 90 virtual days. It uses 40 residents, eight organizations and 12 ticks/day with no LLM calls or secret. Reports are uploaded as `manifest.json` and `daily_metrics.csv`. Successful completion proves tested invariants, not sustainable autonomous social behavior. A 90-day run is not claimed until the manual workflow actually completes.
 
 Resource conservation is audited per `resource_type:unit` in addition to aggregate totals, including in-transit goods and recipe-specific consumed and produced materials.
+
+
+## Clock-corrected horizon and paired provider evaluation
+
+The old fixed-count scheduler loop was a clock-label approximation: action duration is variable, and explicit work actions also advance the world's time. The seed-77 run requested 90 days but advanced 355.009 virtual days. The corrected integrated experiment checks the authoritative world clock against its target, records calendar checkpoints, restarts at the actual midpoint, and enforces a tick safety cap. It classifies why each scheduled paid-work opportunity was skipped rather than attributing all inactivity to an inferred cause. The manual-only Nemotron comparison runs a matched 7-day deterministic and live-provider experiment with the same seed and bounded 3/5/10 API attempts. It exposes only aggregate metrics, not prompt data or keys. [Read the initial findings](ANALYSIS_SEED77_90D.md).
