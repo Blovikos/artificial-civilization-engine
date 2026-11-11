@@ -249,3 +249,8 @@ An identified seller manager reserves organization stock in a remote trade agree
 ## Headless civilization experiment and optional model adapter
 
 The experiment runner uses existing SQLiteStore, WorldSimulationScheduler, EnterpriseEngine, FinanceEngine, FreightEngine and SupplyChainEngine. It initializes a scenario via audited domain operations, persists daily metrics, independently audits ledger completeness and money/stock invariants, and reconstructs state from SQLite halfway through. Offline mode is default. The optional OpenRouter adapter implements the existing EnterpriseDecisionProvider boundary, receives only EnterpriseRequest and sends structured proposals through the same validators. Model continuation data remains in memory only, never in durable actor records. Credentials are environment-only. See [Nemotron runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
+
+
+## Experiment v2: authoritative staffing and recipe accounting
+
+A scenario-level deterministic opportunity provider (not hidden omniscient cognition) uses persistent employer/worker contracts, actual observed co-location and local stock availability to propose work actions through the real SimulationEngine. Work, wages, physiology and production stock conversion share normal transaction boundaries; independent daily audit reconciles aggregate stock changes against each completed recipe's declared inputs/outputs. The existing WorldSimulationScheduler remains responsible for normal inhabitant ticks and optional enterprise/loan/freight services. See [Civilization Integration v2](experiments/CIVILIZATION_INTEGRATION_V2.md).
