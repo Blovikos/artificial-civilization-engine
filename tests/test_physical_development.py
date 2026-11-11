@@ -70,6 +70,10 @@ def test_invalid_physical_measurements_are_rejected():
         BodyState(location_id="room", height_cm=0)
     with pytest.raises(ValidationError):
         PhysicalDevelopmentProfile(adult_height_cm=0)
+    with pytest.raises(ValidationError):
+        PhysicalDevelopmentProfile(birth_height_cm=60, adult_height_cm=55)
+    with pytest.raises(ValidationError):
+        PhysicalDevelopmentProfile(birth_weight_kg=5, adult_weight_kg=4)
 
 
 def test_simulation_step_persists_physical_development_for_all_inhabitants(tmp_path):
