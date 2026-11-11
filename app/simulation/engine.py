@@ -308,13 +308,13 @@ class ActionExecutor:
             return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
-                reason="Action belongs to a different world.",
+                reason="Action belongs to a different world.", failure_code="world_mismatch",
             ))
         if proposal.actor_character_id != character.character_id:
             return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
-                reason="Action actor does not match the character.",
+                reason="Action actor does not match the character.", failure_code="actor_mismatch",
             ))
 
         if proposal.action_type == "wait":
@@ -331,31 +331,31 @@ class ActionExecutor:
             if item is None or item.location_id != character.body.location_id:
                 return ActionExecution(ActionResult(
                     action_id=proposal.action_id, accepted=False,
-                    reason="Consumable item is not available in the current location.",
+                    reason="Consumable item is not available in the current location.", failure_code="target_unavailable",
                 ))
             if item.properties.get("consumable_type") != expected_kind:
                 return ActionExecution(ActionResult(
                     action_id=proposal.action_id, accepted=False,
-                    reason=f"Item is not a valid {expected_kind} consumable.",
+                    reason=f"Item is not a valid {expected_kind} consumable.", failure_code="wrong_consumable_type",
                 ))
             quantity = item.properties.get("quantity", 0)
             if isinstance(quantity, bool) or not isinstance(quantity, (int, float)) or quantity < 1:
                 return ActionExecution(ActionResult(
                     action_id=proposal.action_id, accepted=False,
-                    reason="Consumable item has no remaining quantity.",
+                    reason="Consumable item has no remaining quantity.", failure_code="resource_depleted",
                 ))
             effect_key = "hunger_relief" if expected_kind == "food" else "thirst_relief"
             relief = item.properties.get(effect_key, 0.25)
             if isinstance(relief, bool) or not isinstance(relief, (int, float)) or not 0 < relief <= 1:
                 return ActionExecution(ActionResult(
                     action_id=proposal.action_id, accepted=False,
-                    reason=f"{effect_key} must be a number greater than 0 and at most 1.",
+                    reason=f"{effect_key} must be a number greater than 0 and at most 1.", failure_code="invalid_effect_configuration",
                 ))
             duration = item.properties.get("consumption_duration_seconds", 300)
             if isinstance(duration, bool) or not isinstance(duration, int) or duration < 1:
                 return ActionExecution(ActionResult(
                     action_id=proposal.action_id, accepted=False,
-                    reason="Consumption duration must be a positive integer number of seconds.",
+                    reason="Consumption duration must be a positive integer number of seconds.", failure_code="invalid_duration",
                 ))
             item.properties["quantity"] = quantity - 1
             completion_time = world.simulation_time + timedelta(seconds=duration)
@@ -380,12 +380,12 @@ class ActionExecutor:
             if isinstance(duration, bool) or not isinstance(duration, int) or duration < 1:
                 return ActionExecution(ActionResult(
                     action_id=proposal.action_id, accepted=False,
-                    reason="Sleep duration must be a positive integer number of seconds.",
+                    reason="Sleep duration must be a positive integer number of seconds.", failure_code="invalid_duration",
                 ))
             if isinstance(recovery, bool) or not isinstance(recovery, (int, float)) or not 0 < recovery <= 1:
                 return ActionExecution(ActionResult(
                     action_id=proposal.action_id, accepted=False,
-                    reason="Sleep energy recovery must be greater than 0 and at most 1.",
+                    reason="Sleep energy recovery must be greater than 0 and at most 1.", failure_code="invalid_effect_configuration",
                 ))
             completion_time = world.simulation_time + timedelta(seconds=duration)
             event = WorldEvent(
@@ -407,7 +407,7 @@ class ActionExecutor:
             return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
-                reason=f"Unsupported action type: {proposal.action_type}",
+                reason=f"Unsupported action type: {proposal.action_type}", failure_code="unsupported_action",
             ))
 
         destination_id = proposal.parameters.get("destination_id")
@@ -416,13 +416,13 @@ class ActionExecutor:
             return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
-                reason="Character's current location does not exist.",
+                reason="Character's current location does not exist.", failure_code="invalid_current_location",
             ))
         if destination_id not in world.locations:
             return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
-                reason="Destination does not exist.",
+                reason="Destination does not exist.", failure_code="target_missing",
             ))
 
         allowed_exits = current_location.properties.get("exits", [])
@@ -430,7 +430,7 @@ class ActionExecutor:
             return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
-                reason="Destination is not reachable from the current location.",
+                reason="Destination is not reachable from the current location.", failure_code="target_unreachable",
             ))
 
         travel_times = current_location.properties.get("travel_durations_seconds", {})
@@ -438,14 +438,14 @@ class ActionExecutor:
             return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
-                reason="Location travel_durations_seconds must be a mapping.",
+                reason="Location travel_durations_seconds must be a mapping.", failure_code="invalid_world_configuration",
             ))
         duration_seconds = travel_times.get(destination_id, world.tick_duration_seconds)
         if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds < 1:
             return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
                 accepted=False,
-                reason="Travel duration must be a positive integer number of seconds.",
+                reason="Travel duration must be a positive integer number of seconds.", failure_code="invalid_duration",
             ))
 
         previous_location_id = character.body.location_id
@@ -631,6 +631,7 @@ class SimulationEngine:
                     "action_type": selected_proposal.action_type,
                     "parameters": selected_proposal.parameters,
                     "reason": result.reason,
+                    "failure_code": result.failure_code,
                 },
             )
             events.append(rejection_event)
@@ -641,6 +642,7 @@ class SimulationEngine:
             outcome_tags = [
                 f"action:{selected_proposal.action_type}",
                 "outcome:rejected",
+                "failure:" + (result.failure_code or "unspecified"),
                 f"location:{working_character.body.location_id}",
             ]
             for key in ("object_id", "destination_id"):
