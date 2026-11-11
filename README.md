@@ -202,3 +202,8 @@ Inhabitants can create persistent, co-located requests to the current owner of a
 ## Autonomous ownership responses
 
 An optional owner-side decision provider can evaluate incoming ownership requests using the owner's own bounded context and choose to accept, decline, or defer. The provider cannot mutate world state; accepted decisions pass through the ownership service's validation and atomic persistence. The optional scheduler can run during world ticks and uses persisted per-owner cooldowns. No production LLM provider is enabled by default. See [Autonomous Ownership Responses v0](docs/specifications/AUTONOMOUS_OWNERSHIP_RESPONSES_V0.md).
+
+
+## Social reactions to ownership outcomes
+
+Ownership request responses can optionally trigger two independent, actor-specific social assessments. Each participant's provider sees only that participant's own traits, goals, relationship views, and recent memories, then proposes small directional changes to familiarity, trust, affection, and respect. There is no hard-coded rule that acceptance is always positive or refusal always negative. Both reactions, relationship snapshots, personal memories, and events are persisted in the same transaction as the request outcome. Without a configured reaction provider, no relationship values are changed. See [Social Reactions v0](docs/specifications/SOCIAL_REACTIONS_V0.md).
