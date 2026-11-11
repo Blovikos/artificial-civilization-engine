@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from app.domain.models import (
     CharacterState,
+    ConversationSession,
     MemoryEntry,
     MemorySource,
     SocialMessage,
@@ -34,6 +35,9 @@ class CommunicationEngine:
         content: str,
         *,
         message_id: str | None = None,
+        conversation_id: str | None = None,
+        turn_number: int | None = None,
+        conversation: ConversationSession | None = None,
     ) -> MessageDelivery:
         if sender.world_id != recipient.world_id:
             raise CommunicationError("Characters belong to different worlds.")
@@ -54,6 +58,8 @@ class CommunicationEngine:
             content=content,
             sent_at=now,
             delivered_at=now,
+            conversation_id=conversation_id,
+            turn_number=turn_number,
         )
         memory = MemoryEntry(
             character_id=recipient.character_id,
@@ -66,8 +72,45 @@ class CommunicationEngine:
         )
         recipient.memory_ids.append(memory.memory_id)
         try:
-            self.store.commit_message(message, recipient, memory)
+            self.store.commit_message(message, recipient, memory, conversation)
         except Exception:
             recipient.memory_ids.remove(memory.memory_id)
             raise
         return MessageDelivery(message=message, recipient_memory=memory)
+
+
+    def start_conversation(self, participants: list[CharacterState], *, conversation_id: str | None = None) -> ConversationSession:
+        if len(participants) < 2:
+            raise CommunicationError("A conversation requires at least two participants.")
+        ids = [p.character_id for p in participants]
+        if len(set(ids)) != len(ids):
+            raise CommunicationError("Conversation participants must be unique.")
+        if len({p.world_id for p in participants}) != 1:
+            raise CommunicationError("All participants must belong to the same world.")
+        if len({p.body.location_id for p in participants}) != 1:
+            raise CommunicationError("All participants must be in the same location.")
+        session = ConversationSession(conversation_id=conversation_id or __import__("uuid").uuid4().hex, world_id=participants[0].world_id, location_id=participants[0].body.location_id, participant_ids=ids)
+        self.store.save_conversation(session)
+        return session
+
+    def send_turn(self, conversation_id: str, sender: CharacterState, recipient: CharacterState, content: str, *, message_id: str | None = None) -> MessageDelivery:
+        session = self.store.load_conversation(conversation_id)
+        if session is None or not session.is_active:
+            raise CommunicationError("Conversation does not exist or is closed.")
+        if sender.character_id not in session.participant_ids or recipient.character_id not in session.participant_ids:
+            raise CommunicationError("Both characters must participate in this conversation.")
+        if sender.world_id != session.world_id or recipient.world_id != session.world_id:
+            raise CommunicationError("Conversation participants must remain in the same world.")
+        if sender.body.location_id != session.location_id or recipient.body.location_id != session.location_id:
+            raise CommunicationError("Conversation participants must remain at its location.")
+        updated = session.model_copy(deep=True)
+        updated.turn_count += 1
+        updated.last_activity_at = utc_now()
+        return self.send(sender, recipient, content, message_id=message_id, conversation_id=conversation_id, turn_number=updated.turn_count, conversation=updated)
+
+    def get_context(self, conversation_id: str, *, limit: int = 10) -> list[SocialMessage]:
+        if limit < 1:
+            raise ValueError("Context limit must be positive.")
+        if self.store.load_conversation(conversation_id) is None:
+            raise CommunicationError("Conversation does not exist.")
+        return self.store.list_conversation_messages(conversation_id)[-limit:]
