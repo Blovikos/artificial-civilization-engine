@@ -68,6 +68,10 @@ class EventType(str, Enum):
     SOCIAL_CONFLICT_IDENTIFIED = "social.conflict_identified"
     SOCIAL_CONFLICT_UPDATED = "social.conflict_updated"
     SOCIAL_CONFLICT_RESOLVED = "social.conflict_resolved"
+    SOCIAL_MOTIVATION_CREATED = "social.motivation_created"
+    SOCIAL_MOTIVATION_UPDATED = "social.motivation_updated"
+    SOCIAL_MOTIVATION_COMPLETED = "social.motivation_completed"
+    SOCIAL_MOTIVATION_ABANDONED = "social.motivation_abandoned"
 
 
 class Location(ACEModel):
@@ -301,6 +305,25 @@ class MemoryEntry(ACEModel):
     tags: list[str] = Field(default_factory=list)
 
 
+class SocialMotivationStatus(str, Enum):
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    ABANDONED = "abandoned"
+
+
+class SocialMotivation(ACEModel):
+    """A character's own evolving social intention, not a mandatory need."""
+
+    motivation_id: str = Field(default_factory=new_id)
+    kind: str = Field(min_length=1, max_length=64)
+    target_character_id: str | None = None
+    description: str = Field(min_length=1, max_length=500)
+    reason: str = Field(default="", max_length=500)
+    intensity: float = Field(default=0.5, ge=0.0, le=1.0)
+    status: SocialMotivationStatus = SocialMotivationStatus.ACTIVE
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
 class CharacterState(ACEModel):
     character_id: str = Field(default_factory=new_id)
     world_id: str
@@ -310,6 +333,7 @@ class CharacterState(ACEModel):
     cognition: CognitiveState = Field(default_factory=CognitiveState)
     beliefs: list[Belief] = Field(default_factory=list)
     goals: list[Goal] = Field(default_factory=list)
+    social_motivations: list[SocialMotivation] = Field(default_factory=list)
     relationships: dict[str, Relationship] = Field(default_factory=dict)
     memory_ids: list[str] = Field(default_factory=list)
     # The inhabitant's learned map; it is intentionally separate from WorldState.
