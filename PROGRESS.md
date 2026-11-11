@@ -214,3 +214,6 @@ Optional seeded workforce scenario: explicit initial local hiring and worker mem
 ## 17. World-time fidelity and first LLM integrated comparison — pending CI
 
 The completed manual seed-77 run [43018162273](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43018162273) proved 8 committed productions, 8 work actions, 3 purchases and balanced money/stock, but a configured 90-day run actually advanced **355.009 virtual days** and skipped 712 of 720 production opportunities. Full analysis: `docs/experiments/ANALYSIS_SEED77_90D.md`. The follow-up branch terminates integrated scenarios by the **actual virtual clock**; attributes skipped opportunities to explicit categories; and adds a manual-only matched seven-day Nemotron versus deterministic comparison with repository-secret access, capped calls and sanitized artifacts. PR CI Python 3.11/3.12 must pass before merge. The new LLM comparison has **not** been dispatched merely by adding a workflow.
+
+
+The comparison workflow also has a **single path-filtered push trigger** for `.github/experiment-triggers/civilization-nemotron-seed77-v1.txt`: this permits a one-time 7-day, 5-attempt Nemotron run only after the validated workflow is merged into main. Normal code pushes and CI will not invoke the real provider. Monitor the resulting Actions run before claiming live success.
