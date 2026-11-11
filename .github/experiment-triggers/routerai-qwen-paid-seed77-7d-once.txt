@@ -1,0 +1,1 @@
+User-approved one-time paid Qwen3 A3B Instruct vs deterministic comparison, seed 77, 40 residents, eight firms, seven authoritative virtual days. At most three paid RouterAI API requests, 15000 reported token budget. Do not modify this marker; remove the push trigger after the evaluation. No credentials here.
