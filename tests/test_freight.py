@@ -163,3 +163,24 @@ def test_terminal_delivery_waits_for_active_buyer_facility(tmp_path):
     with f["store"]._connect() as c:
         c.execute("UPDATE organization_facilities SET active=1 WHERE facility_id=?",(f["dest"].facility_id,))
     assert len(f["engine"].advance_world(f["world"].world_id,later))==1
+
+
+def test_world_tick_settles_remote_freight_without_double_delivery(tmp_path):
+    from app.simulation.engine import SimulationEngine
+    from app.simulation.world_scheduler import WorldSimulationScheduler
+    f=freight_world(tmp_path)
+    a=propose(f)
+    f["engine"].accept(a.agreement_id,"buyer",f["now"])
+    f["engine"].dispatch(a.agreement_id,"driver",f["now"])
+    advance_clock(f,120)
+    scheduler=WorldSimulationScheduler(
+        SimulationEngine(f["store"]),freight_engine=f["engine"],
+    )
+    participants=[*f["people"],f["carrier_manager"],f["driver"]]
+    tick=scheduler.run_tick(f["world"],participants)
+    assert len(tick.freight_results)==1
+    assert tick.freight_results[0].agreement_id==a.agreement_id
+    restarted=FreightEngine(f["store"],f["market"])
+    assert restarted.advance_world(f["world"].world_id,f["world"].simulation_time)==[]
+    assert f["orgs"].list_resources(f["buyer"].organization_id,"elsewhere")[0].quantity==8
+    assert f["economy"].get_account(f["seller"].treasury_account_id).balance_minor==800
