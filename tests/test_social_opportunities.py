@@ -91,7 +91,7 @@ def test_known_acquaintances_can_be_grounded_in_personal_memories(tmp_path):
     store.initialize()
     actor = make_actor()
     actor.relationships = {}
-    store.record_memory(MemoryEntry(
+    store.save_memory(MemoryEntry(
         character_id="alice", source=MemorySource.REPORTED,
         content="Charlie was mentioned", source_character_id="charlie",
         occurred_at=datetime(2030, 1, 1, tzinfo=timezone.utc),
