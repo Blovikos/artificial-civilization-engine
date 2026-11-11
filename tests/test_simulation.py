@@ -602,3 +602,54 @@ def test_character_learns_new_location_only_after_arriving_and_observing(tmp_pat
     assert second.observation.location_id == "garden"
     assert character.known_location_ids == ["room", "garden"]
     assert character.known_exits == {"room": ["garden"], "garden": ["room"]}
+
+
+
+def test_decision_policy_explores_a_direct_unknown_exit(tmp_path):
+    world, character = build_world_and_character()
+    character.goals = []
+    character.known_location_ids = ["room"]
+    character.known_exits = {"room": ["garden"]}
+    observation = PerceptionEngine().observe(world, character)
+
+    proposal = SimpleDecisionPolicy().decide(world, character, observation)
+
+    assert proposal.action_type == "move"
+    assert proposal.parameters == {"destination_id": "garden"}
+
+
+def test_decision_policy_routes_to_frontier_using_only_learned_map():
+    world, character = build_world_and_character()
+    character.goals = []
+    world.locations["room"].properties["exits"] = ["hall"]
+    world.locations["hall"] = Location(
+        location_id="hall", name="Hall", properties={"exits": ["garden"]}
+    )
+    world.locations["garden"].properties["exits"] = ["forest"]
+    world.locations["forest"] = Location(
+        location_id="forest", name="Forest", properties={"exits": ["garden"]}
+    )
+    character.known_location_ids = ["room", "hall", "garden"]
+    character.known_exits = {
+        "room": ["hall"],
+        "hall": ["garden"],
+        "garden": ["forest"],
+    }
+    observation = PerceptionEngine().observe(world, character)
+
+    proposal = SimpleDecisionPolicy().decide(world, character, observation)
+
+    assert proposal.action_type == "move"
+    assert proposal.parameters == {"destination_id": "hall"}
+
+
+def test_decision_policy_does_not_invent_routes_without_known_frontiers():
+    world, character = build_world_and_character()
+    character.goals = []
+    character.known_location_ids = ["room", "garden"]
+    character.known_exits = {"room": ["garden"], "garden": ["room"]}
+    observation = PerceptionEngine().observe(world, character)
+
+    proposal = SimpleDecisionPolicy().decide(world, character, observation)
+
+    assert proposal.action_type == "wait"
