@@ -303,8 +303,9 @@ class SQLiteStore:
         action_result: ActionResult,
         additional_characters: list[CharacterState] | None = None,
         scheduler_next_character_id: str | None = None,
+        work_session: dict | None = None,
     ) -> None:
-        """Atomically persist one completed step and all time-advanced inhabitants."""
+        """Atomically persist one completed step, including optional work and payroll."""
         if world.world_id != character.world_id:
             raise ValueError("World and character snapshots must belong together.")
         if action_result.action_id in {""}:
@@ -330,6 +331,19 @@ class SQLiteStore:
             self._upsert_character(connection, character)
             for additional in additional_characters:
                 self._upsert_character(connection, additional)
+
+            # Work accounting, wage transfer, ledger, and the world step share
+            # this transaction; a payroll failure rolls the entire action back.
+            if work_session is not None:
+                from app.simulation.employment import record_work_in_transaction
+                record_work_in_transaction(
+                    self, connection,
+                    work_session["contract_id"],
+                    work_session["worker_character_id"],
+                    work_session["duration_seconds"],
+                    work_session["occurred_at"],
+                    work_session["idempotency_key"],
+                )
 
             # Carried stacks follow their owner as part of the same committed movement.
             inventory_table = connection.execute(
