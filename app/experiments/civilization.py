@@ -97,7 +97,7 @@ def initialize(config: ExperimentConfig, store: SQLiteStore):
             town,f"Site {i}","workshop",occurred_at=world.simulation_time)
         # Explicit audit events and balanced system funding; no silent capital.
         economy._transfer(world.world_id, system.account_id,org.treasury_account_id,
-            2500,"experiment-capital",f"experiment-funding:{i}",world.simulation_time)
+            2500,f"experiment-capital:{i}","experiment-funding",world.simulation_time)
         kind = "grain" if i % 2 == 0 else "ore"
         orgs.issue_resource(org.organization_id,founder.character_id,
             fac.facility_id,kind,kind.title(),20,"units",
