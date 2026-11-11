@@ -64,6 +64,7 @@ class EventType(str, Enum):
     OWNERSHIP_REQUEST_ACCEPTED = "social.ownership_request_accepted"
     OWNERSHIP_REQUEST_DECLINED = "social.ownership_request_declined"
     RELATIONSHIP_UPDATED = "social.relationship_updated"
+    SOCIAL_INTERACTION_RECORDED = "social.interaction_recorded"
 
 
 class Location(ACEModel):
@@ -218,6 +219,10 @@ class Relationship(ACEModel):
     verified_testimonies: int = Field(default=0, ge=0)
     disproved_testimonies: int = Field(default=0, ge=0)
     evaluated_testimony_ids: list[str] = Field(default_factory=list)
+    first_interaction_at: datetime | None = None
+    last_interaction_at: datetime | None = None
+    initiated_interaction_count: int = Field(default=0, ge=0)
+    received_interaction_count: int = Field(default=0, ge=0)
 
 
 class MemoryEntry(ACEModel):
