@@ -12,6 +12,7 @@ from app.domain.models import (
     OwnershipRequestStatus,
     WorldEvent,
     WorldState,
+    new_id,
 )
 from app.persistence.sqlite_store import SQLiteStore
 
@@ -51,7 +52,7 @@ class OwnershipRequestEngine:
         working_requester = requester.model_copy(deep=True)
         working_owner = owner.model_copy(deep=True)
         request = OwnershipRequest(
-            request_id=request_id or OwnershipRequest.model_fields["request_id"].default_factory(),
+            request_id=request_id or new_id(),
             world_id=world.world_id,
             object_id=object_id,
             requester_character_id=requester.character_id,
