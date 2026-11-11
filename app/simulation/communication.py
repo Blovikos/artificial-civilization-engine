@@ -14,6 +14,8 @@ from app.domain.models import (
 )
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.social_reactions import SocialReactionEngine
+from app.simulation.social_conflicts import SocialConflictEngine
+from app.domain.models import ConflictPerspective
 
 
 class CommunicationError(ValueError):
@@ -29,9 +31,15 @@ class MessageDelivery:
 class CommunicationEngine:
     """Delivers direct messages without granting global knowledge or telepathy."""
 
-    def __init__(self, store: SQLiteStore, reaction_engine: SocialReactionEngine | None = None):
+    def __init__(
+        self,
+        store: SQLiteStore,
+        reaction_engine: SocialReactionEngine | None = None,
+        conflict_engine: SocialConflictEngine | None = None,
+    ):
         self.store = store
         self.reaction_engine = reaction_engine
+        self.conflict_engine = conflict_engine
 
     def send(
         self,
@@ -173,10 +181,85 @@ class CommunicationEngine:
                 additional_memories.append(reaction_memory)
                 additional_events.append(relationship_event)
 
+        conflicts = []
+        if self.conflict_engine is not None:
+            participants = (
+                (sender_working, recipient_working, None),
+                (recipient_working, sender_working, memory),
+            )
+            perspectives = {}
+            for subject, target, subject_memory in participants:
+                assessment = self.conflict_engine.assess_participant(
+                    subject, target,
+                    event_id=event.event_id,
+                    interaction_id=message.message_id,
+                    interaction_kind="direct_message",
+                    interaction_content=content,
+                    memories=self.store.list_memories(subject.character_id)
+                    + ([subject_memory] if subject_memory is not None else []),
+                )
+                perspectives[subject.character_id] = ConflictPerspective(
+                    participant_character_id=subject.character_id,
+                    perceives_conflict=assessment.perceives_conflict,
+                    perceived_severity=assessment.perceived_severity,
+                    stance=assessment.stance,
+                    private_note=assessment.private_note,
+                )
+            if any(item.perceives_conflict for item in perspectives.values()):
+                conflict_event = WorldEvent(
+                    world_id=message.world_id,
+                    event_type=EventType.SOCIAL_CONFLICT_IDENTIFIED,
+                    occurred_at=now,
+                    actor_character_id=sender.character_id,
+                    location_id=message.location_id,
+                    correlation_id=message.message_id,
+                    payload={
+                        "interaction_kind": "direct_message",
+                        "message_id": message.message_id,
+                        "participant_ids": [sender.character_id, recipient.character_id],
+                        "perceiving_participant_ids": [
+                            key for key, value in perspectives.items() if value.perceives_conflict
+                        ],
+                    },
+                )
+                conflict = self.conflict_engine.create_episode(
+                    world_id=message.world_id,
+                    participant_ids=[sender.character_id, recipient.character_id],
+                    trigger_event_id=conflict_event.event_id,
+                    interaction_id=message.message_id,
+                    interaction_kind="direct_message",
+                    topic=content[:300],
+                    perspectives=perspectives,
+                    occurred_at=now,
+                )
+                conflicts.append(conflict)
+                additional_events.append(conflict_event)
+                for subject, target, _ in participants:
+                    perspective = perspectives[subject.character_id]
+                    if not perspective.perceives_conflict:
+                        continue
+                    conflict_memory = MemoryEntry(
+                        character_id=subject.character_id,
+                        source=MemorySource.EXPERIENCED,
+                        content=(
+                            perspective.private_note
+                            or f"I perceived a conflict with {target.name} during our interaction."
+                        ),
+                        event_id=conflict_event.event_id,
+                        occurred_at=now,
+                        recorded_at=now,
+                        tags=[
+                            "social", "conflict", "conflict_identified",
+                            f"target:{target.character_id}", f"message:{message.message_id}",
+                        ],
+                    )
+                    subject.memory_ids.append(conflict_memory.memory_id)
+                    additional_memories.append(conflict_memory)
         self.store.commit_message(
             message, sender_working, recipient_working, memory, event, conversation,
             additional_memories=additional_memories,
             additional_events=additional_events,
+            conflicts=conflicts,
         )
         sender.relationships = sender_working.relationships
         recipient.relationships = recipient_working.relationships
