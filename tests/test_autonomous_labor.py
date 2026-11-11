@@ -21,6 +21,8 @@ class ScriptedLaborProvider:
 
     def decide_worker(self, request):
         self.worker_requests.append(request)
+        if request.actor_id != "worker":
+            return WorkerLaborDecision(action="no_action")
         return self.worker_decisions.pop(0) if self.worker_decisions else WorkerLaborDecision(action="no_action")
 
     def decide_employer(self, request):
