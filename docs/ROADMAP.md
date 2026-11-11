@@ -190,3 +190,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [x] Finite regenerative world sources with daily ledgered ecological replenishment, authorized local extraction and offline 30-day paid-work/retail conservation trial (PR #27, Python 3.11/3.12 CI #43106322526 succeeded). [Specification](specifications/RENEWABLE_LOCAL_INPUTS_AND_30DAY_ECONOMY_V1.md).
 
 - [x] Two independent 30-day renewable-input wage/household trial seeds (77/88) succeeded on GitHub Actions Python 3.11 and 3.12: **90 paid orders + 90 completed work sessions** per seed, monetary conservation. [Detailed report](experiments/ANALYSIS_RENEWABLE_30DAY_SEEDS77_88.md). Not a proof of autonomously profitable long-run economics.
+
+- [ ] Local bounded adaptive enterprise listing/pricing and ecological extraction based on locally available resources; 90-day baseline/scarcity/drought matrix and strict daily audits (pending CI). [Specification](specifications/LOCAL_ADAPTIVE_ECONOMY_90DAY_V1.md).
