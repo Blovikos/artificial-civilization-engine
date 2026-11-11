@@ -424,6 +424,7 @@ class ActionExecutor:
         world: WorldState,
         character: CharacterState,
         proposal: ActionProposal,
+        world_characters: list[CharacterState] | None = None,
     ) -> ActionExecution:
         if proposal.world_id != world.world_id:
             return ActionExecution(ActionResult(
@@ -437,6 +438,87 @@ class ActionExecutor:
                 accepted=False,
                 reason="Action actor does not match the character.", failure_code="actor_mismatch",
             ))
+
+        if proposal.action_type in {"claim", "transfer"}:
+            object_id = proposal.parameters.get("object_id")
+            item = world.objects.get(object_id)
+            if item is None or item.location_id != character.body.location_id:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Object is not available in the current location.",
+                    failure_code="target_unavailable",
+                ))
+
+            if proposal.action_type == "claim":
+                if item.owner_character_id is not None:
+                    return ActionExecution(ActionResult(
+                        action_id=proposal.action_id, accepted=False,
+                        reason="Object already has an owner.", failure_code="already_owned",
+                    ))
+                item.owner_character_id = character.character_id
+                event_type = EventType.OBJECT_CLAIMED
+                payload = {
+                    "action_id": proposal.action_id,
+                    "object_id": item.object_id,
+                    "owner_character_id": character.character_id,
+                }
+                reason = f"Claimed {item.name}."
+            else:
+                if item.owner_character_id != character.character_id:
+                    return ActionExecution(ActionResult(
+                        action_id=proposal.action_id, accepted=False,
+                        reason="Only the current owner can transfer this object.",
+                        failure_code="not_owner",
+                    ))
+                recipient_id = proposal.parameters.get("recipient_character_id")
+                participants = {person.character_id: person for person in (world_characters or [])}
+                recipient = participants.get(recipient_id)
+                if recipient is None or recipient.world_id != world.world_id:
+                    return ActionExecution(ActionResult(
+                        action_id=proposal.action_id, accepted=False,
+                        reason="Recipient is not present in the supplied world population.",
+                        failure_code="recipient_unavailable",
+                    ))
+                if recipient.character_id == character.character_id:
+                    return ActionExecution(ActionResult(
+                        action_id=proposal.action_id, accepted=False,
+                        reason="An object cannot be transferred to its current owner.",
+                        failure_code="invalid_recipient",
+                    ))
+                if recipient.body.location_id != character.body.location_id:
+                    return ActionExecution(ActionResult(
+                        action_id=proposal.action_id, accepted=False,
+                        reason="Recipient must be in the same location.",
+                        failure_code="recipient_not_co_located",
+                    ))
+                previous_owner_id = item.owner_character_id
+                item.owner_character_id = recipient.character_id
+                event_type = EventType.OBJECT_TRANSFERRED
+                payload = {
+                    "action_id": proposal.action_id,
+                    "object_id": item.object_id,
+                    "from_character_id": previous_owner_id,
+                    "to_character_id": recipient.character_id,
+                }
+                reason = f"Transferred {item.name}."
+
+            completion_time = world.simulation_time + timedelta(seconds=world.tick_duration_seconds)
+            event = WorldEvent(
+                world_id=world.world_id,
+                event_type=event_type,
+                actor_character_id=character.character_id,
+                occurred_at=completion_time,
+                location_id=character.body.location_id,
+                payload=payload,
+            )
+            return ActionExecution(
+                result=ActionResult(
+                    action_id=proposal.action_id, accepted=True, reason=reason,
+                    resulting_event_ids=[event.event_id], completed_at=completion_time,
+                ),
+                event=event,
+                duration_seconds=world.tick_duration_seconds,
+            )
 
         if proposal.action_type == "wait":
             return ActionExecution(ActionResult(
@@ -762,7 +844,8 @@ class SimulationEngine:
         ))
 
         execution = self.executor.execute(
-            working_world, working_character, selected_proposal
+            working_world, working_character, selected_proposal,
+            world_characters=world_characters or [character],
         )
         result = execution.result
         duration_seconds = execution.duration_seconds or working_world.tick_duration_seconds
