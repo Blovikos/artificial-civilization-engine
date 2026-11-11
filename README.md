@@ -365,3 +365,8 @@ The [wage-funded demand study](docs/experiments/ROUTERAI_FORTNIGHT_WAGE_DEMAND.m
 
 
 **Fourteen-day live wage-funded market results (2026-11-11):** On identical initial worlds, Qwen3 and Gemma4 each made 28 valid RouterAI decisions. Gemma's listings generated **8 real employee purchases worth 1,095 minor RUB**, versus Qwen's zero purchases; the firms paid 2,200 and 1,200 minor RUB in wages, respectively. Both scenarios remained cash-flow negative after wages, so this is **not a net-profit verdict**. Both passed account and inventory conservation. The paid push trigger has been disabled; future calls are manual only. [Read the full measured report](docs/experiments/ANALYSIS_ROUTERAI_FORTNIGHT_QWEN_GEMMA.md).
+
+
+### Reserve-aware offers and paid household food
+
+Enterprise managers receive their **own local available/unreserved stock** and the IDs of their own active listings, and may cancel/reprice those offers through the same transactional authority as normal listings and purchases. In the wage-funded scenario, a resident who has **actually purchased flour** can eat one personally carried unit when hungry. ACE atomically decrements owned food and bodily hunger, records a causal event and deduplicates repeat attempts. Conservation audits now account for real consumption as distinct from stocked goods. See [reserve-aware commerce specification](docs/specifications/RESERVE_AWARE_COMMERCE_AND_OWNED_FOOD_V1.md). This does not yet establish sustainable food production or net accounting profits.

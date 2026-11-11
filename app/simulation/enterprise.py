@@ -24,7 +24,11 @@ from app.simulation.organizations import OrganizationEngine, OrganizationError
 
 
 class EnterpriseError(ValueError):
-    """Enterprise operation rejected by authoritative world rules."""
+    """Authoritative domain failure with a non-sensitive stable code."""
+
+    def __init__(self, message: str, code: str = "domain_rejection"):
+        super().__init__(message)
+        self.code = code
 
 
 class EnterpriseEngine:
@@ -157,7 +161,7 @@ class EnterpriseEngine:
             if facility is None:
                 raise EnterpriseError("Stock must be held at an active seller facility.")
             if quantity > stack.quantity - self._active_reservations(c,stack_id):
-                raise EnterpriseError("Insufficient unreserved stock.")
+                raise EnterpriseError("Insufficient unreserved stock.", code="stock_reserved")
             offer = EnterpriseOffer(world_id=org.world_id,seller_organization_id=organization_id,
                 stack_id=stack.stack_id,location_id=stack.location_id,resource_type=stack.resource_type,
                 name=stack.name,unit=stack.unit,quantity=quantity,remaining_quantity=quantity,
@@ -177,12 +181,33 @@ class EnterpriseEngine:
             org=self._org(c,offer.seller_organization_id)
             self._manager(c,org.organization_id,actor_id)
             if offer.status != EnterpriseOfferStatus.ACTIVE:
-                raise EnterpriseError("Only active offers can be cancelled.")
+                raise EnterpriseError("Only active offers can be cancelled.",code="offer_inactive")
             changed=offer.model_copy(update={"status":EnterpriseOfferStatus.CANCELLED,"updated_at":occurred_at})
             c.execute("UPDATE enterprise_offers SET status=?,offer_json=? WHERE offer_id=?",
                 (changed.status.value,changed.model_dump_json(),offer_id))
             self._audit(c,org,EventType.ENTERPRISE_OFFER_CANCELLED,actor_id,occurred_at,
                 {"offer_id":offer_id},offer.location_id)
+            return changed
+
+    def reprice_offer(self, offer_id, actor_id, unit_price_minor, occurred_at):
+        """Transactional public price update; existing stock reservation is unchanged."""
+        if type(unit_price_minor) is not int or unit_price_minor<=0:
+            raise EnterpriseError("Offer price must be a positive integer.", code="invalid_price")
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            offer=self._offer(c,offer_id)
+            org=self._org(c,offer.seller_organization_id)
+            self._manager(c,org.organization_id,actor_id)
+            if offer.status!=EnterpriseOfferStatus.ACTIVE:
+                raise EnterpriseError("Only active offers can be repriced.",code="offer_inactive")
+            changed=offer.model_copy(update={
+                "unit_price_minor":unit_price_minor,"updated_at":occurred_at,
+            })
+            c.execute("UPDATE enterprise_offers SET offer_json=? WHERE offer_id=?",
+                      (changed.model_dump_json(),offer_id))
+            self._audit(c,org,EventType.ENTERPRISE_OFFER_REPRICED,actor_id,occurred_at,
+                        {"offer_id":offer.offer_id,"old_price_minor":offer.unit_price_minor,
+                         "unit_price_minor":unit_price_minor},offer.location_id)
             return changed
 
     def _settle(self,c,world_id,debit_id,credit_id,amount,kind,key,at,reference_id):
@@ -448,16 +473,48 @@ class EnterpriseEngine:
             local_demand=(HouseholdDemandMarket.visible_local(c,org.world_id,location_id)
                           if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='household_demand_notices'").fetchone()
                           else [])
+        with self.store._connect() as c:
+            visible_stocks=[]
+            for stock in stocks:
+                reserved=self._active_reservations(c,stock.stack_id)
+                visible_stocks.append({
+                    "stack_id":stock.stack_id,"resource_type":stock.resource_type,
+                    "unit":stock.unit,"quantity":stock.quantity,
+                    "reserved_quantity":reserved,
+                    "available_quantity":max(0,stock.quantity-reserved),
+                })
+        visible_offers=self.list_offers(org.world_id,location_id)
         request=EnterpriseRequest(organization_id=organization_id,manager_character_id=manager_character_id,
             location_id=location_id,simulation_time=occurred_at,currency=org.currency,
             treasury_balance_minor=balance,organization_status=org.status.value,
-            resources=[{"stack_id":s.stack_id,"resource_type":s.resource_type,"unit":s.unit,"quantity":s.quantity} for s in stocks],
-            local_offers=self.list_offers(org.world_id,location_id),active_orders=[o.order_id for o in active_orders],
+            resources=visible_stocks,
+            local_offers=visible_offers,active_orders=[o.order_id for o in active_orders],
             facility_ids=[row["facility_id"] for row in self._facilities(organization_id,location_id)],
-            local_demand=local_demand)
+            local_demand=local_demand,
+            owned_active_offers=[
+                {"offer_id":o.offer_id,"stack_id":o.stack_id,"resource_type":o.resource_type,
+                 "remaining_quantity":o.remaining_quantity,"unit_price_minor":o.unit_price_minor}
+                for o in visible_offers
+                if o.seller_organization_id==organization_id
+            ])
         decision=EnterpriseDecision.model_validate(provider.decide(request))
         if decision.action=="no_action":
             return None
+        if decision.action=="cancel":
+            if not decision.offer_id:
+                raise EnterpriseError("Cancellation requires own offer ID.",code="missing_offer_id")
+            offer=self.get_offer(decision.offer_id)
+            if offer is None or offer.seller_organization_id!=organization_id or offer.location_id!=location_id:
+                raise EnterpriseError("Cancellation must target own local offer.",code="offer_not_owned")
+            return self.cancel_offer(decision.offer_id,manager_character_id,occurred_at)
+        if decision.action=="reprice":
+            if not decision.offer_id or decision.unit_price_minor is None:
+                raise EnterpriseError("Repricing requires offer ID and positive price.",code="invalid_reprice")
+            offer=self.get_offer(decision.offer_id)
+            if offer is None or offer.seller_organization_id!=organization_id or offer.location_id!=location_id:
+                raise EnterpriseError("Repricing must target own local offer.",code="offer_not_owned")
+            return self.reprice_offer(decision.offer_id,manager_character_id,
+                                      decision.unit_price_minor,occurred_at)
         if decision.action=="list":
             if decision.stack_id is None or decision.quantity is None or decision.unit_price_minor is None:
                 raise EnterpriseError("Listing needs stack, quantity and unit price.")

@@ -174,3 +174,7 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [x] Verified two-week wage-funded market [43092709282](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43092709282): Gemma 8 actual household purchases/1,095 minor RUB sales vs Qwen 0, both 28/28 schema-valid responses, one real initial world per model and balanced accounts; [full report](experiments/ANALYSIS_ROUTERAI_FORTNIGHT_QWEN_GEMMA.md).
 - [ ] Provide managers with **true unreserved inventory** and actionable domain rejection subcodes; cancellation/repricing of outstanding offers rather than blindly relisting restricted stock.
 - [ ] Household physiological consumption from purchased inventory, work/payroll-driven savings and real input acquisition costs; measure multi-seed return on operating capital rather than treating endowed stock as free profit.
+
+
+- [ ] Reserve-aware market and owned-food physiology: locally exact unreserved stocks, own offer cancellation/repricing and deduplicated transactional flour consumption integrated into wage-funded trial. Pending CI; [specification](specifications/RESERVE_AWARE_COMMERCE_AND_OWNED_FOOD_V1.md).
+- [ ] Autonomous resident food selection, purchase and physical consumption via ordinary actions, with cost-basis accounting and renewable household sustenance.

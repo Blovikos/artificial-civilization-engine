@@ -64,7 +64,8 @@ class RuleBasedEnterpriseProvider:
                 if price is None:
                     continue
                 excess=owned.get(resource,0)-policy.target_resources.get(resource,0)
-                quantity=min(excess,stock["quantity"],policy.max_offer_quantity)
+                quantity=min(excess,stock.get("available_quantity",stock["quantity"]),
+                             policy.max_offer_quantity)
                 if quantity>0:
                     return EnterpriseDecision(action="list",stack_id=stock["stack_id"],
                         quantity=quantity,unit_price_minor=price,

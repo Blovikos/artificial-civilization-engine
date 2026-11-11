@@ -109,6 +109,7 @@ class EventType(str, Enum):
     ORGANIZATION_PRODUCTION_CANCELLED = "organization.production_cancelled"
     ENTERPRISE_OFFER_POSTED = "enterprise.offer_posted"
     ENTERPRISE_OFFER_CANCELLED = "enterprise.offer_cancelled"
+    ENTERPRISE_OFFER_REPRICED = "enterprise.offer_repriced"
     ENTERPRISE_SALE_COMPLETED = "enterprise.sale_completed"
     ENTERPRISE_EXPENSE_PAID = "enterprise.expense_paid"
     ENTERPRISE_STATUS_CHANGED = "enterprise.status_changed"

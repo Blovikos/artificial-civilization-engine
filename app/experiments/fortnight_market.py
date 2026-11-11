@@ -103,6 +103,11 @@ def fortnight(*,output:Path,seed:int=77,days:int=14,
             if world.simulation_time<scheduled:
                 world.simulation_time=scheduled
                 store.save_world(world)
+            # Advance the buyer's own physiological hunger by elapsed virtual
+            # day. The checkpoint is idempotent after SQLite process restart.
+            stats["buyer_daily_need_updates"]+=households.advance_buyer_needs(
+                world_id,day,world.simulation_time)
+            people=[store.load_character(f"resident-{i:03d}") for i in range(12)]
             labor=work_opportunities(store,world,people,jobs,day=day)
             stats.update({f"labor_{k}":v for k,v in labor.items()})
             decisions=[]
@@ -120,9 +125,10 @@ def fortnight(*,output:Path,seed:int=77,days:int=14,
                 except ModelBudgetExceeded:
                     outcome="provider_failure"
                     error="budget_exhausted"
-                except ValueError:
+                except ValueError as exc:
                     outcome="domain_rejected"
-                    error="domain_rejection"
+                    from app.simulation.enterprise import EnterpriseError
+                    error=exc.code if isinstance(exc,EnterpriseError) else "domain_rejection"
                 stats[f"decision_{outcome}"]+=1
                 if probe.action:
                     stats[f"action_{probe.action}"]+=1
@@ -133,17 +139,26 @@ def fortnight(*,output:Path,seed:int=77,days:int=14,
                     "status":outcome,"action":probe.action,"error_code":error,
                     "attempted_calls":int(getattr(provider,"calls",0))-prior_calls})
             bought=households.fill_day(world_id,day,world.simulation_time)
+            # Only actual purchased, personally owned flour can nourish a
+            # worker; money and inventory must have changed first.
+            eaten=sum(households.consume_owned_flour(world_id,job.worker_id,
+                          day,world.simulation_time) for job in jobs)
             stats.update({"retail_orders":bought.fulfilled,
+                          "owned_flour_consumed":eaten,
                           "retail_units":bought.units,
                           "retail_revenue_minor":bought.spent_minor,
+                          "personally_owned_flour_eaten":eaten,
                           "retail_unfulfilled":bought.unfulfilled})
             snap=audit(store,world_id)
             if snap["total_account_balance_minor"]!=opened["total_account_balance_minor"]:
                 raise AssertionError("Money cannot be created by market exchange.")
             real_stocks=_material_inventory(store,world_id)
-            all_types=set(initial_materials)|set(real_stocks)|set(snap["production_delta_by_type"])
+            consumed_materials=households.consumed_by_type(world_id)
+            all_types=set(initial_materials)|set(real_stocks)|set(snap["production_delta_by_type"])|set(consumed_materials)
             for material in all_types:
-                expected=initial_materials.get(material,0)+snap["production_delta_by_type"].get(material,0)
+                expected=(initial_materials.get(material,0)
+                          +snap["production_delta_by_type"].get(material,0)
+                          -consumed_materials.get(material,0))
                 if real_stocks.get(material,0)!=expected:
                     raise AssertionError(f"Commodity identity violated for {material}.")
             flows=[]
@@ -162,6 +177,30 @@ def fortnight(*,output:Path,seed:int=77,days:int=14,
                           "retail_revenue_minor":bought.spent_minor,
                           "decisions":decisions,"shop_cash_flows":flows})
         after=audit(store,world_id)
+        # Reconcile *all* companies, including the non-LLM control firm.
+        # Money is known; cost basis of endowed raw material is NOT.
+        with store._connect() as c:
+            all_firms=[r["organization_id"] for r in c.execute(
+                "SELECT organization_id FROM organizations WHERE world_id=? ORDER BY organization_id",
+                (world_id,))]
+        flows_all=[market.cash_flow(fid) for fid in all_firms]
+        operating_bridge={
+            "sales_minor":sum(v.sales_minor for v in flows_all),
+            "payroll_minor":sum(v.payroll_minor for v in flows_all),
+            "procurement_minor":sum(v.procurement_minor for v in flows_all),
+            "operating_cost_minor":sum(v.operating_cost_minor for v in flows_all),
+        }
+        operating_bridge["operating_cash_contribution_minor"]=(
+            operating_bridge["sales_minor"]-operating_bridge["payroll_minor"]
+            -operating_bridge["procurement_minor"]-operating_bridge["operating_cost_minor"]
+        )
+        operating_bridge["organizational_treasury_delta_minor"]=(
+            after["cash_in_organizations_minor"]-opened["cash_in_organizations_minor"])
+        operating_bridge["other_cash_movement_minor"]=(
+            operating_bridge["organizational_treasury_delta_minor"]
+            -operating_bridge["operating_cash_contribution_minor"])
+        operating_bridge["net_profit_determinable"]=False
+        operating_bridge["opening_stock_cost_basis_available"]=False
         outcomes[model]={
             "days":days,"attempted_calls":int(getattr(provider,"calls",0)),
             "reported_tokens":int(getattr(provider,"total_tokens",0)),
@@ -175,14 +214,16 @@ def fortnight(*,output:Path,seed:int=77,days:int=14,
             "opening_materials":initial_materials,
             "closing_materials":_material_inventory(store,world_id),
             "production_delta_by_type":after["production_delta_by_type"],
+            "physically_consumed_by_type":households.consumed_by_type(world_id),
             "shop_cash_flows":daily[-1]["shop_cash_flows"],
+            "audited_cash_bridge":operating_bridge,
         }
     report={"protocol":"ACE 14-day wage-funded endogenous-retail-demand comparison v1",
             "seed":seed,"days":days,"models":list(models),
             "initial_world_snapshot_sha256":base_hash,
             "by_model":outcomes,
             "limitations":["Buyer demand is scripted and published locally, not emergent cognition.",
-                "Retail stocks are owned by wage earners but not physically consumed.",
+                "Owned flour is physiologically consumed through idempotent transactional personal inventory reduction; ingots remain durable stock.",
                 "Initial raw stock is an endowment without cost basis: cash contribution is NOT net profit.",
                 "Post-initial observations can diverge because model choices causally change the world.",
                 "One seed and two shops; cannot rank general economic intelligence."]}
