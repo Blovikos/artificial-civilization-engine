@@ -304,3 +304,8 @@ Independent organizations can negotiate remote, escrow-funded trade with identif
 ## Civilization experiment runner and optional OpenRouter Nemotron
 
 A new headless experiment builds a 3-settlement world with parametrized population, enterprises and initial resources, advances the normal world scheduler, restarts from SQLite midway, and saves daily ledger/inventory metrics for independent audits. It runs without LLM calls by default. Optional `nvidia/nemotron-3.5-super-vl:free` decisions use OpenRouter's NVIDIA-only routing, reasoning continuation and explicit call/token budgets; credentials are read only from `OPENROUTER_API_KEY`. Start with the [experiment runbook](docs/experiments/OPENROUTER_NEMOTRON_RUNBOOK.md). This is an early integration harness, not a completed proof of self-sustaining civilization.
+
+
+### GitHub Actions live Nemotron smoke
+
+An opt-in **OpenRouter Nemotron live smoke (manual)** workflow is available from the Actions tab. It uses the repository's `OPENROUTER_API_KEY` Actions secret, tests a tiny 1-day scenario with strictly bounded API attempts, fails if no validated model response arrives, and uploads only sanitized metrics. It does not run automatically for PRs. Details: [Nemotron runbook](docs/experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
