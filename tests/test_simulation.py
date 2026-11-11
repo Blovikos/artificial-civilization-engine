@@ -966,3 +966,44 @@ def test_goal_navigation_returns_no_route_when_destination_is_current():
     assert SimpleDecisionPolicy._find_known_route_step(
         character, "room", "room"
     ) is None
+
+
+def test_unreachable_movement_failure_updates_learned_map_and_allows_relearning(tmp_path):
+    store = SQLiteStore(tmp_path / "navigation-failure-learning.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    # The character remembers this connection, but the world has since closed it.
+    character.known_location_ids = ["room", "garden"]
+    character.known_exits = {
+        "room": ["garden"],
+        "garden": ["room"],
+    }
+    world.locations["room"].properties["exits"] = []
+
+    engine = SimulationEngine(store)
+    failed_step = engine.step(world, character)
+
+    assert failed_step.proposal.action_type == "move"
+    assert failed_step.proposal.parameters == {"destination_id": "garden"}
+    assert failed_step.result.accepted is False
+    assert failed_step.result.failure_code == "target_unreachable"
+    assert character.known_exits["room"] == []
+    failed_memory = next(
+        memory for memory in failed_step.memories
+        if memory.source.value == "experienced"
+    )
+    assert "failure:target_unreachable" in failed_memory.tags
+    assert "target:destination_id:garden" in failed_memory.tags
+
+    # With no observed or remembered route, the character no longer repeats it.
+    retry_step = engine.step(world, character)
+    assert retry_step.proposal.action_type == "wait"
+
+    # A later direct observation of the restored exit reintroduces the edge.
+    world.locations["room"].properties["exits"] = ["garden"]
+    restored_step = engine.step(world, character)
+    assert restored_step.observation.visible_exit_ids == ["garden"]
+    assert restored_step.proposal.action_type == "move"
+    assert restored_step.proposal.parameters == {"destination_id": "garden"}
+    assert restored_step.result.accepted is True
+
