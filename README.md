@@ -8,11 +8,13 @@ The developer defines the initial conditions and the rules of the world. The dev
 
 ## Project status
 
-**Stage:** Domain foundation / early prototype  
+**Stage:** First vertical slice / early prototype  
 **Version:** 0.1  
-**Implementation status:** Initial domain schemas and SQLite persistence adapter added; simulation loop not yet implemented
+**Implementation status:** Deterministic perception → memory → decision → validation → action → persistence loop implemented; LLM integration not yet added
 
 This repository deliberately starts with a narrow technical foundation. The first prototype is an experiment, not a reduction of the long-term vision.
+
+Run the current demo with `python -m app.main` after installing the project dependencies.
 
 ## Core principles
 
@@ -48,7 +50,8 @@ Initially this may involve one inhabitant and a deliberately small environment. 
 - `docs/ROADMAP.md` — staged development plan.
 - `docs/decisions/` — architecture decision records.
 - `app/domain/` — validated domain schemas for worlds, characters, memories, goals, beliefs, relationships, events, and action proposals.
-- `app/persistence/` — initial SQLite snapshot, event, and personal-memory storage.
+- `app/persistence/` — SQLite snapshot, event, and personal-memory storage.
+- `app/simulation/` — first vertical-slice simulation loop.
 - `app/` — application code.
 - `tests/` — automated tests for domain validation and persistence.
 
