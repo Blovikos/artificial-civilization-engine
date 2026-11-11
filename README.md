@@ -167,3 +167,8 @@ A deterministic round-robin world runner dispatches one inhabitant action per ti
 ## Biological age progression
 
 Biological age advances in fractional virtual days for every inhabitant included in a world tick. Life stages are derived from configurable age thresholds in `world.properties["life_stage_thresholds_days"]`; transitions are recorded as world events and committed atomically with the simulation step. The default thresholds are coarse experimental categories, not medical or developmental facts. See [Biological Age Progression v0](docs/specifications/BIOLOGICAL_AGE_PROGRESSION_V0.md).
+
+
+## Physical development
+
+Characters may carry individualized physical-development profiles with configurable birth and adult height/weight endpoints. The deterministic development engine advances measurements along a smooth age curve, with growth moderated by current health, hunger, and thirst. Profiles are opt-in; no physical measurements or growth assumptions are invented for characters without one. This is an experimental coarse model, not a validated human growth or nutrition model. See [Physical Development v0](docs/specifications/PHYSICAL_DEVELOPMENT_V0.md).
