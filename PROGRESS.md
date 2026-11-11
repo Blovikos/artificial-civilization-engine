@@ -348,3 +348,8 @@ A bounded deterministic policy now produces only validated local enterprise offe
 ## 41. Verified PR #28: local adaptive enterprise + 90-day ecological stress
 
 PR #28 merged as `25a7fa99cf3e71f25a6ebebc22c4eccee305d9c9`. [GitHub Actions 43108761728](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43108761728) passed both Python 3.11/3.12 with 90-day adaptive seed-77 normal/scarcity/drought: completed work orders and real retail purchases **270/156/33**; unfilled household demand **0/114/237**; all cash and physical audits succeeded. This validates a causal shortage response without fabricated transactions, not autonomous household cognition or profitable long-run survival. Detailed analysis and scope boundaries are in `docs/experiments/ANALYSIS_LOCAL_ADAPTIVE_90DAY_STRESS_V1.md`. Documentation-only main CI must also be checked before declaring the final head verified.
+
+
+## 42. Individual food purchase and consumption choices (pending CI)
+
+A per-resident provider can now choose whether to purchase local food, eat personally owned paid-for food or decline, using only the resident's hunger, own finances, owned food and local market offers. All effects still use authoritative market and physiology services, and a per-world/day journal avoids duplicated independent decisions. An opt-in renewable trial replaces only scripted daily public demand fulfillment, leaving labor and extraction orchestration explicitly unchanged. The transition to generalized actor ActionProposal, employment choice and autonomous extraction remains open. CI verification and merge pending.

@@ -18,17 +18,21 @@ from app.simulation.enterprise import EnterpriseEngine
 from app.simulation.household_market import HouseholdDemandMarket
 from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
+from app.simulation.autonomous_households import AutonomousHouseholdScheduler
 from app.simulation.local_adaptive_economy import (
     AdaptiveEnterpriseProvider, LocalSourceView, choose_local_harvest,
 )
 
 
 def renewable_trial(*, output: Path, seed: int=77, days: int=30,
-                    adaptive: bool=False, regeneration_per_day: int=2):
+                    adaptive: bool=False, regeneration_per_day: int=2,
+                    individual_households: bool=False):
     if type(days) is not int or not 2<=days<=90:
         raise ValueError("Renewable trial requires 2–90 days.")
     if type(regeneration_per_day) is not int or not 0<=regeneration_per_day<=2:
         raise ValueError("Regeneration rate must be an integer from zero to two.")
+    if type(individual_households) is not bool:
+        raise ValueError("Individual household option must be boolean.")
     if type(adaptive) is not bool:
         raise ValueError("Adaptive option must be boolean.")
     if output.exists():
@@ -47,6 +51,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             location_id=next(p.body.location_id for p in people
                              if p.character_id==job.worker_id),
             resource_type=job.recipe.output_resource_type,max_price_minor=125)
+    self_directed=AutonomousHouseholdScheduler(store) if individual_households else None
     natural=RenewableResourceEngine(store)
     sources=[]
     with store._connect() as c:
@@ -126,9 +131,14 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                         # Existing offers can reserve an entire stack. A failure
                         # is visible, never converted into a successful sale.
                         pass
-        bought=household.fill_day(world.world_id,day,world.simulation_time)
-        eaten=sum(household.consume_owned_flour(world.world_id,job.worker_id,day,
-                   world.simulation_time) for job in jobs)
+        if self_directed is not None:
+            bought=self_directed.run_day(world.world_id,day,world.simulation_time,
+                [job.worker_id for job in jobs])
+            eaten=household.consumed_by_type(world.world_id).get("flour:units",0)
+        else:
+            bought=household.fill_day(world.world_id,day,world.simulation_time)
+            eaten=sum(household.consume_owned_flour(world.world_id,job.worker_id,day,
+                       world.simulation_time) for job in jobs)
         snap=audit(store,world.world_id)
         if snap["total_account_balance_minor"]!=opened["total_account_balance_minor"]:
             raise AssertionError("Renewable trial minted or destroyed money.")
@@ -158,6 +168,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     report={
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
+        "individual_households":individual_households,
         "regeneration_per_day":regeneration_per_day,
         "funding_during_run_minor":0,
         "opening_world_cash_minor":opened["total_account_balance_minor"],
@@ -189,10 +200,12 @@ def main():
     parser.add_argument("--seed",type=int,default=77)
     parser.add_argument("--days",type=int,default=30)
     parser.add_argument("--adaptive",action="store_true")
+    parser.add_argument("--individual-households",action="store_true")
     parser.add_argument("--regeneration-per-day",type=int,default=2)
     args=parser.parse_args()
     report=renewable_trial(output=args.output,seed=args.seed,days=args.days,
-        adaptive=args.adaptive,regeneration_per_day=args.regeneration_per_day)
+        adaptive=args.adaptive,regeneration_per_day=args.regeneration_per_day,
+        individual_households=args.individual_households)
     print(json.dumps({"seed":report["seed"],"days":report["days"],
         "paid_orders":sum(d["paid_orders"] for d in report["daily"]),
         "work_completed":sum(d["work_completed"] for d in report["daily"]),
