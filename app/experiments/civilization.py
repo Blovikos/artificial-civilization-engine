@@ -167,7 +167,7 @@ def audit(store: SQLiteStore, world_id: str) -> dict:
 
 
 def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
-        *, restart_midway: bool = True) -> dict:
+        *, restart_midway: bool = True, require_llm_decisions: bool = False) -> dict:
     if db_path.exists():
         raise FileExistsError(f"Experiment database already exists: {db_path}")
     db_path.parent.mkdir(parents=True,exist_ok=True)
@@ -197,6 +197,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     scheduler=make_scheduler(store)
     opening=audit(store,world.world_id)
     rows=[]
+    enterprise_outcomes={"executed":0,"no_action":0,"rejected":0}
     total_ticks=config.days*config.ticks_per_day
     for tick in range(total_ticks):
         if restart_midway and tick==total_ticks//2:
@@ -210,7 +211,9 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
                 store,market,provider,check_interval_seconds=86400
             )
             scheduler=make_scheduler(store)
-        scheduler.run_tick(world,people)
+        result=scheduler.run_tick(world,people)
+        for outcome in result.enterprise_results:
+            enterprise_outcomes[outcome.status]=enterprise_outcomes.get(outcome.status,0)+1
         if (tick+1)%config.ticks_per_day==0:
             snapshot=audit(store,world.world_id)
             if snapshot["total_account_balance_minor"]!=opening["total_account_balance_minor"]:
@@ -225,6 +228,11 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
                 "world_tick":world.simulation_tick,
                 **snapshot,
             })
+    if require_llm_decisions and (
+        config.provider!="openrouter" or
+        enterprise_outcomes["executed"]+enterprise_outcomes["no_action"]==0
+    ):
+        raise RuntimeError("Live experiment returned no validated model decisions.")
     columns=list(rows[0])
     with (output_dir/"daily_metrics.csv").open("w",newline="",encoding="utf-8") as fp:
         writer=csv.DictWriter(fp,fieldnames=columns)
@@ -236,6 +244,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
         "initial":opening, "final":rows[-1],
         "provider_calls":getattr(provider,"calls",0),
         "provider_reported_tokens":getattr(provider,"total_tokens",0),
+        "enterprise_decision_outcomes":enterprise_outcomes,
         "caveat":"System experiment, not proof of sustainable autonomous civilization.",
     }
     (output_dir/"manifest.json").write_text(
@@ -254,6 +263,8 @@ def main() -> None:
     parser.add_argument("--provider",choices=("deterministic","openrouter"),default="deterministic")
     parser.add_argument("--llm-max-calls",type=int,default=25)
     parser.add_argument("--llm-max-tokens",type=int,default=100000)
+    parser.add_argument("--require-llm-decisions",action="store_true",
+                        help="Fail unless a live OpenRouter response yields a validated decision.")
     parser.add_argument("--database",type=Path,default=Path("data/civilization.sqlite3"))
     parser.add_argument("--output",type=Path,default=Path("data/civilization_report"))
     args=parser.parse_args()
@@ -261,7 +272,9 @@ def main() -> None:
         enterprises=args.enterprises,days=args.days,ticks_per_day=args.ticks_per_day,
         provider=args.provider,llm_max_calls=args.llm_max_calls,
         llm_max_tokens=args.llm_max_tokens)
-    print(json.dumps(run(cfg,args.database,args.output),ensure_ascii=False,indent=2))
+    print(json.dumps(run(cfg,args.database,args.output,
+                         require_llm_decisions=args.require_llm_decisions),
+                     ensure_ascii=False,indent=2))
 
 
 if __name__=="__main__":
