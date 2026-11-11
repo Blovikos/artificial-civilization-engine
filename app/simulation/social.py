@@ -37,7 +37,7 @@ class SocialClaim:
         return f"{self.subject_id} {self.predicate} {self.object_value}"
 
 
-class TestimonyVerdict(str, Enum):
+class ClaimVerdict(str, Enum):
     CORROBORATED = "corroborated"
     CONTRADICTED = "contradicted"
     UNKNOWN = "unknown"
@@ -45,7 +45,7 @@ class TestimonyVerdict(str, Enum):
 
 @dataclass(frozen=True)
 class ClaimAssessment:
-    verdict: TestimonyVerdict
+    verdict: ClaimVerdict
     matching_belief_ids: tuple[str, ...] = ()
     conflicting_belief_ids: tuple[str, ...] = ()
 
@@ -109,13 +109,13 @@ class ClaimEvaluator:
             if belief.object_value != claim.object_value
         )
         if matching:
-            return ClaimAssessment(TestimonyVerdict.CORROBORATED, matching)
+            return ClaimAssessment(ClaimVerdict.CORROBORATED, matching)
         if conflicting:
             return ClaimAssessment(
-                TestimonyVerdict.CONTRADICTED,
+                ClaimVerdict.CONTRADICTED,
                 conflicting_belief_ids=conflicting,
             )
-        return ClaimAssessment(TestimonyVerdict.UNKNOWN)
+        return ClaimAssessment(ClaimVerdict.UNKNOWN)
 
 
 class TrustModel:
