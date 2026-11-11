@@ -291,19 +291,32 @@ class OrganizationEngine:
           "credited_labor_seconds":credited,"completed_labor_seconds":total,"required_labor_seconds":o.required_labor_seconds}))
         if done:
             rows=c.execute("SELECT stack_id,quantity FROM organization_production_reservations WHERE order_id=?",(order_id,)).fetchall()
+            output_cost=0
+            cost_known=True
             for res in rows:
                 sr=c.execute("SELECT stack_json FROM organization_resources WHERE stack_id=?",(res["stack_id"],)).fetchone()
                 if not sr:raise OrganizationError("Reserved organization stock disappeared.")
                 s=OrganizationResourceStack.model_validate_json(sr["stack_json"]);left=s.quantity-int(res["quantity"])
                 if left<0:raise OrganizationError("Reserved organization stock is insufficient.")
+                # Split integer valuation without creating or destroying cost units.
+                consumed_cost=(s.inventory_cost_minor*int(res["quantity"])//s.quantity
+                    if left else s.inventory_cost_minor) if s.inventory_cost_minor is not None else None
+                if consumed_cost is None:
+                    cost_known=False
+                else:
+                    output_cost+=consumed_cost
                 if left:
-                    changed_stack=s.model_copy(update={"quantity":left,"updated_at":occurred_at})
+                    changed_stack=s.model_copy(update={"quantity":left,"updated_at":occurred_at,
+                        "inventory_cost_minor":(s.inventory_cost_minor-consumed_cost
+                            if consumed_cost is not None else None)})
                     c.execute("UPDATE organization_resources SET quantity=?,stack_json=? WHERE stack_id=?",(left,changed_stack.model_dump_json(),s.stack_id))
                 else:c.execute("DELETE FROM organization_resources WHERE stack_id=?",(s.stack_id,))
             c.execute("DELETE FROM organization_production_reservations WHERE order_id=?",(order_id,))
             out=OrganizationResourceStack(world_id=o.world_id,organization_id=o.organization_id,
              location_id=f.location_id,resource_type=o.recipe.output_resource_type,name=o.recipe.output_name,
-             quantity=o.recipe.output_quantity,unit=o.recipe.output_unit,created_at=occurred_at,updated_at=occurred_at)
+             quantity=o.recipe.output_quantity,unit=o.recipe.output_unit,
+             inventory_cost_minor=output_cost if cost_known else None,
+             created_at=occurred_at,updated_at=occurred_at)
             c.execute("INSERT INTO organization_resources VALUES(?,?,?,?,?,?,?)",
              (out.stack_id,out.world_id,out.organization_id,out.location_id,out.resource_type,out.quantity,out.model_dump_json()))
             self.store._insert_event(c,WorldEvent(world_id=o.world_id,event_type=EventType.ORGANIZATION_PRODUCTION_COMPLETED,

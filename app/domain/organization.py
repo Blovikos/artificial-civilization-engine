@@ -63,6 +63,8 @@ class OrganizationResourceStack(ACEModel):
     name: str = Field(min_length=1,max_length=200)
     quantity: int = Field(gt=0)
     unit: str = Field(min_length=1,max_length=32)
+    # None means unknown historical or unpriced endowment, never zero-cost.
+    inventory_cost_minor: int | None = Field(default=None,ge=0)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 

@@ -50,6 +50,8 @@ class EnterprisePurchase(ACEModel):
     receiving_facility_id: str | None = None
     quantity: int = Field(gt=0)
     amount_minor: int = Field(gt=0)
+    # Historical endowment with no cost attribution stays unknown.
+    seller_inventory_cost_minor: int | None = Field(default=None,ge=0)
     transaction_id: str
     received_stack_id: str
     idempotency_key: str = Field(min_length=1, max_length=200)
@@ -67,6 +69,18 @@ class EnterpriseCashFlow(ACEModel):
     other_inflow_minor: int = Field(ge=0)
     other_outflow_minor: int = Field(ge=0)
     net_flow_minor: int
+
+
+class EnterpriseCostReport(ACEModel):
+    """Known inventory costs only, not net profit or complete P&L."""
+    organization_id: str
+    currency: str
+    total_sale_revenue_minor: int = Field(ge=0)
+    costed_sale_revenue_minor: int = Field(ge=0)
+    known_inventory_cost_minor: int = Field(ge=0)
+    uncosted_sale_count: int = Field(ge=0)
+    known_gross_margin_minor: int
+    complete_inventory_cost_coverage: bool
 
 
 class EnterpriseDecision(ACEModel):

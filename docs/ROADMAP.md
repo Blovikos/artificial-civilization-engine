@@ -178,3 +178,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 - [ ] Reserve-aware market and owned-food physiology: locally exact unreserved stocks, own offer cancellation/repricing and deduplicated transactional flour consumption integrated into wage-funded trial. Pending CI; [specification](specifications/RESERVE_AWARE_COMMERCE_AND_OWNED_FOOD_V1.md).
 - [ ] Autonomous resident food selection, purchase and physical consumption via ordinary actions, with cost-basis accounting and renewable household sustenance.
+
+- [ ] Enterprise historical cost-basis foundation: paid procurement carries integer inventory cost, cost is conserved through partial sales and labor-gated production, with explicit unknown-cost coverage and direct-material gross margin (pending CI). See [spec](specifications/ENTERPRISE_INVENTORY_COST_BASIS_V1.md).

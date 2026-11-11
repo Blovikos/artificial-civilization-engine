@@ -11,7 +11,7 @@ from app.domain.economy import (
 )
 from app.domain.enterprise import (
     EnterpriseOffer, EnterpriseOfferStatus, EnterprisePurchase, EnterpriseCashFlow,
-    EnterpriseDecision, EnterpriseRequest, EnterpriseDecisionProvider,
+    EnterpriseDecision, EnterpriseRequest, EnterpriseDecisionProvider, EnterpriseCostReport,
 )
 from app.domain.inventory import ResourceStack
 from app.domain.models import CharacterState, EventType, WorldEvent
@@ -300,8 +300,12 @@ class EnterpriseEngine:
             tx=self._settle(c,offer.world_id,buyer_account_id,seller.treasury_account_id,
                 amount,"enterprise_sale",f"enterprise-sale:{idempotency_key}",occurred_at,offer_id)
             left=stack.quantity-quantity
+            sold_cost=(stack.inventory_cost_minor*quantity//stack.quantity
+                if left else stack.inventory_cost_minor) if stack.inventory_cost_minor is not None else None
             if left:
-                modified=stack.model_copy(update={"quantity":left,"updated_at":occurred_at})
+                modified=stack.model_copy(update={"quantity":left,"updated_at":occurred_at,
+                    "inventory_cost_minor":(stack.inventory_cost_minor-sold_cost
+                        if sold_cost is not None else None)})
                 c.execute("UPDATE organization_resources SET quantity=?,stack_json=? WHERE stack_id=?",
                     (left,modified.model_dump_json(),stack.stack_id))
             else:
@@ -310,7 +314,7 @@ class EnterpriseEngine:
                 received=OrganizationResourceStack(world_id=offer.world_id,
                     organization_id=buyer_organization_id,location_id=offer.location_id,
                     resource_type=stack.resource_type,name=stack.name,quantity=quantity,unit=stack.unit,
-                    created_at=occurred_at,updated_at=occurred_at)
+                    inventory_cost_minor=amount,created_at=occurred_at,updated_at=occurred_at)
                 c.execute("INSERT INTO organization_resources VALUES(?,?,?,?,?,?,?)",
                     (received.stack_id,received.world_id,received.organization_id,received.location_id,
                      received.resource_type,quantity,received.model_dump_json()))
@@ -331,7 +335,8 @@ class EnterpriseEngine:
             purchase=EnterprisePurchase(world_id=offer.world_id,offer_id=offer_id,
                 buyer_character_id=buyer_character_id,buyer_organization_id=buyer_organization_id,
                 receiving_facility_id=facility_id,quantity=quantity,amount_minor=amount,transaction_id=tx.transaction_id,
-                received_stack_id=received.stack_id,idempotency_key=idempotency_key,occurred_at=occurred_at)
+                received_stack_id=received.stack_id,seller_inventory_cost_minor=sold_cost,
+                idempotency_key=idempotency_key,occurred_at=occurred_at)
             c.execute("INSERT INTO enterprise_purchases VALUES(?,?,?,?,?)",
                 (purchase.purchase_id,offer.world_id,offer_id,idempotency_key,purchase.model_dump_json()))
             self._audit(c,seller,EventType.ENTERPRISE_SALE_COMPLETED,buyer_character_id,occurred_at,
@@ -368,6 +373,29 @@ class EnterpriseEngine:
             self._audit(c,org,EventType.ENTERPRISE_EXPENSE_PAID,actor_id,occurred_at,
                 {"transaction_id":tx.transaction_id,"amount_minor":amount_minor,"reason":reason})
             return tx
+
+    def inventory_cost_report(self, organization_id):
+        """Inventory-only realized margin; never represents operating net profit.
+
+        Unknown starting stock cost remains explicitly uncosted. Payroll,
+        freight, interest, overhead and period expenses are excluded.
+        """
+        with self.store._connect() as c:
+            org=self._org(c,organization_id)
+            rows=c.execute("""SELECT p.purchase_json FROM enterprise_purchases p
+                JOIN enterprise_offers o ON o.offer_id=p.offer_id
+                WHERE o.seller_organization_id=? ORDER BY p.rowid""",
+                (organization_id,)).fetchall()
+        sales=[EnterprisePurchase.model_validate_json(r["purchase_json"]) for r in rows]
+        known=[s for s in sales if s.seller_inventory_cost_minor is not None]
+        revenue=sum(s.amount_minor for s in sales)
+        costed=sum(s.amount_minor for s in known)
+        cogs=sum(s.seller_inventory_cost_minor for s in known)
+        return EnterpriseCostReport(organization_id=organization_id,currency=org.currency,
+            total_sale_revenue_minor=revenue,costed_sale_revenue_minor=costed,
+            known_inventory_cost_minor=cogs,uncosted_sale_count=len(sales)-len(known),
+            known_gross_margin_minor=costed-cogs,
+            complete_inventory_cost_coverage=len(sales)==len(known))
 
     def cash_flow(self, organization_id):
         with self.store._connect() as c:
