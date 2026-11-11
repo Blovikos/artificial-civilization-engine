@@ -133,6 +133,10 @@ class Relationship(ACEModel):
     affection: float = Field(default=0.0, ge=0.0, le=1.0)
     respect: float = Field(default=0.0, ge=0.0, le=1.0)
     notes: str = ""
+    testimony_count: int = Field(default=0, ge=0)
+    verified_testimonies: int = Field(default=0, ge=0)
+    disproved_testimonies: int = Field(default=0, ge=0)
+    evaluated_testimony_ids: list[str] = Field(default_factory=list)
 
 
 class MemoryEntry(ACEModel):
