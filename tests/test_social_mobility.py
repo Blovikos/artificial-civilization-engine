@@ -63,3 +63,29 @@ def test_social_mobility_cooldown_is_persistent(tmp_path):
     second = scheduler.run_cycle(world, [alice, bob])
     assert first[0].status == "decline"
     assert second[0].status == "cooldown"
+def test_social_mobility_uses_authoritative_route_and_virtual_time(tmp_path):
+    provider = EncounterProvider(
+        EncounterDecision(action="engage", opening_message="Привет!"),
+        EncounterDecision(action="engage", opening_message="Привет!"),
+    )
+    store, world, alice, bob, scheduler = make_scheduler(tmp_path, provider)
+    world.locations = {
+        "home": Location(location_id="home", name="Home", properties={"exits": ["park"], "travel_durations_seconds": {"park": 120}}),
+        "park": Location(location_id="park", name="Park"),
+    }
+    alice.body.location_id = "home"
+    alice.known_location_ids = ["home", "park"]
+    alice.known_exits = {"home": ["park"]}
+    bob.body.location_id = "park"
+    class ParkOpportunityProvider:
+        def discover(self, request):
+            return SocialOpportunityDecision(action="visit", target_location_id="park", target_character_id="bob")
+    scheduler.opportunity_engine = SocialOpportunityEngine(store, ParkOpportunityProvider())
+
+    result = scheduler.run_cycle(world, [alice, bob])[0]
+
+    assert result.status == "encounter_started"
+    assert result.movement.result.accepted
+    assert alice.body.location_id == "park"
+    assert world.simulation_time == datetime(2030, 1, 1, 0, 2, tzinfo=timezone.utc)
+    assert result.delivery.message.location_id == "park"
