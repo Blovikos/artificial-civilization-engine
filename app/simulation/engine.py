@@ -1,4 +1,6 @@
 """First vertical slice: perceive, remember, decide, validate, act, and persist."""
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -19,6 +21,21 @@ from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.needs import NeedsEngine
 from app.simulation.goals import GoalEngine
 from app.simulation.memory import MemoryQuery, MemoryRetrievalEngine
+
+
+def consumable_failure_context_tag(item, action_type: str) -> str:
+    """Fingerprint only configuration fields that determine consumable validity."""
+    effect_key = "hunger_relief" if action_type == "eat" else "thirst_relief"
+    context = {
+        "consumable_type": item.properties.get("consumable_type"),
+        "effect": item.properties.get(effect_key, 0.25),
+        "duration": item.properties.get("consumption_duration_seconds", 300),
+    }
+    encoded = json.dumps(context, sort_keys=True, separators=(",", ":"), default=str)
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:16]
+    return f"failure-context:{digest}"
+
+
 
 
 class KnowledgeEngine:
@@ -172,6 +189,19 @@ class SimpleDecisionPolicy:
         memories = memories or []
         retrieval = MemoryRetrievalEngine()
 
+        def has_current_configuration_failure(obj, action_type):
+            relevant_codes = {"invalid_effect_configuration", "invalid_duration"}
+            context_tag = consumable_failure_context_tag(obj, action_type)
+            target_tag = f"target:object_id:{obj.object_id}"
+            return any(
+                memory.source == MemorySource.EXPERIENCED
+                and target_tag in memory.tags
+                and context_tag in memory.tags
+                and any(f"failure:{code}" in memory.tags for code in relevant_codes)
+                and f"action:{action_type}" in memory.tags
+                for memory in memories
+            )
+
         def familiarity_key(obj):
             recalled = retrieval.retrieve(
                 memories,
@@ -191,7 +221,8 @@ class SimpleDecisionPolicy:
                  if obj.properties.get("consumable_type") == "water"
                  and isinstance(obj.properties.get("quantity", 0), (int, float))
                  and not isinstance(obj.properties.get("quantity", 0), bool)
-                 and obj.properties.get("quantity", 0) >= 1),
+                 and obj.properties.get("quantity", 0) >= 1
+                 and not has_current_configuration_failure(obj, "drink")),
                 key=familiarity_key,
             )
             if water:
@@ -208,7 +239,8 @@ class SimpleDecisionPolicy:
                  if obj.properties.get("consumable_type") == "food"
                  and isinstance(obj.properties.get("quantity", 0), (int, float))
                  and not isinstance(obj.properties.get("quantity", 0), bool)
-                 and obj.properties.get("quantity", 0) >= 1),
+                 and obj.properties.get("quantity", 0) >= 1
+                 and not has_current_configuration_failure(obj, "eat")),
                 key=familiarity_key,
             )
             if food:
@@ -649,6 +681,18 @@ class SimulationEngine:
                 target_id = selected_proposal.parameters.get(key)
                 if isinstance(target_id, str) and target_id:
                     outcome_tags.append(f"target:{key}:{target_id}")
+
+            if (
+                selected_proposal.action_type in {"eat", "drink"}
+                and result.failure_code in {"invalid_effect_configuration", "invalid_duration"}
+            ):
+                failed_item = working_world.objects.get(
+                    selected_proposal.parameters.get("object_id")
+                )
+                if failed_item is not None:
+                    outcome_tags.append(
+                        consumable_failure_context_tag(failed_item, selected_proposal.action_type)
+                    )
 
             failed_memory = MemoryEntry(
                 character_id=working_character.character_id,
