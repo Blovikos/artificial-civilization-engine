@@ -14,6 +14,8 @@ def test_private_rest_policy_is_bounded_and_voluntary():
     policy=FatigueRecoveryProvider()
     assert policy.decide(request).action=="sleep"
     assert policy.decide(request.model_copy(update={"energy":.8})).action=="no_action"
+    assert policy.decide(request.model_copy(update={"hunger":.9,
+        "visible_public_food_ids":["local"]})).action=="eat"
     assert "worker_wallet" not in request.model_dump_json()
 
 
@@ -82,3 +84,51 @@ def test_daily_hunger_only_accrues_for_time_not_simulated_by_sleep(tmp_path):
     with pytest.raises(ValueError,match="Already elapsed"):
         market.advance_buyer_needs(world.world_id,1,world.simulation_time,
             already_elapsed_seconds=86401)
+
+
+def test_public_food_is_consumed_through_authoritative_eat_and_not_replayed(tmp_path):
+    from app.domain.models import WorldObject
+    store,world,manager,worker,_,economy,orgs,org,employment,contract,order,wallet=enterprise(tmp_path)
+    manager.body.hunger=.9
+    store.save_character(manager)
+    world.objects["pantry"]=WorldObject(object_id="pantry",name="Public pantry",
+        location_id="mill",properties={"consumable_type":"food","quantity":2,
+            "hunger_relief":.55,"consumption_duration_seconds":1800})
+    store.save_world(world)
+    spent_before=economy.get_account(org.treasury_account_id).balance_minor
+    result=DailyPersonalRecovery(store).run_day(world,0,["manager"])
+    assert result.ate==1 and result.slept==0
+    assert world.objects["pantry"].properties["quantity"]==1
+    assert store.load_character("manager").body.hunger<.9
+    assert economy.get_account(org.treasury_account_id).balance_minor==spent_before
+    assert DailyPersonalRecovery(store).run_day(world,0,["manager"]).ate==0
+    assert store.load_world(world.world_id).objects["pantry"].properties["quantity"]==1
+
+
+def test_actor_cannot_propose_distant_or_nonpublic_food(tmp_path):
+    from app.domain.models import WorldObject
+    store,world,manager,worker,_,economy,orgs,org,employment,contract,order,wallet=enterprise(tmp_path)
+    world.objects["secret"]=WorldObject(object_id="secret",name="Private food",
+        location_id="mill",owner_character_id="worker",
+        properties={"consumable_type":"food","quantity":1,"hunger_relief":.55})
+    store.save_world(world)
+    class Adversarial:
+        def decide(self,request):
+            assert "secret" not in request.visible_public_food_ids
+            return RecoveryChoice(action="eat",object_id="secret")
+    with pytest.raises(ValueError,match="local public"):
+        DailyPersonalRecovery(store,Adversarial()).run_day(world,0,["manager"])
+    assert store.load_world(world.world_id).objects["secret"].properties["quantity"]==1
+
+
+def test_fatigue_and_finite_public_food_triggers_real_care_without_minting(tmp_path):
+    result=renewable_trial(output=tmp_path/"care-stress",seed=77,days=30,
+        adaptive=True,regeneration_per_day=1,individual_households=True,
+        individual_work_and_harvest=True,individual_recovery=True,
+        initial_fatigue=True,finite_community_food=True)
+    assert result["money_conserved"]
+    assert sum(d["personal_sleep_actions"] for d in result["daily"])>0
+    assert sum(d["personal_public_meals"] for d in result["daily"])>0
+    assert sum(result["opening_public_provisions"].values())==72
+    assert sum(result["closing_public_provisions"].values())<72
+    assert all(d["rejected_rest_actions"]==0 for d in result["daily"])
