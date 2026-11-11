@@ -6,7 +6,7 @@ import re
 from app.domain.models import MemoryEntry, MemorySource
 
 
-_TOKEN_PATTERN = re.compile(r"[^\\W_]+", flags=re.UNICODE)
+_TOKEN_PATTERN = re.compile(r"[^\W_]+", flags=re.UNICODE)
 
 
 def _tokens(value: str) -> tuple[str, ...]:
