@@ -693,6 +693,12 @@ def record_break_in_transaction(
         raise LaborError("Shift break does not belong to a scheduled worker.")
     if shift.status != WorkShiftStatus.ACTIVE or shift.clocked_in_at is None:
         raise LaborError("A break requires an active shift.")
+    worker_row = connection.execute(
+        "SELECT state_json FROM character_snapshots WHERE world_id = ? AND character_id = ?",
+        (shift.world_id, worker_character_id),
+    ).fetchone()
+    if worker_row is None or CharacterState.model_validate_json(worker_row["state_json"]).body.location_id != shift.location_id:
+        raise LaborError("Worker must be physically at the workplace to take a break.")
     if started_at < shift.clocked_in_at or started_at + timedelta(seconds=duration_seconds) > shift.overtime_ends_at:
         raise LaborError("Break falls outside the active shift.")
     if shift.break_seconds + duration_seconds > schedule.break_duration_seconds:
