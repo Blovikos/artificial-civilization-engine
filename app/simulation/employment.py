@@ -665,3 +665,52 @@ def record_work_in_transaction(
                  "wage_paid_minor": wage_due, "currency": contract.currency},
     ))
     return record
+
+
+def record_break_in_transaction(
+    store: SQLiteStore, connection, shift_id: str, worker_character_id: str,
+    duration_seconds: int, started_at: datetime,
+) -> None:
+    """Record an unpaid break inside the enclosing simulation-step transaction."""
+    from datetime import timedelta
+    if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or duration_seconds < 1:
+        raise LaborError("Break duration must be a positive integer.")
+    row = connection.execute(
+        "SELECT shift_json FROM work_shifts WHERE shift_id = ?", (shift_id,)
+    ).fetchone()
+    if row is None:
+        raise LaborError("Work shift does not exist.")
+    shift = WorkShift.model_validate_json(row["shift_json"])
+    contract_row = connection.execute(
+        "SELECT contract_json FROM employment_contracts WHERE contract_id = ?",
+        (shift.contract_id,),
+    ).fetchone()
+    if contract_row is None:
+        raise LaborError("Employment contract does not exist.")
+    contract = EmploymentContract.model_validate_json(contract_row["contract_json"])
+    schedule = contract.work_schedule
+    if schedule is None or shift.worker_character_id != worker_character_id:
+        raise LaborError("Shift break does not belong to a scheduled worker.")
+    if shift.status != WorkShiftStatus.ACTIVE or shift.clocked_in_at is None:
+        raise LaborError("A break requires an active shift.")
+    if started_at < shift.clocked_in_at or started_at + timedelta(seconds=duration_seconds) > shift.overtime_ends_at:
+        raise LaborError("Break falls outside the active shift.")
+    if shift.break_seconds + duration_seconds > schedule.break_duration_seconds:
+        raise LaborError("Break duration exceeds the remaining scheduled allowance.")
+    reset_continuous = duration_seconds >= schedule.minimum_break_seconds
+    changed = shift.model_copy(update={
+        "break_seconds": shift.break_seconds + duration_seconds,
+        "continuous_work_seconds": 0 if reset_continuous else shift.continuous_work_seconds,
+    })
+    connection.execute(
+        "UPDATE work_shifts SET shift_json = ? WHERE shift_id = ?",
+        (changed.model_dump_json(), shift_id),
+    )
+    store._insert_event(connection, WorldEvent(
+        world_id=shift.world_id, event_type=EventType.WORK_BREAK_RECORDED,
+        occurred_at=started_at + timedelta(seconds=duration_seconds),
+        actor_character_id=worker_character_id, location_id=shift.location_id,
+        payload={"shift_id": shift_id, "duration_seconds": duration_seconds,
+                 "break_seconds_total": changed.break_seconds,
+                 "continuous_work_reset": reset_continuous},
+    ))
