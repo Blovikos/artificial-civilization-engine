@@ -500,6 +500,7 @@ class SimulationEngine:
         world.objects = working_world.objects
         character.body = working_character.body
         character.memory_ids = working_character.memory_ids
+        character.goals = working_character.goals
 
         return SimulationStep(
             observation=observation,
