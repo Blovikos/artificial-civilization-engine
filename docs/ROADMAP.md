@@ -206,4 +206,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 - [ ] Verify work attendance against immutable work records before sanction and reject early no-show accusations (pending PR CI). See [discipline specification](specifications/GRADUATED_ATTENDANCE_AND_DISCIPLINE_V1.md).
 
-- [ ] Release a real public job vacancy on labor dismissal/voluntary quit, allow mutually voluntary local replacement applications and hiring without revealing disciplinary histories (pending CI). [Specification](specifications/LOCAL_REEMPLOYMENT_AFTER_DISCIPLINE_V1.md).
+- [x] Release real public job vacancies after labor dismissal/voluntary resignation, plus privacy-bounded consensual local replacement hiring and atomic production membership (PR #33, GitHub Actions #43119584716 Python 3.11/3.12 successful). [Specification](specifications/LOCAL_REEMPLOYMENT_AFTER_DISCIPLINE_V1.md).
+
+- [ ] Integrate character-led nutrition/rest and public hiring responses in multi-seed crisis experiments; compare economic recovery against disciplinary-only baseline without artificial replenishment.
