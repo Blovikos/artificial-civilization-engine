@@ -11,6 +11,7 @@ from app.simulation.ownership_response import (
     OwnershipResponseScheduler,
 )
 from app.simulation.production import ProductionEngine, ProductionOrder
+from app.simulation.autonomous_labor import AutonomousLaborScheduler, LaborScheduleResult
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class WorldTickResult:
     social_mobility_results: list[SocialMobilityResult] = field(default_factory=list)
     daily_activity_results: list[DailyActivityResult] = field(default_factory=list)
     production_results: list[ProductionOrder] = field(default_factory=list)
+    labor_results: list[LaborScheduleResult] = field(default_factory=list)
 
 
 class WorldSimulationScheduler:
@@ -35,6 +37,7 @@ class WorldSimulationScheduler:
         social_mobility_scheduler: SocialMobilityScheduler | None = None,
         daily_activity_scheduler: DailyActivityScheduler | None = None,
         production_engine: ProductionEngine | None = None,
+        labor_scheduler: AutonomousLaborScheduler | None = None,
     ):
         self.engine = engine
         self.social_scheduler = social_scheduler
@@ -42,6 +45,7 @@ class WorldSimulationScheduler:
         self.social_mobility_scheduler = social_mobility_scheduler
         self.daily_activity_scheduler = daily_activity_scheduler
         self.production_engine = production_engine
+        self.labor_scheduler = labor_scheduler
         self._next_character_id_by_world: dict[str, str | None] = {}
         self._loaded_world_ids: set[str] = set()
 
@@ -83,6 +87,10 @@ class WorldSimulationScheduler:
             self.daily_activity_scheduler.run_cycle(world, characters)
             if self.daily_activity_scheduler else []
         )
+        labor_results = (
+            self.labor_scheduler.run_cycle(world, characters)
+            if self.labor_scheduler else []
+        )
         production_results = []
         if self.production_engine is not None:
             elapsed_seconds = int((world.simulation_time - previous_simulation_time).total_seconds())
@@ -93,5 +101,5 @@ class WorldSimulationScheduler:
                 )
         return WorldTickResult(
             actor.character_id, step, social, ownership_responses, mobility,
-            daily_activities, production_results
+            daily_activities, production_results, labor_results
         )
