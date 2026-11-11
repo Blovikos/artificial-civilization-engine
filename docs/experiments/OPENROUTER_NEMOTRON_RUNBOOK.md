@@ -66,3 +66,11 @@ The runner creates `manifest.json` and `daily_metrics.csv`, and restarts from SQ
 **This is the first *executable foundation* of a civilization integration experiment, not proof of a self-sustaining 90-day civilization:** the scenario instantiates a real persistent three-settlement world with organizations and local market decisions, but it does not yet run a full wage-dependent production cycle, realistic population replenishment, dynamic price competition, interfirm transport staffing, or complete social schedules within the harness. The detailed larger protocol remains in `docs/experiments/CIVILIZATION_INTEGRATION_EXPERIMENT_V1.md`. A 90-day CLI run requires an explicit execution outside the CI smoke run.
 
 OpenRouter endpoint availability and usage policies are external; the free label is not an unlimited request entitlement.
+
+
+## Running with the GitHub Actions secret
+
+Repository Settings → Secrets and variables → Actions must contain `OPENROUTER_API_KEY`.
+The `OpenRouter Nemotron live smoke (manual)` workflow is exclusively `workflow_dispatch`, not PR- or push-triggered. Go to **Actions → OpenRouter Nemotron live smoke (manual) → Run workflow**, choose `main`, and use `max_calls=1` first. The workflow uses the scoped secret only during the model call, restricts to the exact NVIDIA free model/provider, and publishes only daily CSV/manifest metrics (never SQLite, model output, prompts, reasoning_details or the key). It fails if every LLM proposal is rejected, so a green run proves at least one parseable, validated provider response—not necessarily a successful economic action. It remains subject to free endpoint availability and rate limits.
+
+CI still runs independent tests on Python 3.11/3.12 without external API calls. Do not consider the live test executed until the manually dispatched Actions run completes successfully.

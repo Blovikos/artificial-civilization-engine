@@ -1,0 +1,66 @@
+name: OpenRouter Nemotron live smoke (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_calls:
+        description: "Maximum API attempts (1-5); free endpoint may rate-limit"
+        required: true
+        default: "3"
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+          - "5"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ace-openrouter-live-smoke
+  cancel-in-progress: false
+
+jobs:
+  nemotron-live-smoke:
+    name: Nemotron live smoke (Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev,llm]"
+      - name: Confirm secret is set (never print secret)
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        shell: bash
+        run: |
+          if [[ -z "$OPENROUTER_API_KEY" ]]; then
+            echo "::error::OPENROUTER_API_KEY secret is missing or unavailable."
+            exit 1
+          fi
+      - name: Execute tiny real-provider experiment
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        shell: bash
+        run: |
+          python -m app.experiments.civilization \
+            --days 1 --residents 6 --enterprises 3 --ticks-per-day 2 \
+            --seed 42 --provider openrouter \
+            --llm-max-calls "${{ inputs.max_calls }}" --llm-max-tokens 12000 \
+            --require-llm-decisions \
+            --database "${{ runner.temp }}/nemotron-live.sqlite3" \
+            --output "${{ runner.temp }}/nemotron-live-report"
+      - name: Upload sanitized experiment metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nemotron-live-metrics-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nemotron-live-report/manifest.json
+            ${{ runner.temp }}/nemotron-live-report/daily_metrics.csv
+          if-no-files-found: ignore
+          retention-days: 7

@@ -190,3 +190,8 @@ Implements explicit seller proposals, remote buyer acceptance, full-price+freigh
 ## 12. Headless Civilization Experiment & OpenRouter Nemotron — merged and verified
 
 Added a runnable, parametrized 3-settlement/enterprise/population scenario with persisted world ticks, halfway restart, daily audit and report outputs; opt-in OpenRouter Nemotron enterprise decision provider with transient reasoning_details continuation and budget controls, and offline GitHub Actions smoke. Do not describe a real 90-day, multi-seed, complete production/labor simulation as executed: this first harness is a limited world economy experiment and tests only offline scenarios in CI. See `docs/experiments/OPENROUTER_NEMOTRON_RUNBOOK.md` and the longer `docs/experiments/CIVILIZATION_INTEGRATION_EXPERIMENT_V1.md`. Merged through PR #7 at `222808ef5d8874019220a49d5359b6375074bce0`. PR Actions run `43010970784` completed successfully with 286 tests on each Python matrix and offline experiment smoke metrics. Live OpenRouter calls and full 90-day runs were not performed in CI.
+
+
+## 13. Secret-backed manual OpenRouter smoke workflow — pending validation
+
+Adds `.github/workflows/openrouter-live-smoke.yml`, a manual-only, capped `OPENROUTER_API_KEY`-backed live model smoke, plus per-run outcome counts and fail-closed success check if no valid model response occurs. It avoids uploading prompt/reasoning/secret data and is independent from offline Python 3.11/3.12 test workflows. The live API has **not** been run merely by creating this workflow. Use the Actions tab to dispatch manually after CI and merge.
