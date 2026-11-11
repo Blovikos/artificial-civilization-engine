@@ -238,6 +238,7 @@ class DialogueEngine:
             actor_traits=dict(actor.traits),
             actor_goals=list(actor.goals),
             actor_relationships=list(actor.relationships.values()),
+            active_social_motivations=[m for m in actor.social_motivations if m.status == SocialMotivationStatus.ACTIVE],
             candidates=[
                 DialogueCandidate(
                     character_id=item.character_id,
