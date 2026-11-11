@@ -301,3 +301,8 @@ Dependent implementation on PR #22 adds integer inventory cost provenance to org
 ## 32. Ledger-verified operating vs financing cash bridge — proposed
 
 A separate read-only per-enterprise report isolates actual operating treasury payments from externally funded starting capital and loans, preserves unknown transaction kinds, reconciles to authoritative account balance, and reports direct-material cost coverage without claiming a net profit. See `docs/specifications/ENTERPRISE_CASH_RECONCILIATION_V1.md`. Pending CI; no paid provider runs or merge completed.
+
+
+## 33. Paid productive labor attribution — implementation pending CI
+
+Authoritative paid work with a specific order now attributes the actual wage transaction amount to that order in the existing step transaction. Per-firm reports reconcile production-paid and other payroll against balanced financial transfers; unpaid or historical unlinked labor remains uncosted. Direct-material valuation and production wage attribution remain distinct; this does not claim accounting profit. See `docs/specifications/PRODUCTION_PAYROLL_ATTRIBUTION_V1.md`. CI and merge pending.
