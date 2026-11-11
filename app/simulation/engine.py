@@ -167,6 +167,90 @@ class BeliefEngine:
                     "is_current": belief.is_current,
                 },
             ))
+
+        # Ownership knowledge is a separate, evidence-grounded belief. A null
+        # owner is represented explicitly as unowned, not as missing knowledge.
+        for object_id, owner_id in observation.visible_object_owners.items():
+            owner_value = owner_id if owner_id is not None else "__unowned__"
+            statement = (
+                f"Object '{object_id}' is owned by character '{owner_id}'."
+                if owner_id is not None
+                else f"Object '{object_id}' is currently unowned."
+            )
+            belief = next((
+                item for item in character.beliefs
+                if item.subject_id == object_id
+                and item.predicate == "current_owner"
+                and item.is_current
+                and item.object_value == owner_value
+            ), None)
+            if belief is None:
+                belief = Belief(
+                    statement=statement,
+                    confidence=memory.confidence,
+                    source_memory_ids=[memory.memory_id],
+                    formed_at=observation.observed_at,
+                    last_updated_at=observation.observed_at,
+                    evidence_count=1,
+                    subject_id=object_id,
+                    predicate="current_owner",
+                    object_value=owner_value,
+                )
+                for previous in character.beliefs:
+                    if (
+                        previous.is_current
+                        and previous.subject_id == object_id
+                        and previous.predicate == "current_owner"
+                        and previous.object_value != owner_value
+                    ):
+                        previous.is_current = False
+                        previous.superseded_by_belief_id = belief.belief_id
+                        previous.last_updated_at = observation.observed_at
+                        events.append(WorldEvent(
+                            world_id=observation.world_id,
+                            event_type=EventType.BELIEF_SUPERSEDED,
+                            actor_character_id=character.character_id,
+                            occurred_at=observation.observed_at,
+                            location_id=observation.location_id,
+                            payload={
+                                "belief_id": previous.belief_id,
+                                "superseded_by_belief_id": belief.belief_id,
+                                "subject_id": object_id,
+                                "predicate": "current_owner",
+                                "previous_value": previous.object_value,
+                                "new_value": owner_value,
+                                "evidence_memory_id": memory.memory_id,
+                            },
+                        ))
+                character.beliefs.append(belief)
+                owner_event_type = EventType.BELIEF_CREATED
+            else:
+                if memory.memory_id in belief.source_memory_ids:
+                    continue
+                belief.source_memory_ids.append(memory.memory_id)
+                belief.evidence_count = len(belief.source_memory_ids)
+                belief.confidence = max(belief.confidence, memory.confidence)
+                belief.last_updated_at = observation.observed_at
+                owner_event_type = EventType.BELIEF_UPDATED
+
+            events.append(WorldEvent(
+                world_id=observation.world_id,
+                event_type=owner_event_type,
+                actor_character_id=character.character_id,
+                occurred_at=observation.observed_at,
+                location_id=observation.location_id,
+                payload={
+                    "belief_id": belief.belief_id,
+                    "statement": belief.statement,
+                    "subject_id": object_id,
+                    "predicate": "current_owner",
+                    "object_value": owner_value,
+                    "evidence_memory_id": memory.memory_id,
+                    "evidence_count": belief.evidence_count,
+                    "confidence": belief.confidence,
+                    "is_current": belief.is_current,
+                },
+            ))
         return events
 
 
@@ -210,6 +294,9 @@ class PerceptionEngine:
                 f"{obj.name}: {obj.description}".strip(": ")
                 for obj in visible_objects
             ],
+            visible_object_owners={
+                obj.object_id: obj.owner_character_id for obj in visible_objects
+            },
             visible_exit_ids=visible_exit_ids,
         )
 
@@ -811,7 +898,12 @@ class SimulationEngine:
             content=(
                 f"I am at {observation.location_name}. "
                 f"{observation.location_description} "
-                f"Visible: {', '.join(observation.visible_object_descriptions) or 'nothing notable'}."
+                f"Visible: {', '.join(observation.visible_object_descriptions) or 'nothing notable'}. "
+                f"Ownership: {', '.join(
+                    f'{object_id} belongs to {owner_id}' if owner_id is not None
+                    else f'{object_id} is unowned'
+                    for object_id, owner_id in observation.visible_object_owners.items()
+                ) or 'no ownership information'}."
             ),
             event_id=observation_event.event_id,
             occurred_at=working_world.simulation_time,
