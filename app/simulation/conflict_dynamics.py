@@ -28,6 +28,7 @@ class ConflictDynamicsDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     tension_delta: float = Field(default=0.0, ge=-0.25, le=0.25)
+    recognizes_conflict: bool = False
     resolution_action: Literal["maintain", "resolve", "withdraw"] = "maintain"
     stance: str = Field(default="", max_length=500)
     private_note: str = Field(default="", max_length=500)
@@ -83,7 +84,11 @@ class ConflictDynamicsEngine:
         )
         decision = ConflictDynamicsDecision.model_validate(self.provider.assess(context))
         updated = perspective.model_copy(deep=True)
-        if perspective.resolution_state == ConflictResolutionState.ONGOING:
+        if perspective.resolution_state == ConflictResolutionState.UNAWARE and decision.recognizes_conflict:
+            updated.perceives_conflict = True
+            updated.resolution_state = ConflictResolutionState.ONGOING
+            updated.tension = min(1.0, max(0.0, perspective.perceived_severity + decision.tension_delta))
+        elif perspective.resolution_state == ConflictResolutionState.ONGOING:
             updated.tension = min(1.0, max(0.0, perspective.tension + decision.tension_delta))
         if decision.stance:
             updated.stance = decision.stance
