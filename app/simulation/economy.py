@@ -107,6 +107,13 @@ class EconomicEngine:
             balance_minor=0,
         )
         with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            character_row = connection.execute(
+                "SELECT 1 FROM character_snapshots WHERE character_id = ? AND world_id = ?",
+                (character_id, world_id),
+            ).fetchone()
+            if character_row is None:
+                raise EconomicError("A character must be persisted before creating their wallet.")
             connection.execute(
                 """INSERT INTO economic_accounts(
                     account_id, world_id, account_type, owner_id, currency,
@@ -115,6 +122,11 @@ class EconomicEngine:
                 (account.account_id, account.world_id, account.account_type.value,
                  account.owner_id, account.currency, 0, 0, account.model_dump_json()),
             )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=world_id, event_type=EventType.ECONOMIC_ACCOUNT_CREATED,
+                occurred_at=account.created_at, actor_character_id=character_id,
+                payload={"account_id": account.account_id, "currency": currency, "account_type": "character"},
+            ))
         return account
 
     def create_system_account(
@@ -129,6 +141,12 @@ class EconomicEngine:
             allow_overdraft=True,
         )
         with self.store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            world_row = connection.execute(
+                "SELECT 1 FROM world_snapshots WHERE world_id = ?", (world_id,)
+            ).fetchone()
+            if world_row is None:
+                raise EconomicError("World must be persisted before creating a system account.")
             connection.execute(
                 """INSERT INTO economic_accounts(
                     account_id, world_id, account_type, owner_id, currency,
@@ -137,6 +155,11 @@ class EconomicEngine:
                 (account.account_id, account.world_id, account.account_type.value,
                  account.owner_id, account.currency, 0, 1, account.model_dump_json()),
             )
+            self.store._insert_event(connection, WorldEvent(
+                world_id=world_id, event_type=EventType.ECONOMIC_ACCOUNT_CREATED,
+                occurred_at=account.created_at,
+                payload={"account_id": account.account_id, "currency": currency, "account_type": "system"},
+            ))
         return account
 
     def get_account(self, account_id: str) -> EconomicAccount | None:
@@ -301,11 +324,12 @@ class EconomicEngine:
                 "SELECT state_json FROM character_snapshots WHERE character_id = ? AND world_id = ?",
                 (seller_character_id, world.world_id),
             ).fetchone()
-        if seller_row is not None:
-            from app.domain.models import CharacterState
-            seller_character = CharacterState.model_validate_json(seller_row["state_json"])
-            if seller_character.body.location_id != item.location_id:
-                raise EconomicError("Seller must be at the offered object's location to list it.")
+        if seller_row is None:
+            raise EconomicError("Seller character must be persisted before creating an offer.")
+        from app.domain.models import CharacterState
+        seller_character = CharacterState.model_validate_json(seller_row["state_json"])
+        if seller_character.body.location_id != item.location_id:
+            raise EconomicError("Seller must be at the offered object's location to list it.")
         event = WorldEvent(
             world_id=world.world_id, event_type=EventType.MARKET_OFFER_CREATED,
             occurred_at=world.simulation_time, actor_character_id=seller_character_id,
