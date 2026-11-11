@@ -177,3 +177,8 @@ Characters may carry individualized physical-development profiles with configura
 ## Physical condition
 
 An optional physical-condition record can represent skeletal muscle mass, fat mass, and baseline strength/endurance capacities. A deterministic assessment combines these capacities with current health and energy/need state to estimate current effective capability. The model is opt-in and does not invent body composition for characters without measurements. It is a coarse simulation abstraction, not a clinical or sports-science prediction. See [Physical Condition v0](docs/specifications/PHYSICAL_CONDITION_V0.md).
+
+
+## Exercise and physical adaptation
+
+Inhabitants with an explicit physical-condition profile can perform strength or endurance exercise. Sessions add training stimulus and acute fatigue, consume normalized energy, and produce gradual recovery-linked changes to modeled capacity; all inhabitants recover over shared world time. The parameters are coarse experimental tuning values, not validated physiology. See [Exercise & Physical Adaptation v0](docs/specifications/PHYSICAL_ADAPTATION_V0.md).
