@@ -38,7 +38,7 @@ Consumption reduces physical goods on purpose, so a check that expects all produ
 
 ## Financial reporting
 
-The fifteen existing financial fields remain grounded in double-entry accounts and actual payroll, sales and procurement. The report labels `operating_cash_contribution_minor` as sales minus actual payroll, procurement and operating costs; it is **not accounting profit**. Initial raw-stock endowments still have no cost basis, and purchase prices cannot be assumed to equal inventory cost. There is no claim of audited gross margin, net income or renewable food sustainability.
+The report now also reconciles **all firms'** real sales, payroll, procurement and operating costs against the change in aggregate organizational treasury, explicitly reporting any other cash movement rather than silently calling it profit. These fields remain grounded in double-entry accounts and actual payroll, sales and procurement. The report labels `operating_cash_contribution_minor` as sales minus actual payroll, procurement and operating costs; it is **not accounting profit**. Initial raw-stock endowments still have no cost basis, and purchase prices cannot be assumed to equal inventory cost. There is no claim of audited gross margin, net income or renewable food sustainability.
 
 ## Regression coverage
 
