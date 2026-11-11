@@ -96,6 +96,12 @@ class SQLiteStore:
                 )
             """)
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS world_scheduler_state (
+                    world_id TEXT PRIMARY KEY,
+                    next_character_id TEXT
+                )
+            """)
+            connection.execute("""
                 CREATE TABLE IF NOT EXISTS social_scheduler_checks (
                     character_id TEXT PRIMARY KEY,
                     last_checked_at TEXT NOT NULL
@@ -139,6 +145,14 @@ class SQLiteStore:
         if row is None:
             return None
         return WorldState.model_validate_json(row["state_json"])
+
+    def load_scheduler_cursor(self, world_id: str) -> str | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT next_character_id FROM world_scheduler_state WHERE world_id = ?",
+                (world_id,),
+            ).fetchone()
+        return None if row is None else row["next_character_id"]
 
     def save_character(self, character: CharacterState) -> None:
         with self._connect() as connection:
@@ -242,6 +256,7 @@ class SQLiteStore:
         memories: list[MemoryEntry],
         action_result: ActionResult,
         additional_characters: list[CharacterState] | None = None,
+        scheduler_next_character_id: str | None = None,
     ) -> None:
         """Atomically persist one completed step and all time-advanced inhabitants."""
         if world.world_id != character.world_id:
@@ -271,6 +286,13 @@ class SQLiteStore:
                 self._upsert_character(connection, additional)
             for event in events:
                 self._insert_event(connection, event)
+            if scheduler_next_character_id is not None:
+                connection.execute(
+                    """INSERT INTO world_scheduler_state(world_id, next_character_id)
+                       VALUES (?, ?) ON CONFLICT(world_id) DO UPDATE SET
+                       next_character_id = excluded.next_character_id""",
+                    (world.world_id, scheduler_next_character_id),
+                )
             for memory in memories:
                 if memory.character_id != character.character_id:
                     raise ValueError("Memory belongs to a different character.")
