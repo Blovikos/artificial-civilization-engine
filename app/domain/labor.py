@@ -41,8 +41,8 @@ class WorkSchedule(ACEModel):
             raise ValueError("Work schedule weekdays must be non-empty and unique.")
         if any(day < 0 or day > 6 for day in self.weekdays):
             raise ValueError("Work schedule weekdays must use 0=Monday through 6=Sunday.")
-        if self.break_duration_seconds > self.duration_seconds:
-            raise ValueError("Scheduled break cannot exceed shift duration.")
+        if self.break_duration_seconds > 0 and self.minimum_break_seconds > self.break_duration_seconds:
+            raise ValueError("Minimum qualifying break cannot exceed the total break allowance.")
         return self
 
 
