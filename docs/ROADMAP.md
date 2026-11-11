@@ -169,3 +169,8 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 - [ ] Wage-funded 14-day trade: workers' explicit public local flour/ingot demand, 28 capped decisions per model, independent initial-state clones, payroll, real purchases and material-conserving inventory. Implementation pending CI; [trial protocol](experiments/ROUTERAI_FORTNIGHT_WAGE_DEMAND.md).
 - [ ] Turn privately owned purchased flour into real bodily sustenance through explicit physical actions; introduce earned wages, production input costing, valuation and consumption before measuring economic profit or self-sustaining households.
+
+
+- [x] Verified two-week wage-funded market [43092709282](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43092709282): Gemma 8 actual household purchases/1,095 minor RUB sales vs Qwen 0, both 28/28 schema-valid responses, one real initial world per model and balanced accounts; [full report](experiments/ANALYSIS_ROUTERAI_FORTNIGHT_QWEN_GEMMA.md).
+- [ ] Provide managers with **true unreserved inventory** and actionable domain rejection subcodes; cancellation/repricing of outstanding offers rather than blindly relisting restricted stock.
+- [ ] Household physiological consumption from purchased inventory, work/payroll-driven savings and real input acquisition costs; measure multi-seed return on operating capital rather than treating endowed stock as free profit.
