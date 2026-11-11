@@ -169,6 +169,8 @@ class EmploymentEngine:
             if job.status != JobStatus.OPEN:
                 raise LaborError("Job posting is not open.")
             applicant = self._character(connection, world_id, applicant_character_id)
+            if applicant_character_id == job.employer_character_id:
+                raise LaborError("An employer cannot apply to their own job.")
             if applicant.body.location_id != job.location_id:
                 raise LaborError("Applicant must be at the job's location to apply.")
             existing = connection.execute(
@@ -395,13 +397,31 @@ class EmploymentEngine:
             contract = EmploymentContract.model_validate_json(row["contract_json"])
             if contract.status != EmploymentStatus.ACTIVE or contract.worker_character_id != worker_character_id:
                 raise LaborError("Worker does not hold an active contract.")
+            if occurred_at < contract.started_at:
+                raise LaborError("Work cannot be recorded before the contract started.")
+            previous_records = connection.execute(
+                "SELECT record_json FROM work_records WHERE contract_id = ?",
+                (contract_id,),
+            ).fetchall()
+            if any(WorkRecord.model_validate_json(item["record_json"]).occurred_at > occurred_at
+                   for item in previous_records):
+                raise LaborError("Work records must be recorded in chronological order.")
             worker = self._character(connection, contract.world_id, worker_character_id)
             if worker.body.location_id != contract.location_id:
                 raise LaborError("Worker must be physically at the contracted workplace.")
             employer_account = self._account(connection, contract.employer_account_id)
             worker_account = self._account(connection, contract.worker_account_id)
-            if employer_account.currency != contract.currency or worker_account.currency != contract.currency:
-                raise LaborError("Payroll account currency does not match contract.")
+            if (
+                employer_account.world_id != contract.world_id
+                or employer_account.account_type != EconomicAccountType.CHARACTER
+                or employer_account.owner_id != contract.employer_character_id
+                or worker_account.world_id != contract.world_id
+                or worker_account.account_type != EconomicAccountType.CHARACTER
+                or worker_account.owner_id != contract.worker_character_id
+                or employer_account.currency != contract.currency
+                or worker_account.currency != contract.currency
+            ):
+                raise LaborError("Payroll accounts must belong to the contract participants and match its currency.")
             if employer_account.balance_minor < 0:
                 raise LaborError("Employer account has an invalid negative balance.")
             total_seconds = contract.accrued_work_seconds + duration_seconds
