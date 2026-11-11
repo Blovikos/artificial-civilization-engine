@@ -6,6 +6,7 @@ on:
     paths:
       - .github/experiment-triggers/work-attendance-seed77-v1.txt
       - .github/experiment-triggers/livelihood-provisions-seed77-v1.txt
+      - .github/experiment-triggers/livelihood-provisions-calibrated-seed77-v1.txt
   workflow_dispatch:
     inputs:
       seed:
