@@ -126,6 +126,12 @@ class SQLiteStore:
                 ON ownership_requests(world_id, status, created_at)
             """)
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS ownership_response_scheduler_checks (
+                    character_id TEXT PRIMARY KEY,
+                    last_checked_at TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
                 CREATE TABLE IF NOT EXISTS action_results (
                     action_id TEXT PRIMARY KEY,
                     world_id TEXT NOT NULL,
@@ -510,3 +516,27 @@ class SQLiteStore:
                 self._insert_memory(connection, memory)
             for event in events:
                 self._insert_event(connection, event)
+
+    def claim_ownership_check(self, character_id: str, checked_at, interval_seconds: int) -> bool:
+        """Persist a per-owner response-check cooldown."""
+        from datetime import datetime
+
+        if interval_seconds < 1:
+            raise ValueError("Ownership response check interval must be positive.")
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT last_checked_at FROM ownership_response_scheduler_checks WHERE character_id = ?",
+                (character_id,),
+            ).fetchone()
+            if row is not None:
+                previous = datetime.fromisoformat(row["last_checked_at"])
+                if (checked_at - previous).total_seconds() < interval_seconds:
+                    return False
+            connection.execute(
+                """INSERT INTO ownership_response_scheduler_checks(character_id, last_checked_at)
+                   VALUES (?, ?) ON CONFLICT(character_id) DO UPDATE SET
+                   last_checked_at = excluded.last_checked_at""",
+                (character_id, checked_at.isoformat()),
+            )
+            return True
