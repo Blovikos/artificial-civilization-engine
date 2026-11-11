@@ -116,3 +116,8 @@ Rejected actions carry stable machine-readable failure codes alongside human-rea
 ## Failure-aware consumable selection
 
 The baseline policy now avoids retrying a consumable after a remembered configuration failure when the relevant configuration is unchanged. It fingerprints the consumable type, effect value, and duration; if those fields change, the previous failure no longer blocks reconsideration. This is a narrow rule-based use of failure memory, not general reasoning or causal learning. See [Failure-Aware Consumable Selection v0](docs/specifications/FAILURE_AWARE_CONSUMABLE_SELECTION_V0.md).
+
+
+## Goal-directed navigation
+
+Characters can now route toward a known goal destination over exits they have personally observed, moving one step along a shortest learned path. Unobserved connections are never used. See [Goal-Directed Navigation v0](docs/specifications/GOAL_DIRECTED_NAVIGATION_V0.md).
