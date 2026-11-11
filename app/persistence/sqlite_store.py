@@ -612,6 +612,30 @@ class SQLiteStore:
             for event in events:
                 self._insert_event(connection, event)
 
+    def claim_daily_activity_check(self, character_id: str, checked_at, interval_seconds: int) -> bool:
+        """Persist a per-inhabitant autonomous activity cooldown."""
+        from datetime import datetime
+
+        if interval_seconds < 1:
+            raise ValueError("Daily activity check interval must be positive.")
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT last_checked_at FROM daily_activity_checks WHERE character_id = ?",
+                (character_id,),
+            ).fetchone()
+            if row is not None:
+                previous = datetime.fromisoformat(row["last_checked_at"])
+                if (checked_at - previous).total_seconds() < interval_seconds:
+                    return False
+            connection.execute(
+                """INSERT INTO daily_activity_checks(character_id, last_checked_at)
+                   VALUES (?, ?) ON CONFLICT(character_id) DO UPDATE SET
+                   last_checked_at = excluded.last_checked_at""",
+                (character_id, checked_at.isoformat()),
+            )
+            return True
+
     def claim_social_mobility_check(self, character_id: str, checked_at, interval_seconds: int) -> bool:
         """Persist a per-inhabitant social mobility cooldown."""
         from datetime import datetime
