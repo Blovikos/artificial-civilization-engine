@@ -51,6 +51,19 @@ class KnowledgeEngine:
             if exit_id not in known:
                 known.append(exit_id)
 
+    def record_unreachable_exit(
+        self,
+        character: CharacterState,
+        location_id: str,
+        destination_id: str,
+    ) -> bool:
+        """Remove a learned edge after the authoritative world rejects it."""
+        known = character.known_exits.get(location_id, [])
+        if destination_id not in known:
+            return False
+        known.remove(destination_id)
+        return True
+
 
 class BeliefEngine:
     """Maintains narrowly scoped beliefs grounded in direct observations.
@@ -690,6 +703,18 @@ class SimulationEngine:
             working_character.memory_ids.append(experienced_memory.memory_id)
             memories.append(experienced_memory)
         elif not result.accepted:
+            if (
+                selected_proposal.action_type == "move"
+                and result.failure_code == "target_unreachable"
+            ):
+                destination_id = selected_proposal.parameters.get("destination_id")
+                if isinstance(destination_id, str) and destination_id:
+                    self.knowledge_engine.record_unreachable_exit(
+                        working_character,
+                        working_character.body.location_id,
+                        destination_id,
+                    )
+
             rejection_event = WorldEvent(
                 world_id=working_world.world_id,
                 event_type=EventType.ACTION_REJECTED,
