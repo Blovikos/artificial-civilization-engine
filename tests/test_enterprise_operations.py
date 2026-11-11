@@ -149,3 +149,41 @@ def test_provider_request_excludes_private_character_cognition(tmp_path):
     assert "relationships" not in provider.request.model_dump()
     with pytest.raises(EnterpriseError):
         market.decide(seller.organization_id,"intruder","town",now,provider,"unauthorized")
+
+
+def test_enterprise_offer_idempotency_and_failed_buyer_funding(tmp_path):
+    store,world,now,chars,econ,system,wallet,orgs,seller,buyer,sfac,bfac,goods,market=scenario(tmp_path)
+    offer=market.post_offer(seller.organization_id,"seller",goods.stack_id,8,1000,now,"offer-key")
+    again=market.post_offer(seller.organization_id,"seller",goods.stack_id,8,1000,now,"offer-key")
+    assert again.offer_id==offer.offer_id
+    with pytest.raises(EnterpriseError,match="different details"):
+        market.post_offer(seller.organization_id,"seller",goods.stack_id,7,1000,now,"offer-key")
+    before=econ.get_account(buyer.treasury_account_id).balance_minor
+    with pytest.raises(EnterpriseError,match="Insufficient"):
+        market.purchase(offer.offer_id,"buyer",8,now,"unfunded",buyer.organization_id,bfac.facility_id)
+    assert econ.get_account(buyer.treasury_account_id).balance_minor==before
+    assert market.get_offer(offer.offer_id).remaining_quantity==8
+    assert orgs.list_resources(seller.organization_id)[0].quantity==20
+
+
+def test_autonomous_scheduler_persists_cooldown_and_enforces_authority(tmp_path):
+    from app.simulation.enterprise_scheduler import AutonomousEnterpriseScheduler
+    store,world,now,chars,econ,system,wallet,orgs,seller,buyer,sfac,bfac,goods,market=scenario(tmp_path)
+    class Provider:
+        requests=[]
+        def decide(self,request):
+            self.requests.append(request)
+            if request.organization_id==seller.organization_id:
+                return EnterpriseDecision(action="list",stack_id=goods.stack_id,
+                    quantity=3,unit_price_minor=25)
+            return EnterpriseDecision(action="no_action")
+    provider=Provider()
+    scheduler=AutonomousEnterpriseScheduler(store,market,provider,check_interval_seconds=600)
+    one=scheduler.run_cycle(world,chars)
+    assert len(one)==2
+    assert len(market.list_offers(world.world_id))==1
+    assert all(result.status in {"executed","no_action"} for result in one)
+    assert scheduler.run_cycle(world,chars)==[]
+    restarted=AutonomousEnterpriseScheduler(store,market,provider,check_interval_seconds=600)
+    assert restarted.run_cycle(world,chars)==[]
+    assert market.cash_flow(seller.organization_id).sales_minor==0
