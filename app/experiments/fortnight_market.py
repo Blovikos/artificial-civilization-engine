@@ -177,6 +177,30 @@ def fortnight(*,output:Path,seed:int=77,days:int=14,
                           "retail_revenue_minor":bought.spent_minor,
                           "decisions":decisions,"shop_cash_flows":flows})
         after=audit(store,world_id)
+        # Reconcile *all* companies, including the non-LLM control firm.
+        # Money is known; cost basis of endowed raw material is NOT.
+        with store._connect() as c:
+            all_firms=[r["organization_id"] for r in c.execute(
+                "SELECT organization_id FROM organizations WHERE world_id=? ORDER BY organization_id",
+                (world_id,))]
+        flows_all=[market.cash_flow(fid) for fid in all_firms]
+        operating_bridge={
+            "sales_minor":sum(v.sales_minor for v in flows_all),
+            "payroll_minor":sum(v.payroll_minor for v in flows_all),
+            "procurement_minor":sum(v.procurement_minor for v in flows_all),
+            "operating_cost_minor":sum(v.operating_cost_minor for v in flows_all),
+        }
+        operating_bridge["operating_cash_contribution_minor"]=(
+            operating_bridge["sales_minor"]-operating_bridge["payroll_minor"]
+            -operating_bridge["procurement_minor"]-operating_bridge["operating_cost_minor"]
+        )
+        operating_bridge["organizational_treasury_delta_minor"]=(
+            after["cash_in_organizations_minor"]-opened["cash_in_organizations_minor"])
+        operating_bridge["other_cash_movement_minor"]=(
+            operating_bridge["organizational_treasury_delta_minor"]
+            -operating_bridge["operating_cash_contribution_minor"])
+        operating_bridge["net_profit_determinable"]=False
+        operating_bridge["opening_stock_cost_basis_available"]=False
         outcomes[model]={
             "days":days,"attempted_calls":int(getattr(provider,"calls",0)),
             "reported_tokens":int(getattr(provider,"total_tokens",0)),
@@ -192,6 +216,7 @@ def fortnight(*,output:Path,seed:int=77,days:int=14,
             "production_delta_by_type":after["production_delta_by_type"],
             "physically_consumed_by_type":households.consumed_by_type(world_id),
             "shop_cash_flows":daily[-1]["shop_cash_flows"],
+            "audited_cash_bridge":operating_bridge,
         }
     report={"protocol":"ACE 14-day wage-funded endogenous-retail-demand comparison v1",
             "seed":seed,"days":days,"models":list(models),
