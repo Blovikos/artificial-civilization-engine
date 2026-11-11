@@ -1,0 +1,161 @@
+"""Initial validated domain schemas for the ACE prototype.
+
+These models describe data. They do not implement a complete psychology,
+biology, or world simulation.
+"""
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id() -> str:
+    return str(uuid4())
+
+
+class ACEModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+
+class MemorySource(str, Enum):
+    EXPERIENCED = "experienced"
+    OBSERVED = "observed"
+    REPORTED = "reported"
+    INFERRED = "inferred"
+    SYSTEM_RECORD = "system_record"
+
+
+class GoalStatus(str, Enum):
+    ACTIVE = "active"
+    PAUSED = "paused"
+    COMPLETED = "completed"
+    ABANDONED = "abandoned"
+
+
+class EventType(str, Enum):
+    WORLD_CREATED = "world.created"
+    CHARACTER_CREATED = "character.created"
+    OBSERVATION_RECORDED = "perception.observation_recorded"
+    ACTION_PROPOSED = "action.proposed"
+    ACTION_REJECTED = "action.rejected"
+    ACTION_EXECUTED = "action.executed"
+    MEMORY_RECORDED = "memory.recorded"
+
+
+class Location(ACEModel):
+    location_id: str = Field(default_factory=new_id)
+    name: str
+    description: str = ""
+    properties: dict[str, Any] = Field(default_factory=dict)
+
+
+class WorldState(ACEModel):
+    world_id: str = Field(default_factory=new_id)
+    name: str
+    simulation_time: datetime = Field(default_factory=utc_now)
+    locations: dict[str, Location] = Field(default_factory=dict)
+    properties: dict[str, Any] = Field(default_factory=dict)
+    schema_version: int = 1
+
+
+class BodyState(ACEModel):
+    age_days: int = Field(default=18 * 365, ge=0)
+    health: float = Field(default=1.0, ge=0.0, le=1.0)
+    energy: float = Field(default=1.0, ge=0.0, le=1.0)
+    location_id: str
+
+
+class CognitiveState(ACEModel):
+    attention: float = Field(default=0.5, ge=0.0, le=1.0)
+    stress: float = Field(default=0.0, ge=0.0, le=1.0)
+    current_emotion: str | None = None
+
+
+class Belief(ACEModel):
+    belief_id: str = Field(default_factory=new_id)
+    statement: str
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    source_memory_ids: list[str] = Field(default_factory=list)
+    formed_at: datetime = Field(default_factory=utc_now)
+    last_updated_at: datetime = Field(default_factory=utc_now)
+
+
+class Goal(ACEModel):
+    goal_id: str = Field(default_factory=new_id)
+    description: str
+    status: GoalStatus = GoalStatus.ACTIVE
+    priority: float = Field(default=0.5, ge=0.0, le=1.0)
+    created_at: datetime = Field(default_factory=utc_now)
+    target_conditions: dict[str, Any] = Field(default_factory=dict)
+
+
+class Relationship(ACEModel):
+    """One directional view: subject's perception of the target."""
+    target_character_id: str
+    familiarity: float = Field(default=0.0, ge=0.0, le=1.0)
+    trust: float = Field(default=0.0, ge=0.0, le=1.0)
+    affection: float = Field(default=0.0, ge=0.0, le=1.0)
+    respect: float = Field(default=0.0, ge=0.0, le=1.0)
+    notes: str = ""
+
+
+class MemoryEntry(ACEModel):
+    memory_id: str = Field(default_factory=new_id)
+    character_id: str
+    source: MemorySource
+    content: str
+    event_id: str | None = None
+    source_character_id: str | None = None
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
+    occurred_at: datetime = Field(default_factory=utc_now)
+    recorded_at: datetime = Field(default_factory=utc_now)
+    tags: list[str] = Field(default_factory=list)
+
+
+class CharacterState(ACEModel):
+    character_id: str = Field(default_factory=new_id)
+    world_id: str
+    name: str
+    created_at: datetime = Field(default_factory=utc_now)
+    body: BodyState
+    cognition: CognitiveState = Field(default_factory=CognitiveState)
+    beliefs: list[Belief] = Field(default_factory=list)
+    goals: list[Goal] = Field(default_factory=list)
+    relationships: dict[str, Relationship] = Field(default_factory=dict)
+    memory_ids: list[str] = Field(default_factory=list)
+    traits: dict[str, float] = Field(default_factory=dict)
+
+
+class WorldEvent(ACEModel):
+    event_id: str = Field(default_factory=new_id)
+    world_id: str
+    event_type: EventType
+    occurred_at: datetime = Field(default_factory=utc_now)
+    actor_character_id: str | None = None
+    location_id: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+    correlation_id: str | None = None
+
+
+class ActionProposal(ACEModel):
+    action_id: str = Field(default_factory=new_id)
+    world_id: str
+    actor_character_id: str
+    action_type: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    rationale: str = ""
+    proposed_at: datetime = Field(default_factory=utc_now)
+
+
+class ActionResult(ACEModel):
+    action_id: str
+    accepted: bool
+    reason: str
+    resulting_event_ids: list[str] = Field(default_factory=list)
+    completed_at: datetime = Field(default_factory=utc_now)
