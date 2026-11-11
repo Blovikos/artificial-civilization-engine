@@ -255,3 +255,8 @@ An optional provider-driven scheduler lets inhabitants choose locally available 
 ## Economic foundations v0
 
 Characters can hold currency-specific wallets backed by integer minor-unit balances. Explicit system funding and market purchases are recorded as balanced, append-only ledger transactions with idempotency keys. A character can list a whole owned object at its current location; another character physically present there can buy it, atomically transferring money and ownership. This is a transactional foundation, not yet employment, wages, production, firms, dynamic pricing, credit, or a complete market economy. See [Economic Foundations v0](docs/specifications/ECONOMIC_FOUNDATIONS_V0.md).
+
+
+## Inventory and resource exchange v0
+
+The experimental inventory layer stores stackable resources in integer quantities with explicit units, ownership, and physical locations. Carried stacks follow their owner during committed movement; listed stock remains stored at its market location. Inhabitants can hand over full or partial stacks, reserve quantities in local offers, and buy partial quantities with money and resource ownership settled atomically. Scenario provisioning is explicit and event-audited. Carrying capacity, weight limits, containers, spoilage, production, and autonomous market discovery are not implemented yet. See [Inventory & Resource Exchange v0](docs/specifications/INVENTORY_RESOURCE_EXCHANGE_V0.md).
