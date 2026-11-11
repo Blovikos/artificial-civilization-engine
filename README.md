@@ -309,3 +309,7 @@ A new headless experiment builds a 3-settlement world with parametrized populati
 ### GitHub Actions live Nemotron smoke
 
 An opt-in **OpenRouter Nemotron live smoke (manual)** workflow is available from the Actions tab. It uses the repository's `OPENROUTER_API_KEY` Actions secret, tests a tiny 1-day scenario with strictly bounded API attempts, fails if no validated model response arrives, and uploads only sanitized metrics. It does not run automatically for PRs. Details: [Nemotron runbook](docs/experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
+
+
+## LLM decision reliability
+The OpenRouter adapter uses strict JSON decision parsing, a single optional bounded format-repair request, isolated transient reasoning continuation, and usage accounting for all attempts. Only validated proposals may reach the authoritative enterprise engine. See [LLM Decision Reliability v1](docs/specifications/LLM_DECISION_RELIABILITY_V1.md). The first real Nemotron live smoke passed on November 11, 2026 but produced only a `no_action` and one rejected response, not a successful commercial action.
