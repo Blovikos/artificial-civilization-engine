@@ -127,6 +127,12 @@ class SQLiteStore:
                 ON social_messages(world_id, sender_character_id, recipient_character_id, sent_at)
             """)
             connection.execute("""
+                CREATE TABLE IF NOT EXISTS daily_activity_checks (
+                    character_id TEXT PRIMARY KEY,
+                    last_checked_at TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
                 CREATE TABLE IF NOT EXISTS social_mobility_checks (
                     character_id TEXT PRIMARY KEY,
                     last_checked_at TEXT NOT NULL
