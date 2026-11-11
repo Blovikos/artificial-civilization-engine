@@ -27,8 +27,8 @@ Long-term ambition includes a complete biological lifecycle, complex production 
 
 - Repository: `Blovikos/artificial-civilization-engine` (private GitHub repository).
 - Default branch: `main`.
-- Latest verified base commit before the current development branch: `c30023f4ed825aa913fe3cac6885762e834a774d`.
-- Latest verified GitHub Actions run: [42983791818](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/42983791818) — completed successfully for the current `main` commit.
+- Latest verified commit: `71de3feab093e051fc5baf454b5a8fde1c11e38b`.
+- Latest verified GitHub Actions run: [42985674630](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/42985674630) — completed successfully for this commit. Python 3.11: 248 passed; Python 3.12: 248 passed.
 - The test workflow runs on Python 3.11 and 3.12.
 - Stack: Python, Pydantic, SQLite, pytest; modular monolith.
 - Local development environment: Windows / PowerShell, project path historically `D:\\ase\\v2\\artificial-civilization-engine`, Python virtual environment `.venv`, VS Code and Git.
@@ -113,7 +113,7 @@ The project has moved beyond the original one-person vertical slice. It now has 
 
 The next major architectural gap is the connection between **organizations, labor, and production**. At present, a character can be employed and paid, and a production process can consume inputs and create outputs, but these mechanisms do not yet form an autonomous enterprise that hires people, schedules work, operates facilities, manages stock, sells output, pays expenses, and can become profitable or fail.
 
-### Latest development stage — Organizations & Labor-Driven Production v0 (implementation branch; CI pending)
+### Latest completed major stage — Organizations & Labor-Driven Production v0
 
 **Organizations & Labor-Driven Production v0**
 
@@ -129,7 +129,7 @@ Treat this as one cohesive stage, not a series of tiny disconnected patches. Can
 9. Autonomous organizational decisions should use bounded, role-appropriate context; organization records must not grant agents unrestricted access to private character memories.
 10. Tests for transactionality, idempotency, resource conservation, payroll, production accounting, and Python 3.11/3.12 CI.
 
-Implemented on branch `organizations-labor-production-v0`: organization identities and treasury accounts, role-based membership, facilities with parallel-order capacity, organization-owned resource stock, reservation-backed production orders, skill-aware labor contributions, and atomic input consumption/output creation on completion. The implementation is not yet merged and CI has not yet been verified. The next major gap after this stage is to connect organization membership to employment contracts, payroll, and autonomous enterprise management. Do not treat organization labor contributions as time-integrated work until they are wired into the authoritative simulation action pipeline.
+Merged to `main` in commit `71de3feab093e051fc5baf454b5a8fde1c11e38b`. The stage adds organization identities and non-overdraft treasury accounts, founder/manager/worker membership with rejoining history, location-bound facilities and parallel-order capacity, organization-owned stock, reservation-backed production orders, skill-aware labor contributions, and atomic input consumption/output creation on completion. CI run `42985674630` passed on Python 3.11 and 3.12 (248 tests each).\n\nKnown limits: organization membership is not yet an employment contract; organization labor contributions are an explicit service operation rather than an authoritative simulation action and do not advance shared virtual time or physiology. There is no organization payroll, autonomous management, procurement, sales, operating-cost model, or insolvency lifecycle.\n\n### Next major stage — Organization-Integrated Employment & Operations v1\n\nThe next cohesive stage should connect the new organization layer to existing employment, shifts, authoritative work actions, and the economic ledger: organizations become employers, members can hold contracts with them, payroll debits the organization treasury, production labor is recorded through time-integrated work actions, and enterprises can make bounded operating decisions. Include procurement/sales and basic cash-flow/insolvency behavior where they can be implemented transactionally. Preserve actor-specific knowledge and do not expose private member cognition to organization decision providers.
 
 ## 5. Development workflow and collaboration rules
 
