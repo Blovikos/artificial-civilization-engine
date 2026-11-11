@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       max_calls:
-        description: "Maximum API attempts (1-5); paid endpoint uses call/token budgets"
+        description: "Maximum paid API attempts (1-3)"
         required: true
         default: "2"
         type: choice
@@ -27,12 +27,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ace-openrouter-live-smoke
+  group: ace-routerai-paid-smoke
   cancel-in-progress: false
 
 jobs:
-  nemotron-live-smoke:
-    name: Qwen3 paid live smoke (Python 3.11)
+  routerai-paid-smoke:
+    name: RouterAI paid model smoke (Python 3.11)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -61,15 +61,15 @@ jobs:
             --seed 42 --provider routerai --llm-model "${{ inputs.model }}" \
             --llm-max-calls "${{ inputs.max_calls }}" --llm-max-tokens 5000 \
             --require-llm-decisions \
-            --database "${{ runner.temp }}/nemotron-live.sqlite3" \
-            --output "${{ runner.temp }}/nemotron-live-report"
+            --database "${{ runner.temp }}/routerai-paid.sqlite3" \
+            --output "${{ runner.temp }}/routerai-paid-report"
       - name: Upload sanitized experiment metrics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nemotron-live-metrics-${{ github.run_id }}
+          name: routerai-paid-metrics-${{ github.run_id }}
           path: |
-            ${{ runner.temp }}/nemotron-live-report/manifest.json
-            ${{ runner.temp }}/nemotron-live-report/daily_metrics.csv
+            ${{ runner.temp }}/routerai-paid-report/manifest.json
+            ${{ runner.temp }}/routerai-paid-report/daily_metrics.csv
           if-no-files-found: ignore
           retention-days: 7
