@@ -3,7 +3,7 @@
 The parameters are simulation tuning constants, not validated human physiology.
 """
 from dataclasses import dataclass
-from math import exp, sqrt
+from math import exp, isfinite, sqrt
 
 from app.domain.models import BodyState
 
@@ -24,7 +24,7 @@ class PhysicalAdaptationEngine:
     def __init__(self, rates: PhysicalAdaptationRates | None = None):
         self.rates = rates or PhysicalAdaptationRates()
         for name, value in vars(self.rates).items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
                 raise ValueError(f"{name} must be a non-negative number.")
 
     def advance(self, body: BodyState, duration_seconds: int) -> dict | None:
