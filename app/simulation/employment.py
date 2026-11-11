@@ -396,6 +396,34 @@ class EmploymentEngine:
             rows = connection.execute(query, params).fetchall()
         return [EmploymentContract.model_validate_json(row["contract_json"]) for row in rows]
 
+    @staticmethod
+    def _release_occupied_position(connection, contract: EmploymentContract, occurred_at: datetime) -> None:
+        """Return exactly one active contract slot to its original public posting.
+
+        Called only in the transaction changing ACTIVE -> TERMINATED. A manually
+        retired position stays closed; a filled posting reopens to local applicants.
+        """
+        row=connection.execute("SELECT job_json FROM job_postings WHERE job_id=? AND world_id=?",
+                               (contract.job_id,contract.world_id)).fetchone()
+        if row is None:
+            raise LaborError("Contract refers to a missing job posting.")
+        job=JobPosting.model_validate_json(row["job_json"])
+        if job.hired_count<=0:
+            raise LaborError("Cannot release an already vacant job slot.")
+        full_before=job.hired_count==job.positions
+        reopened=job.status==JobStatus.CLOSED and full_before
+        changed=job.model_copy(update={
+            "hired_count":job.hired_count-1,
+            "status":JobStatus.OPEN if reopened else job.status})
+        connection.execute("UPDATE job_postings SET status=?,job_json=? WHERE job_id=?",
+                           (changed.status.value,changed.model_dump_json(),changed.job_id))
+        if reopened:
+            connection.execute("UPDATE job_postings SET created_at=? WHERE job_id=?",
+                               (occurred_at.isoformat(),job.job_id))
+            # Public vacancy event contains no private disciplinary or health reason.
+            connection.execute("UPDATE job_postings SET job_json=? WHERE job_id=?",
+                               (changed.model_dump_json(),job.job_id))
+
     def terminate(
         self, contract_id: str, actor_character_id: str, occurred_at: datetime,
     ) -> EmploymentContract:
@@ -423,6 +451,7 @@ class EmploymentEngine:
                 "UPDATE employment_contracts SET status = ?, contract_json = ? WHERE contract_id = ?",
                 (terminated.status.value, terminated.model_dump_json(), contract_id),
             )
+            self._release_occupied_position(connection,contract,occurred_at)
             shift_table = connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'work_shifts'"
             ).fetchone()

@@ -90,6 +90,7 @@ class EventType(str, Enum):
     JOB_APPLICATION_DECIDED = "labor.application_decided"
     EMPLOYMENT_STARTED = "labor.employment_started"
     EMPLOYMENT_TERMINATED = "labor.employment_terminated"
+    JOB_VACANCY_REOPENED = "labor.job_vacancy_reopened"
     LABOR_ATTENDANCE_RECORDED = "labor.attendance_recorded"
     WORK_RECORDED = "labor.work_recorded"
     WAGE_PAID = "labor.wage_paid"

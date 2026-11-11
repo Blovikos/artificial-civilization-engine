@@ -383,3 +383,8 @@ A manager-authorized forward day calendar makes a real employment obligation exp
 ## 47. Attendance evidence hardening — PR pending CI
 
 Follow-up to PR #31: a paid work record on the committed day is authoritative proof of attendance, so it cannot be punished as a refusal. Accusations before the scheduled calendar day are non-disciplinary. These states are replay-stable and have dedicated tests. This strengthens legal/causal discipline while preserving previously validated warning/final warning/third-absence dismissal. Requires CI Python 3.11 and 3.12 before integration.
+
+
+## 48. Labor-discipline-to-local-replacement causal chain — pending CI
+
+Disciplinary dismissal and ordinary quitting now both release a real occupied posting slot inside the terminating contract transaction; job availability becomes publicly discoverable rather than remaining forever filled. An optional local recruitment service asks candidate and employer policies independently for consent, then delegates to authoritative application, qualifications, wallet, and contract services. Candidate/manager local visibility prevents global omniscience, and private disciplinary history is not leaked to future employers. Tests cover dismissal, voluntary exit, rehire, authority, geographic privacy and employer decline. See `docs/specifications/LOCAL_REEMPLOYMENT_AFTER_DISCIPLINE_V1.md`; this stage is not complete until GitHub Actions passes Python 3.11/3.12.
