@@ -234,3 +234,17 @@ def test_autonomous_worker_uses_active_shift_through_world_scheduler(tmp_path):
     assert provider.worker_requests[-1].active_shifts
     assert employment.get_contract(contract.contract_id).accrued_work_seconds == 3600
     assert world.simulation_time == now + timedelta(hours=1, minutes=1)
+
+
+def test_terminating_contract_cancels_all_pending_and_active_shifts(tmp_path):
+    store, world, employer, worker, economy, employment, contract, shifts, now = setup_scheduled(tmp_path)
+    generated = shifts.advance_world(world, [employer, worker])
+    assert any(item.status == WorkShiftStatus.ACTIVE for item in generated)
+    assert any(item.status == WorkShiftStatus.SCHEDULED for item in generated)
+
+    employment.terminate(contract.contract_id, worker.character_id, now + timedelta(minutes=1))
+
+    current = shifts.list_shifts(world.world_id, worker.character_id)
+    assert current
+    assert all(item.status == WorkShiftStatus.CANCELLED for item in current)
+    assert all(item.clocked_out_at == now + timedelta(minutes=1) for item in current)
