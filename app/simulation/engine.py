@@ -540,9 +540,6 @@ class SimulationEngine:
         )
         working_character.memory_ids.append(observed_memory.memory_id)
         memories.append(observed_memory)
-        events.extend(self.belief_engine.record_observation(
-            working_character, observation, observed_memory
-        ))
         events.append(WorldEvent(
             world_id=working_world.world_id,
             event_type=EventType.MEMORY_RECORDED,
@@ -553,6 +550,9 @@ class SimulationEngine:
                 "memory_id": observed_memory.memory_id,
                 "source": observed_memory.source.value,
             },
+        ))
+        events.extend(self.belief_engine.record_observation(
+            working_character, observation, observed_memory
         ))
 
         events.append(WorldEvent(
