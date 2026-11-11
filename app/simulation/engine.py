@@ -19,6 +19,20 @@ from app.simulation.needs import NeedsEngine
 from app.simulation.goals import GoalEngine
 
 
+class KnowledgeEngine:
+    """Integrates direct observations into an inhabitant's limited world knowledge."""
+
+    def learn_from(self, character: CharacterState, observation: Observation) -> None:
+        if observation.character_id != character.character_id:
+            raise ValueError("Observation belongs to a different character.")
+        if observation.location_id not in character.known_location_ids:
+            character.known_location_ids.append(observation.location_id)
+        known = character.known_exits.setdefault(observation.location_id, [])
+        for exit_id in observation.visible_exit_ids:
+            if exit_id not in known:
+                known.append(exit_id)
+
+
 class PerceptionError(ValueError):
     """Raised when an inhabitant cannot perceive its current location."""
 
