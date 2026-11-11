@@ -205,6 +205,19 @@ class SocialMessage(ACEModel):
     content: str = Field(min_length=1, max_length=4000)
     sent_at: datetime = Field(default_factory=utc_now)
     delivered_at: datetime = Field(default_factory=utc_now)
+    conversation_id: str | None = None
+    turn_number: int | None = Field(default=None, ge=1)
+
+
+class ConversationSession(ACEModel):
+    conversation_id: str = Field(default_factory=new_id)
+    world_id: str
+    location_id: str
+    participant_ids: list[str] = Field(min_length=2)
+    started_at: datetime = Field(default_factory=utc_now)
+    last_activity_at: datetime = Field(default_factory=utc_now)
+    turn_count: int = Field(default=0, ge=0)
+    is_active: bool = True
 
 
 class ActionProposal(ACEModel):
