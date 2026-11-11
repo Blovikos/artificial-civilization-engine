@@ -330,6 +330,27 @@ class SQLiteStore:
             self._upsert_character(connection, character)
             for additional in additional_characters:
                 self._upsert_character(connection, additional)
+
+            # Carried stacks follow their owner as part of the same committed movement.
+            moved_characters = [character, *additional_characters]
+            for moved in moved_characters:
+                stack_rows = connection.execute(
+                    """SELECT stack_id, stack_json FROM resource_stacks
+                       WHERE world_id = ? AND owner_character_id = ? AND is_carried = 1""",
+                    (world.world_id, moved.character_id),
+                ).fetchall()
+                if stack_rows:
+                    from app.domain.inventory import ResourceStack
+                    for stack_row in stack_rows:
+                        stack = ResourceStack.model_validate_json(stack_row["stack_json"])
+                        if stack.location_id != moved.body.location_id:
+                            stack.location_id = moved.body.location_id
+                            stack.updated_at = world.simulation_time
+                            connection.execute(
+                                """UPDATE resource_stacks SET location_id = ?, stack_json = ?
+                                   WHERE stack_id = ?""",
+                                (stack.location_id, stack.model_dump_json(), stack.stack_id),
+                            )
             for event in events:
                 self._insert_event(connection, event)
             if scheduler_next_character_id is not None:
