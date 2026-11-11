@@ -72,3 +72,32 @@ def test_duplicate_message_id_rolls_back_recipient_memory(tmp_path):
 
     assert charlie.memory_ids == before
     assert store.load_character("charlie") is None
+
+
+def test_conversation_turns_and_bounded_context(tmp_path):
+    store = SQLiteStore(tmp_path / "chat.sqlite3")
+    store.initialize()
+    engine = CommunicationEngine(store)
+    a, b = character("a"), character("b")
+    engine.start_conversation([a, b], conversation_id="chat")
+    engine.send_turn("chat", a, b, "one", message_id="m1")
+    engine.send_turn("chat", b, a, "two", message_id="m2")
+    engine.send_turn("chat", a, b, "three", message_id="m3")
+    assert [m.turn_number for m in engine.get_context("chat", limit=3)] == [1, 2, 3]
+    assert [m.message_id for m in engine.get_context("chat", limit=2)] == ["m2", "m3"]
+    assert store.load_conversation("chat").turn_count == 3
+
+
+def test_conversation_validates_participants_and_location(tmp_path):
+    store = SQLiteStore(tmp_path / "chat.sqlite3")
+    store.initialize()
+    engine = CommunicationEngine(store)
+    a, b, outsider = character("a"), character("b"), character("x")
+    with pytest.raises(CommunicationError, match="same location"):
+        engine.start_conversation([a, character("far", "garden")])
+    engine.start_conversation([a, b], conversation_id="chat")
+    with pytest.raises(CommunicationError, match="participate"):
+        engine.send_turn("chat", a, outsider, "no")
+    b.body.location_id = "garden"
+    with pytest.raises(CommunicationError, match="remain at its location"):
+        engine.send_turn("chat", a, b, "no")
