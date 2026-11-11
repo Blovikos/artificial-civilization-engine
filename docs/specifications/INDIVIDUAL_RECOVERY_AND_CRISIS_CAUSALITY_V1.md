@@ -15,3 +15,7 @@ The same renewable economy now supports `--individual-recovery` in conjunction w
 A future ACE GUI should be a **read-only event/snapshot observability client first**, with a world map, person timelines, body states, employment/discipline, financial/material conservation charts and replayable experiment runs. Command/action UI should follow only after authority, permissions, actor-specific information visibility and provider-agnostic APIs stabilize. Do not couple simulation semantics to rendering or an LLM vendor.
 
 Verify Python 3.11 and 3.12 CI, with the unchanged baseline experiments plus at least one 30-day recovery scenario, before promotion.
+
+## Physiological time accounting
+
+The existing daily household hunger checkpoint now accepts an explicit integer `already_elapsed_seconds` in [0,86400]. When a physical actor step has already advanced everybody's hunger for part of the day, the checkpoint applies only `(86400 - already_elapsed_seconds)/3600` further hours of hunger to enrolled buyers. The rest experiment measures the world-time delta across approved sleep actions and passes that interval to the needs service. The legacy scenario passes zero and retains the prior behavior; daily checkpoints remain idempotent. Other work actions can advance a smaller additional interval after this checkpoint; complete unified day accounting across every action remains an open architecture task.
