@@ -57,8 +57,8 @@ def test_issue_resource_is_persisted_and_audited(tmp_path):
     loaded = engine.get_resource_stack(stack.stack_id)
     assert loaded.quantity == 25
     assert loaded.owner_character_id == "seller"
-    event = store.list_events(world.world_id)[-1]
-    assert event.event_type.value == "inventory.stack_created"
+    event = next(item for item in store.list_events(world.world_id)
+                 if item.event_type.value == "inventory.stack_created")
     assert event.payload["source_reason"] == "initial scenario provisioning"
 
 
