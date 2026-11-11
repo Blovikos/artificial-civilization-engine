@@ -2,7 +2,7 @@
 from datetime import datetime, time, timedelta
 
 from app.domain.labor import (
-    EmploymentStatus, WorkSchedule, WorkShift, WorkShiftStatus,
+    EmploymentContract, EmploymentStatus, WorkSchedule, WorkShift, WorkShiftStatus,
 )
 from app.domain.models import CharacterState, EventType, WorldEvent, WorldState
 from app.persistence.sqlite_store import SQLiteStore
@@ -57,7 +57,14 @@ class ShiftEngine:
 
         with self.store._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            for contract in contracts:
+            for listed_contract in contracts:
+                current_contract_row = connection.execute(
+                    "SELECT contract_json, status FROM employment_contracts WHERE contract_id = ?",
+                    (listed_contract.contract_id,),
+                ).fetchone()
+                if current_contract_row is None or current_contract_row["status"] != EmploymentStatus.ACTIVE.value:
+                    continue
+                contract = EmploymentContract.model_validate_json(current_contract_row["contract_json"])
                 schedule = contract.work_schedule
                 if schedule is None:
                     continue
