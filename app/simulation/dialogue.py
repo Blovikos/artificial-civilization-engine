@@ -186,13 +186,54 @@ class DialogueEngine:
             ))
             return None
 
-        # Rebuild and validate against current positions and session membership.
+        # Revalidate against current positions and session membership without
+        # invoking the provider a second time (which could be costly or stochastic).
         expected_action = "reply" if conversation_id is not None else "initiate"
         if decision.action != expected_action:
             raise DialogueError("Decision action does not match the requested execution mode.")
-        refreshed = self.propose(actor, candidates, conversation_id=conversation_id)
-        if refreshed != decision:
-            raise DialogueError("Dialogue context changed; obtain a fresh proposal before execution.")
+        candidate_ids = [item.character_id for item in candidates]
+        if len(candidate_ids) != len(set(candidate_ids)) or actor.character_id in candidate_ids:
+            raise DialogueError("Dialogue candidates must be unique and exclude the actor.")
+        for candidate in candidates:
+            if candidate.world_id != actor.world_id:
+                raise DialogueError("Dialogue candidates must belong to the same world.")
+            if candidate.body.location_id != actor.body.location_id:
+                raise DialogueError("Dialogue candidates must be in the actor's location.")
+
+        conversation = None
+        recent_messages: list[SocialMessage] = []
+        if conversation_id is not None:
+            conversation = self.store.load_conversation(conversation_id)
+            if conversation is None or not conversation.is_active:
+                raise DialogueError("Conversation does not exist or is closed.")
+            if actor.character_id not in conversation.participant_ids:
+                raise DialogueError("The acting character is not a conversation participant.")
+            if actor.world_id != conversation.world_id or actor.body.location_id != conversation.location_id:
+                raise DialogueError("The acting character is no longer at the conversation location.")
+            if any(item.character_id not in conversation.participant_ids for item in candidates):
+                raise DialogueError("Reply candidates must participate in this conversation.")
+            recent_messages = self.store.list_conversation_messages(conversation_id)[-self.message_limit:]
+
+        request = DialogueRequest(
+            actor_id=actor.character_id,
+            actor_name=actor.name,
+            world_id=actor.world_id,
+            location_id=actor.body.location_id,
+            actor_traits=dict(actor.traits),
+            actor_goals=list(actor.goals),
+            actor_relationships=list(actor.relationships.values()),
+            candidates=[
+                DialogueCandidate(
+                    character_id=item.character_id,
+                    name=item.name,
+                    relationship=actor.relationships.get(item.character_id),
+                ) for item in candidates
+            ],
+            recent_memories=self.store.list_memories(actor.character_id)[-self.memory_limit:],
+            conversation=conversation,
+            recent_messages=recent_messages,
+        )
+        self._validate_decision(decision, request)
 
         recipient = next(item for item in candidates if item.character_id == decision.recipient_character_id)
         if decision.action == "initiate":
