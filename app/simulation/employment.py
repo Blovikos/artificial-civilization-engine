@@ -1,5 +1,5 @@
 """Persistent employment, hiring, work accounting, and atomic payroll."""
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.domain.economy import (
     EconomicAccount, EconomicAccountType, EconomicLedgerEntry, EconomicTransaction,
@@ -646,7 +646,7 @@ def record_work_in_transaction(
                      "currency": contract.currency},
         ))
     overtime_seconds = 0
-    session_started_at = occurred_at - __import__("datetime").timedelta(seconds=duration_seconds)
+    session_started_at = occurred_at - timedelta(seconds=duration_seconds)
     if shift is not None:
         overtime_start = max(session_started_at, shift.ends_at)
         overtime_seconds = max(0, int((occurred_at - overtime_start).total_seconds()))
