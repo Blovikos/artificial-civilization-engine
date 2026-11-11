@@ -349,3 +349,8 @@ As of November 11, 2026, ACE's optional OpenRouter integration defaults to `nvid
 ### RouterAI paid provider (current)
 
 ACE's optional enterprise LLM now uses **[RouterAI](https://routerai.ru)** at `https://routerai.ru/api/v1`, with **`qwen/qwen3-30b-a3b-instruct-2507`** as the inexpensive, non-thinking default. `--provider routerai --llm-model <MODEL_ID>` selects another paid model (including `google/gemma-4-31b-it` or `deepseek/deepseek-v3.2`) without modifying the engine. The old CLI option `--provider openrouter` is a compatibility alias to RouterAI; it no longer contacts OpenRouter. Supply a separate `ROUTERAI_API_KEY` only when intentionally invoking paid inference. Old keys and NVIDIA-only routing are not reused. Manual CI workflows choose the model and cap paid calls; all push/PR tests remain offline. See [RouterAI paid runbook](docs/experiments/ROUTERAI_PAID_RUNBOOK.md). Older Nemotron references are historical experiment notes, not the active default.
+
+
+### Controlled Qwen vs Gemma enterprise evaluation
+
+The optional [paired enterprise model benchmark](docs/experiments/ROUTERAI_QWEN_GEMMA_PAIRED_PROTOCOL.md) feeds **identical locally observed enterprise requests** to two RouterAI models on independent SQLite snapshots. Each decision undergoes real ACE authoritative market validation; output reports model validity, legal actions, listings/purchases, firm balance changes, latency and reported tokens, with no private reasoning or databases in artifacts. The benchmark's real API workflow is explicitly authorized and limited to five calls per model.
