@@ -162,6 +162,7 @@ def compare(*, output: Path, seed: int = 77,
             world=store.load_world(world_id)
             assert world is not None
             before=audit(store,world_id)
+            owner_treasury_before=engine.cash_flow(org_id).treasury_balance_minor
             prev=_counts(store,world_id,org_id)
             probe=_Capture(provider)
             status="provider_failure"
@@ -191,6 +192,7 @@ def compare(*, output: Path, seed: int = 77,
             if before["stock_and_transit_units"]!=after["stock_and_transit_units"]:
                 raise AssertionError("Economic commodity conservation violated.")
             next_counts=_counts(store,world_id,org_id)
+            owner_treasury_after=engine.cash_flow(org_id).treasury_balance_minor
             results.append({
                 "case":case_name,"model":model,
                 "observation_sha256":expected_digest,
@@ -202,8 +204,7 @@ def compare(*, output: Path, seed: int = 77,
                 "new_offers":next_counts["offers"]-prev["offers"],
                 "new_purchases":next_counts["purchases"]-prev["purchases"],
                 "owned_stock_delta":next_counts["own_stock"]-prev["own_stock"],
-                "treasury_delta_minor":after["cash_in_organizations_minor"]-
-                                       before["cash_in_organizations_minor"],
+                "treasury_delta_minor":owner_treasury_after-owner_treasury_before,
             })
     by_model={}
     for model,provider in zip(models,providers):
