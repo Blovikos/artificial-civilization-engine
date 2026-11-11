@@ -57,6 +57,8 @@ class EventType(str, Enum):
     LIFE_STAGE_CHANGED = "biology.life_stage_changed"
     PHYSICAL_DEVELOPMENT_UPDATED = "biology.physical_development_updated"
     PHYSICAL_ADAPTATION_UPDATED = "biology.physical_adaptation_updated"
+    OBJECT_CLAIMED = "world.object_claimed"
+    OBJECT_TRANSFERRED = "world.object_transferred"
 
 
 class Location(ACEModel):
@@ -71,6 +73,7 @@ class WorldObject(ACEModel):
     name: str
     description: str = ""
     location_id: str
+    owner_character_id: str | None = None
     properties: dict[str, Any] = Field(default_factory=dict)
 
 
