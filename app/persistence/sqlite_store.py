@@ -337,7 +337,7 @@ class SQLiteStore:
             # this transaction; a payroll failure rolls the entire action back.
             if work_session is not None:
                 from app.simulation.employment import record_work_in_transaction
-                record_work_in_transaction(
+                work_record = record_work_in_transaction(
                     self, connection,
                     work_session["contract_id"],
                     work_session["worker_character_id"],
@@ -346,6 +346,38 @@ class SQLiteStore:
                     work_session["idempotency_key"],
                     work_session.get("shift_id"),
                 )
+                if work_session.get("production_order_id") is not None:
+                    from app.domain.labor import EmploymentContract
+                    from app.domain.organization import OrganizationProductionOrder
+                    from app.simulation.organizations import OrganizationEngine, OrganizationError
+                    contract_row = connection.execute(
+                        "SELECT contract_json FROM employment_contracts WHERE contract_id=?",
+                        (work_session["contract_id"],),
+                    ).fetchone()
+                    contract = EmploymentContract.model_validate_json(contract_row["contract_json"])
+                    order_row = connection.execute(
+                        "SELECT order_json FROM organization_production_orders WHERE order_id=?",
+                        (work_session["production_order_id"],),
+                    ).fetchone()
+                    if order_row is None:
+                        raise OrganizationError("Production order does not exist.")
+                    order = OrganizationProductionOrder.model_validate_json(order_row["order_json"])
+                    if not contract.employer_organization_id or order.organization_id != contract.employer_organization_id:
+                        raise OrganizationError("Production order must belong to the employing organization.")
+                    if contract.location_id != connection.execute(
+                        "SELECT location_id FROM organization_facilities WHERE facility_id=?",
+                        (order.facility_id,),
+                    ).fetchone()["location_id"]:
+                        raise OrganizationError("Contract workplace must match the production facility.")
+                    # The production contribution is tied uniquely to the committed work action.
+                    organization_engine = OrganizationEngine.__new__(OrganizationEngine)
+                    organization_engine.store = self
+                    organization_engine.contribute_labor_in_transaction(
+                        connection,
+                        order.order_id, work_session["worker_character_id"],
+                        work_record.duration_seconds, work_session["occurred_at"],
+                        f"work:{work_record.work_record_id}",
+                    )
             if work_break is not None:
                 from app.simulation.employment import record_break_in_transaction
                 record_break_in_transaction(
