@@ -27,7 +27,9 @@ def test_world_scheduler_rotates_and_advances_all_needs_atomically(tmp_path):
     second = scheduler.run_tick(world, [alice, bob])
     assert second.acting_character_id == "bob"
     assert world.simulation_tick == 2
-    assert alice.body.hunger > bob.body.hunger
+    assert alice.body.hunger == bob.body.hunger
+    assert store.load_character("alice").body.hunger == alice.body.hunger
+    assert store.load_character("bob").body.hunger == bob.body.hunger
 
 
 def test_world_scheduler_rejects_duplicate_character_ids(tmp_path):
