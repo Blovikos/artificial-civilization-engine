@@ -66,13 +66,21 @@ class SocialScheduler:
                 actor.world_id, actor.body.location_id
             )
             reply_session = None
+            is_waiting_for_other_turn = False
             for session in active_sessions:
                 if actor.character_id not in session.participant_ids:
                     continue
                 messages = self.store.list_conversation_messages(session.conversation_id)
-                if messages and messages[-1].recipient_character_id == actor.character_id:
+                if not messages:
+                    continue
+                if messages[-1].recipient_character_id == actor.character_id:
                     reply_session = session
                     break
+                is_waiting_for_other_turn = True
+
+            if reply_session is None and is_waiting_for_other_turn:
+                results.append(SocialScheduleResult(actor.character_id, "awaiting_other_turn"))
+                continue
 
             conversation_id = reply_session.conversation_id if reply_session else None
             candidates = colocated
