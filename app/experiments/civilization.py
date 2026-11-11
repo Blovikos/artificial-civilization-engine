@@ -33,6 +33,7 @@ from app.simulation.freight import FreightEngine
 from app.simulation.supply_chain import SupplyChainEngine
 from app.domain.organization import OrganizationProductionOrder
 from app.experiments.economic_activity import seed_workplaces, work_opportunities
+from app.experiments.work_attendance import attend_workplaces
 
 
 @dataclass(frozen=True)
@@ -253,6 +254,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     start_time=world.simulation_time
     end_time=start_time+timedelta(days=config.days)
     work_totals={"work_accepted":0,"work_skipped":0,"orders_completed":0}
+    attendance_totals={"commutes_attempted":0,"commutes_accepted":0,"commutes_rejected":0,"voluntary_stays":0,"unknown_routes":0,"health_or_needs":0}
     restarted=False
     last_work_day=-1
     next_checkpoint=1
@@ -278,6 +280,9 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
             restarted=True
         virtual_day=int((world.simulation_time-start_time).total_seconds()//86400)
         if workplaces and virtual_day!=last_work_day:
+            attended=attend_workplaces(store,world,people,workplaces)
+            for name,count in attended.items():
+                attendance_totals[name]+=count
             scheduled=work_opportunities(store,world,people,workplaces,day=virtual_day)
             for name,count in scheduled.items():
                 work_totals[name]=work_totals.get(name,0)+count
@@ -345,6 +350,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
         "enterprise_decision_outcomes":enterprise_outcomes,
         "enterprise_rejection_codes":rejection_reasons,
         "integrated_work_outcomes":work_totals,
+        "attendance_outcomes":attendance_totals,
         "scheduler_ticks_executed":scheduler_ticks,
         "actual_virtual_days":round((world.simulation_time-start_time).total_seconds()/86400,3),
         "restart_performed":restarted,
