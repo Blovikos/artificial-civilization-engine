@@ -142,7 +142,7 @@ def test_simulation_step_perceives_remembers_moves_and_persists(tmp_path):
     assert restored_character is not None
     assert restored_character.body.location_id == "garden"
     assert len(store.list_memories(character.character_id)) == 2
-    assert len(store.list_events(world.world_id)) == 4
+    assert len(store.list_events(world.world_id)) == 5
     assert store.get_action_result(step.proposal.action_id) == step.result
 
 
