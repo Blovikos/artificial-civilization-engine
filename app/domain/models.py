@@ -85,6 +85,12 @@ class EventType(str, Enum):
     PRODUCTION_PROGRESS_UPDATED = "production.progress_updated"
     PRODUCTION_COMPLETED = "production.completed"
     PRODUCTION_CANCELLED = "production.cancelled"
+    JOB_POSTED = "labor.job_posted"
+    JOB_APPLICATION_SUBMITTED = "labor.application_submitted"
+    EMPLOYMENT_STARTED = "labor.employment_started"
+    EMPLOYMENT_TERMINATED = "labor.employment_terminated"
+    WORK_RECORDED = "labor.work_recorded"
+    WAGE_PAID = "labor.wage_paid"
 
 
 class Location(ACEModel):
@@ -353,6 +359,13 @@ class CharacterState(ACEModel):
     known_location_ids: list[str] = Field(default_factory=list)
     known_exits: dict[str, list[str]] = Field(default_factory=dict)
     traits: dict[str, float] = Field(default_factory=dict)
+    skills: dict[str, float] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_skills(self):
+        if any(not key.strip() or not 0.0 <= value <= 1.0 for key, value in self.skills.items()):
+            raise ValueError("Skill names must be non-empty and skill levels must be between 0 and 1.")
+        return self
 
 
 class WorldEvent(ACEModel):
