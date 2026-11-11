@@ -238,7 +238,7 @@ class OrganizationEngine:
         old=c.execute("SELECT contribution_json FROM organization_labor_contributions WHERE order_id=? AND idempotency_key=?",(order_id,idempotency_key)).fetchone()
         if old:
             contribution=OrganizationLaborContribution.model_validate_json(old["contribution_json"])
-            return self.get_order(order_id),contribution
+            return OrganizationProductionOrder.model_validate_json(c.execute("SELECT order_json FROM organization_production_orders WHERE order_id=?", (order_id,)).fetchone()["order_json"]), contribution
         r=c.execute("SELECT order_json FROM organization_production_orders WHERE order_id=?",(order_id,)).fetchone()
         if not r:raise OrganizationError("Production order does not exist.")
         o=OrganizationProductionOrder.model_validate_json(r["order_json"])
