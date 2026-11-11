@@ -28,6 +28,7 @@ Owns the authoritative simulated environment:
 
 Owns body-related state and processes:
 - age and life stage;
+- physical measurements and individualized growth profiles;
 - physiology and health;
 - biological needs and constraints;
 - development, reproduction, aging, and death.
