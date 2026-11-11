@@ -55,6 +55,7 @@ class CommunicationEngine:
         turn_number: int | None = None,
         conversation: ConversationSession | None = None,
         occurred_at=None,
+        source_motivation_id: str | None = None,
     ) -> MessageDelivery:
         if sender.world_id != recipient.world_id:
             raise CommunicationError("Characters belong to different worlds.")
@@ -122,6 +123,7 @@ class CommunicationEngine:
                 "message_id": message.message_id,
                 "conversation_id": conversation_id,
                 "turn_number": turn_number,
+                "source_motivation_id": source_motivation_id,
             },
         )
         additional_memories = []
@@ -354,7 +356,11 @@ class CommunicationEngine:
         self.store.save_conversation(session)
         return session
 
-    def send_turn(self, conversation_id: str, sender: CharacterState, recipient: CharacterState, content: str, *, message_id: str | None = None) -> MessageDelivery:
+    def send_turn(
+        self, conversation_id: str, sender: CharacterState, recipient: CharacterState,
+        content: str, *, message_id: str | None = None,
+        source_motivation_id: str | None = None,
+    ) -> MessageDelivery:
         session = self.store.load_conversation(conversation_id)
         if session is None or not session.is_active:
             raise CommunicationError("Conversation does not exist or is closed.")
@@ -367,7 +373,11 @@ class CommunicationEngine:
         updated = session.model_copy(deep=True)
         updated.turn_count += 1
         updated.last_activity_at = utc_now()
-        return self.send(sender, recipient, content, message_id=message_id, conversation_id=conversation_id, turn_number=updated.turn_count, conversation=updated)
+        return self.send(
+            sender, recipient, content, message_id=message_id,
+            conversation_id=conversation_id, turn_number=updated.turn_count,
+            conversation=updated, source_motivation_id=source_motivation_id,
+        )
 
     def get_context(self, conversation_id: str, *, limit: int = 10) -> list[SocialMessage]:
         if limit < 1:
