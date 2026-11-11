@@ -48,6 +48,16 @@ def test_two_week_trial_has_real_wages_sales_and_material_provenance(tmp_path):
         assert result["counters"]["retail_revenue_minor"]>0
         assert result["realized_retail_purchases"]==result["counters"]["retail_orders"]
         assert result["total_account_balance_unchanged"]
+        bridge=result["audited_cash_bridge"]
+        assert bridge["operating_cash_contribution_minor"]==(
+            bridge["sales_minor"]-bridge["payroll_minor"]
+            -bridge["procurement_minor"]-bridge["operating_cost_minor"])
+        assert bridge["organizational_treasury_delta_minor"]==(
+            result["closing_capital_organizations_minor"]
+            -result["opening_capital_organizations_minor"])
+        assert bridge["other_cash_movement_minor"]==0
+        assert not bridge["net_profit_determinable"]
+        assert not bridge["opening_stock_cost_basis_available"]
         assert result["counters"]["owned_flour_consumed"]>0
         assert result["physically_consumed_by_type"]["flour:units"]==result["counters"]["owned_flour_consumed"]
         assert sum(x["sales_minor"] for x in result["shop_cash_flows"])>0
