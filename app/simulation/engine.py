@@ -892,6 +892,11 @@ class SimulationEngine:
         )
         events.append(observation_event)
 
+        ownership_descriptions = [
+            (f"{object_id} belongs to {owner_id}" if owner_id is not None
+             else f"{object_id} is unowned")
+            for object_id, owner_id in observation.visible_object_owners.items()
+        ]
         observed_memory = MemoryEntry(
             character_id=working_character.character_id,
             source=MemorySource.OBSERVED,
@@ -899,11 +904,7 @@ class SimulationEngine:
                 f"I am at {observation.location_name}. "
                 f"{observation.location_description} "
                 f"Visible: {', '.join(observation.visible_object_descriptions) or 'nothing notable'}. "
-                f"Ownership: {', '.join(
-                    f'{object_id} belongs to {owner_id}' if owner_id is not None
-                    else f'{object_id} is unowned'
-                    for object_id, owner_id in observation.visible_object_owners.items()
-                ) or 'no ownership information'}."
+                f"Ownership: {', '.join(ownership_descriptions) or 'no ownership information'}."
             ),
             event_id=observation_event.event_id,
             occurred_at=working_world.simulation_time,
