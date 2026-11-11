@@ -12,7 +12,7 @@ from app.simulation.shifts import ShiftEngine
 def setup_scheduled(tmp_path, *, employer_funds=100_000, worker_location="workshop"):
     store = SQLiteStore(tmp_path / "work-shifts.sqlite3")
     store.initialize()
-    # 2032-01-01 is Friday; the schedule below runs on weekdays[4].
+    # 2032-01-01 is Thursday; the schedule below runs on weekdays[3].
     now = datetime(2032, 1, 1, 9, 0, tzinfo=timezone.utc)
     world = WorldState(
         world_id="shift-world", name="Shift world", simulation_time=now,
@@ -27,7 +27,7 @@ def setup_scheduled(tmp_path, *, employer_funds=100_000, worker_location="worksh
     )
     worker = CharacterState(
         character_id="worker", world_id=world.world_id, name="Worker",
-        body=BodyState(location_id=worker_location), skills={"craft": 0.8},
+        body=BodyState(location_id="workshop"), skills={"craft": 0.8},
     )
     for person in (employer, worker):
         store.save_character(person)
@@ -39,7 +39,7 @@ def setup_scheduled(tmp_path, *, employer_funds=100_000, worker_location="worksh
     economy.fund_wallet(system.account_id, employer_wallet.account_id, employer_funds, "seed-employer", now)
     employment = EmploymentEngine(store, economy)
     schedule = WorkSchedule(
-        weekdays=[4], start_seconds_of_day=9 * 3600,
+        weekdays=[3], start_seconds_of_day=9 * 3600,
         duration_seconds=8 * 3600, break_duration_seconds=3600,
         minimum_break_seconds=900, max_continuous_work_seconds=4 * 3600,
         overtime_limit_seconds=2 * 3600, grace_period_seconds=900,
@@ -51,6 +51,9 @@ def setup_scheduled(tmp_path, *, employer_funds=100_000, worker_location="worksh
     )
     application = employment.apply(world.world_id, worker.character_id, job.job_id, now)
     contract = employment.decide_application(application.application_id, employer.character_id, True, now)
+    if worker_location != "workshop":
+        worker.body.location_id = worker_location
+        store.save_character(worker)
     shifts = ShiftEngine(store, employment)
     return store, world, employer, worker, economy, employment, contract, shifts, now
 
