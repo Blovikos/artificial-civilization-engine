@@ -36,7 +36,12 @@ class EnterpriseEngine:
             c.execute("""CREATE TABLE IF NOT EXISTS enterprise_offers(
                 offer_id TEXT PRIMARY KEY, world_id TEXT NOT NULL,
                 seller_organization_id TEXT NOT NULL, stack_id TEXT NOT NULL,
-                location_id TEXT NOT NULL, status TEXT NOT NULL, offer_json TEXT NOT NULL)""")
+                location_id TEXT NOT NULL, status TEXT NOT NULL, offer_json TEXT NOT NULL, idempotency_key TEXT)""")
+            columns={row["name"] for row in c.execute("PRAGMA table_info(enterprise_offers)")}
+            if "idempotency_key" not in columns:
+                c.execute("ALTER TABLE enterprise_offers ADD COLUMN idempotency_key TEXT")
+            c.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_enterprise_offer_key
+                ON enterprise_offers(world_id,idempotency_key) WHERE idempotency_key IS NOT NULL""")
             c.execute("""CREATE INDEX IF NOT EXISTS idx_enterprise_offers_location
                 ON enterprise_offers(world_id,location_id,status)""")
             c.execute("""CREATE TABLE IF NOT EXISTS enterprise_purchases(
@@ -114,13 +119,24 @@ class EnterpriseEngine:
             row = c.execute("SELECT offer_json FROM enterprise_offers WHERE offer_id=?", (offer_id,)).fetchone()
             return EnterpriseOffer.model_validate_json(row["offer_json"]) if row else None
 
-    def post_offer(self, organization_id, actor_id, stack_id, quantity, unit_price_minor, occurred_at):
+    def post_offer(self, organization_id, actor_id, stack_id, quantity, unit_price_minor, occurred_at, idempotency_key=None):
         if type(quantity) is not int or quantity <= 0 or type(unit_price_minor) is not int or unit_price_minor <= 0:
             raise EnterpriseError("Quantity and unit price must be positive integers.")
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
             org = self._org(c, organization_id)
             self._manager(c, organization_id, actor_id)
+            if idempotency_key is not None:
+                if not idempotency_key or len(idempotency_key)>200:
+                    raise EnterpriseError("Invalid offer idempotency key.")
+                row=c.execute("SELECT offer_json FROM enterprise_offers WHERE world_id=? AND idempotency_key=?",
+                    (org.world_id,idempotency_key)).fetchone()
+                if row:
+                    old=EnterpriseOffer.model_validate_json(row["offer_json"])
+                    if (old.seller_organization_id,old.stack_id,old.quantity,old.unit_price_minor)!=(
+                            organization_id,stack_id,quantity,unit_price_minor):
+                        raise EnterpriseError("Offer idempotency key reused with different details.")
+                    return old
             if org.status == OrganizationStatus.DISSOLVED:
                 raise EnterpriseError("Dissolved organizations cannot trade.")
             stack = self._stack(c, stack_id)
@@ -137,9 +153,10 @@ class EnterpriseEngine:
             offer = EnterpriseOffer(world_id=org.world_id,seller_organization_id=organization_id,
                 stack_id=stack.stack_id,location_id=stack.location_id,resource_type=stack.resource_type,
                 name=stack.name,unit=stack.unit,quantity=quantity,remaining_quantity=quantity,
-                unit_price_minor=unit_price_minor,currency=org.currency,created_at=occurred_at,updated_at=occurred_at)
-            c.execute("INSERT INTO enterprise_offers VALUES(?,?,?,?,?,?,?)",
-                (offer.offer_id,org.world_id,organization_id,stack_id,stack.location_id,offer.status.value,offer.model_dump_json()))
+                unit_price_minor=unit_price_minor,currency=org.currency,created_at=occurred_at,updated_at=occurred_at,
+                idempotency_key=idempotency_key)
+            c.execute("INSERT INTO enterprise_offers VALUES(?,?,?,?,?,?,?,?)",
+                (offer.offer_id,org.world_id,organization_id,stack_id,stack.location_id,offer.status.value,offer.model_dump_json(),idempotency_key))
             self._audit(c,org,EventType.ENTERPRISE_OFFER_POSTED,actor_id,occurred_at,
                 {"offer_id":offer.offer_id,"stack_id":stack_id,"quantity":quantity,
                  "unit_price_minor":unit_price_minor},stack.location_id)
@@ -371,6 +388,13 @@ class EnterpriseEngine:
                 return changed
             return org
 
+    def _facilities(self, organization_id, location_id):
+        with self.store._connect() as c:
+            return c.execute(
+                "SELECT facility_id FROM organization_facilities WHERE organization_id=? AND location_id=? AND active=1",
+                (organization_id,location_id),
+            ).fetchall()
+
     def decide(self, organization_id, manager_character_id, location_id, occurred_at,
                provider: EnterpriseDecisionProvider, idempotency_key):
         """Offer bounded public operational context and validate the provider proposal."""
@@ -394,7 +418,8 @@ class EnterpriseEngine:
             location_id=location_id,simulation_time=occurred_at,currency=org.currency,
             treasury_balance_minor=balance,organization_status=org.status.value,
             resources=[{"stack_id":s.stack_id,"resource_type":s.resource_type,"unit":s.unit,"quantity":s.quantity} for s in stocks],
-            local_offers=self.list_offers(org.world_id,location_id),active_orders=[o.order_id for o in active_orders])
+            local_offers=self.list_offers(org.world_id,location_id),active_orders=[o.order_id for o in active_orders],
+            facility_ids=[row["facility_id"] for row in self._facilities(organization_id,location_id)])
         decision=EnterpriseDecision.model_validate(provider.decide(request))
         if decision.action=="no_action":
             return None
@@ -402,7 +427,7 @@ class EnterpriseEngine:
             if decision.stack_id is None or decision.quantity is None or decision.unit_price_minor is None:
                 raise EnterpriseError("Listing needs stack, quantity and unit price.")
             return self.post_offer(organization_id,manager_character_id,decision.stack_id,decision.quantity,
-                decision.unit_price_minor,occurred_at)
+                decision.unit_price_minor,occurred_at,idempotency_key=f"enterprise-decision:{idempotency_key}")
         if decision.action=="buy":
             if decision.offer_id is None or decision.quantity is None or decision.facility_id is None:
                 raise EnterpriseError("Procurement needs offer, quantity and facility.")
