@@ -61,8 +61,8 @@ class OwnershipResponseDecision(BaseModel):
     note: str = ""
     rationale: str = ""
 
-    @classmethod
-    def validate_for(cls, decision: "OwnershipResponseDecision", context: OwnershipResponseContext):
+    @staticmethod
+    def validate_for(decision: "OwnershipResponseDecision", context: OwnershipResponseContext):
         available = {item.request_id for item in context.incoming_requests}
         if decision.action == "no_action":
             if decision.request_id is not None or decision.note:
