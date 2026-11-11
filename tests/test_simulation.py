@@ -17,6 +17,7 @@ from app.simulation.engine import (
     ActionExecutor,
     PerceptionEngine,
     SimulationEngine,
+    SimpleDecisionPolicy,
 )
 
 
@@ -385,3 +386,91 @@ def test_eat_rejects_item_in_another_location_without_consuming_it(tmp_path):
 
     assert step.result.accepted is False
     assert world.objects["meal"].properties["quantity"] == 1
+
+
+def test_decision_policy_eats_when_hungry_and_food_is_visible():
+    world, character = build_world_and_character()
+    character.body.hunger = 0.8
+    world.objects["food"] = WorldObject(
+        object_id="food", name="Bread", location_id="room",
+        properties={"consumable_type": "food", "quantity": 1},
+    )
+    observation = PerceptionEngine().observe(world, character)
+
+    proposal = SimpleDecisionPolicy().decide(world, character, observation)
+
+    assert proposal.action_type == "eat"
+    assert proposal.parameters == {"object_id": "food"}
+
+
+def test_decision_policy_drinks_before_eating_when_both_needs_are_high():
+    world, character = build_world_and_character()
+    character.body.hunger = 0.9
+    character.body.thirst = 0.9
+    world.objects["food"] = WorldObject(
+        object_id="food", name="Bread", location_id="room",
+        properties={"consumable_type": "food", "quantity": 1},
+    )
+    world.objects["water"] = WorldObject(
+        object_id="water", name="Water", location_id="room",
+        properties={"consumable_type": "water", "quantity": 1},
+    )
+    observation = PerceptionEngine().observe(world, character)
+
+    proposal = SimpleDecisionPolicy().decide(world, character, observation)
+
+    assert proposal.action_type == "drink"
+    assert proposal.parameters == {"object_id": "water"}
+
+
+def test_decision_policy_does_not_choose_invisible_food():
+    world, character = build_world_and_character()
+    character.body.hunger = 0.9
+    world.objects["food"] = WorldObject(
+        object_id="food", name="Bread", location_id="garden",
+        properties={"consumable_type": "food", "quantity": 1},
+    )
+    observation = PerceptionEngine().observe(world, character)
+
+    proposal = SimpleDecisionPolicy().decide(world, character, observation)
+
+    assert proposal.action_type == "move"
+    assert proposal.parameters == {"destination_id": "garden"}
+
+
+def test_decision_policy_sleeps_when_energy_is_low():
+    world, character = build_world_and_character()
+    character.body.energy = 0.1
+    observation = PerceptionEngine().observe(world, character)
+
+    proposal = SimpleDecisionPolicy().decide(world, character, observation)
+
+    assert proposal.action_type == "sleep"
+
+
+def test_decision_policy_uses_goals_when_needs_are_not_urgent():
+    world, character = build_world_and_character()
+    observation = PerceptionEngine().observe(world, character)
+
+    proposal = SimpleDecisionPolicy().decide(world, character, observation)
+
+    assert proposal.action_type == "move"
+    assert proposal.parameters == {"destination_id": "garden"}
+
+
+def test_simulation_automatically_selects_and_executes_available_food_action(tmp_path):
+    store = SQLiteStore(tmp_path / "autonomous-eat.sqlite3")
+    store.initialize()
+    world, character = build_world_and_character()
+    character.body.hunger = 0.8
+    world.objects["food"] = WorldObject(
+        object_id="food", name="Bread", location_id="room",
+        properties={"consumable_type": "food", "quantity": 1, "hunger_relief": 0.4},
+    )
+
+    step = SimulationEngine(store).step(world, character)
+
+    assert step.proposal.action_type == "eat"
+    assert step.result.accepted is True
+    assert world.objects["food"].properties["quantity"] == 0
+    assert character.body.hunger < 0.8
