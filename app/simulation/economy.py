@@ -90,6 +90,11 @@ class EconomicEngine:
                 CREATE INDEX IF NOT EXISTS idx_market_offers_local_status
                 ON market_offers(world_id, location_id, status, created_at)
             """)
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_market_offer_one_active_per_object
+                ON market_offers(world_id, object_id)
+                WHERE status = 'active'
+            """)
 
     def create_wallet(
         self, world_id: str, character_id: str, currency: str
@@ -178,7 +183,15 @@ class EconomicEngine:
                 (world_id, idempotency_key),
             ).fetchone()
             if existing is not None:
-                return EconomicTransaction.model_validate_json(existing["transaction_json"])
+                transaction = EconomicTransaction.model_validate_json(existing["transaction_json"])
+                if (
+                    transaction.kind != kind
+                    or transaction.debit_account_id != debit_account_id
+                    or transaction.credit_account_id != credit_account_id
+                    or transaction.amount_minor != amount_minor
+                ):
+                    raise EconomicError("Idempotency key was already used for a different transfer.")
+                return transaction
             rows = connection.execute(
                 "SELECT account_id, account_json FROM economic_accounts WHERE account_id IN (?, ?)",
                 (debit_account_id, credit_account_id),
@@ -253,8 +266,11 @@ class EconomicEngine:
         amount_minor: int, idempotency_key: str, occurred_at,
     ) -> EconomicTransaction:
         wallet = self.get_account(wallet_account_id)
+        source = self.get_account(system_account_id)
         if wallet is None or wallet.account_type != EconomicAccountType.CHARACTER:
             raise EconomicError("Funding target must be an existing character wallet.")
+        if source is None or source.account_type != EconomicAccountType.SYSTEM:
+            raise EconomicError("Funding source must be an explicit system account.")
         return self._transfer(
             wallet.world_id, system_account_id, wallet_account_id, amount_minor,
             idempotency_key, "system_funding", occurred_at,
@@ -280,6 +296,16 @@ class EconomicEngine:
             seller_account_id=seller_account_id, object_id=object_id,
             location_id=item.location_id, currency=currency, price_minor=price_minor,
         )
+        with self.store._connect() as connection:
+            seller_row = connection.execute(
+                "SELECT state_json FROM character_snapshots WHERE character_id = ? AND world_id = ?",
+                (seller_character_id, world.world_id),
+            ).fetchone()
+        if seller_row is not None:
+            from app.domain.models import CharacterState
+            seller_character = CharacterState.model_validate_json(seller_row["state_json"])
+            if seller_character.body.location_id != item.location_id:
+                raise EconomicError("Seller must be at the offered object's location to list it.")
         event = WorldEvent(
             world_id=world.world_id, event_type=EventType.MARKET_OFFER_CREATED,
             occurred_at=world.simulation_time, actor_character_id=seller_character_id,
