@@ -27,8 +27,8 @@ Long-term ambition includes a complete biological lifecycle, complex production 
 
 - Repository: `Blovikos/artificial-civilization-engine` (private GitHub repository).
 - Default branch: `main`.
-- Latest merged implementation commit: `77f0a13f883347fe77f09c99be36925bd940ceae` (organization-integrated employment and productive work v1).
-- Latest verified GitHub Actions run: [42985674630](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/42985674630) — completed successfully for this commit. Python 3.11: 248 passed; Python 3.12: 248 passed.
+- Latest merged implementation commit: `93d1cda5688de823058920c86fbcb406895b260d` (Autonomous Enterprise Operations v0, PR #3).
+- Verified implementation PR CI: [43003846002](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43003846002), successful on Python 3.11 and 3.12, 260 tests each. Final main run is separately checked after documentation sync.
 - The test workflow runs on Python 3.11 and 3.12.
 - Stack: Python, Pydantic, SQLite, pytest; modular monolith.
 - Local development environment: Windows / PowerShell, project path historically `D:\\ase\\v2\\artificial-civilization-engine`, Python virtual environment `.venv`, VS Code and Git.
@@ -129,7 +129,13 @@ Treat this as one cohesive stage, not a series of tiny disconnected patches. Can
 9. Autonomous organizational decisions should use bounded, role-appropriate context; organization records must not grant agents unrestricted access to private character memories.
 10. Tests for transactionality, idempotency, resource conservation, payroll, production accounting, and Python 3.11/3.12 CI.
 
-Merged to `main` in commit `71de3feab093e051fc5baf454b5a8fde1c11e38b`. The stage adds organization identities and non-overdraft treasury accounts, founder/manager/worker membership with rejoining history, location-bound facilities and parallel-order capacity, organization-owned stock, reservation-backed production orders, skill-aware labor contributions, and atomic input consumption/output creation on completion. CI run `42985674630` passed on Python 3.11 and 3.12 (248 tests each).\n\nKnown limits: organization membership is not yet an employment contract; organization labor contributions are an explicit service operation rather than an authoritative simulation action and do not advance shared virtual time or physiology. There is no organization payroll, autonomous management, procurement, sales, operating-cost model, or insolvency lifecycle.\n\n### Next major stage — Organization-Integrated Employment & Operations v1\n\nThe next cohesive stage should connect the new organization layer to existing employment, shifts, authoritative work actions, and the economic ledger: organizations become employers, members can hold contracts with them, payroll debits the organization treasury, production labor is recorded through time-integrated work actions, and enterprises can make bounded operating decisions. Include procurement/sales and basic cash-flow/insolvency behavior where they can be implemented transactionally. Preserve actor-specific knowledge and do not expose private member cognition to organization decision providers.
+Merged to `main` in commit `71de3feab093e051fc5baf454b5a8fde1c11e38b`. The stage adds organization identities and non-overdraft treasury accounts, founder/manager/worker membership with rejoining history, location-bound facilities and parallel-order capacity, organization-owned stock, reservation-backed production orders, skill-aware labor contributions, and atomic input consumption/output creation on completion. CI run `42985674630` passed on Python 3.11 and 3.12 (248 tests each).
+
+Known limits: organization membership is not yet an employment contract; organization labor contributions are an explicit service operation rather than an authoritative simulation action and do not advance shared virtual time or physiology. There is no organization payroll, autonomous management, procurement, sales, operating-cost model, or insolvency lifecycle.
+
+### Next major stage — Organization-Integrated Employment & Operations v1
+
+The next cohesive stage should connect the new organization layer to existing employment, shifts, authoritative work actions, and the economic ledger: organizations become employers, members can hold contracts with them, payroll debits the organization treasury, production labor is recorded through time-integrated work actions, and enterprises can make bounded operating decisions. Include procurement/sales and basic cash-flow/insolvency behavior where they can be implemented transactionally. Preserve actor-specific knowledge and do not expose private member cognition to organization decision providers.
 
 ## 5. Development workflow and collaboration rules
 
@@ -157,8 +163,15 @@ Also add these repository documents as Project sources:
 - `docs/ROADMAP.md`
 
 At the start of a new development session, inspect the current repository state and this progress file. The repository code and current specifications take precedence over this handoff if they disagree. Update this file after each major completed stage so it remains a useful handoff rather than a stale changelog.
-\n\n## 7. Development update — Organization-Integrated Employment & Productive Work v1\n\nMerged to `main` through PR #2 in commit `77f0a13f883347fe77f09c99be36925bd940ceae`. GitHub Actions PR run `43002198462` completed successfully on Python 3.11 and 3.12. This stage connects manager-authorized organization job postings/contracts, organization treasury payroll, and work-action-linked production labor with transactionally committed output. See `docs/specifications/ORGANIZATION_INTEGRATED_EMPLOYMENT_V1.md`. Autonomous enterprise strategy, procurement, sales, operating costs and insolvency remain future work.\n\nNext recommended stage: organization procurement and local sales, inventory/currency settlement, cash-flow reporting and bounded insolvency/operating decisions. Avoid implying that those are already shipped.\n
 
-## 8. Development update — Autonomous Enterprise Operations v0 (pending merge)
 
-The implementation stage adds local enterprise listings and procurement, quantity-conserving inventory settlement, personal and organizational buyers, balanced ledger sales/expenses, cash-flow inspection, liquidity insolvency flags and optional bounded manager decisions on persisted world-tick cadence. Code/specification: `app/simulation/enterprise.py`, `app/simulation/enterprise_scheduler.py`, and `docs/specifications/AUTONOMOUS_ENTERPRISE_OPERATIONS_V0.md`. Do not treat this implementation as merged or verified until PR CI passes on both supported Python versions. Genuine bankruptcy, credit, logistics and optimized enterprise strategy are outside this stage.\n
+## 7. Development update — Organization-Integrated Employment & Productive Work v1
+
+Merged to `main` through PR #2 in commit `77f0a13f883347fe77f09c99be36925bd940ceae`. GitHub Actions PR run `43002198462` completed successfully on Python 3.11 and 3.12. This stage connects manager-authorized organization job postings/contracts, organization treasury payroll, and work-action-linked production labor with transactionally committed output. See `docs/specifications/ORGANIZATION_INTEGRATED_EMPLOYMENT_V1.md`. Autonomous enterprise strategy, procurement, sales, operating costs and insolvency remain future work.
+
+Previous next-stage recommendation has now shipped as a bounded v0. Follow-on: production-aware enterprise demand planning, resource logistics between settlements and enforceable obligations; not yet implemented.
+
+
+## 8. Development update — Autonomous Enterprise Operations v0 (merged)
+
+The implementation stage adds local enterprise listings and procurement, quantity-conserving inventory settlement, personal and organizational buyers, balanced ledger sales/expenses, cash-flow inspection, liquidity insolvency flags and optional bounded manager decisions on persisted world-tick cadence. Code/specification: `app/simulation/enterprise.py`, `app/simulation/enterprise_scheduler.py`, and `docs/specifications/AUTONOMOUS_ENTERPRISE_OPERATIONS_V0.md`. Merged through PR #3 at `93d1cda5688de823058920c86fbcb406895b260d`. PR GitHub Actions run `43003846002`: 260 tests passed on both Python 3.11 and Python 3.12. Genuine bankruptcy, credit, logistics and optimized enterprise strategy are outside this stage.
