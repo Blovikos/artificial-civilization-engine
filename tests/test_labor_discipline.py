@@ -99,4 +99,8 @@ def test_early_accusation_of_future_shift_is_not_a_warning(tmp_path):
     law.schedule(contract.contract_id,manager.character_id,[5],world.simulation_time)
     r=law.record_absence(contract.contract_id,worker.character_id,5,world.simulation_time+timedelta(days=1))
     assert r.status=="not_due" and r.unexcused_count==0
+    assert law.history(contract.contract_id)==[]
+    # Premature refusal cannot create a permanent exemption for the future.
+    later=law.record_absence(contract.contract_id,worker.character_id,5,world.simulation_time+timedelta(days=6))
+    assert later.status=="warning" and later.unexcused_count==1
     assert employment.get_contract(contract.contract_id).status==EmploymentStatus.ACTIVE
