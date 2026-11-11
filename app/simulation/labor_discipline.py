@@ -28,6 +28,7 @@ class LaborDiscipline:
             c.execute("""CREATE TABLE IF NOT EXISTS labor_attendance_obligations(
                 world_id TEXT NOT NULL,contract_id TEXT NOT NULL,
                 local_day INTEGER NOT NULL,employer_id TEXT NOT NULL,
+                issued_at TEXT NOT NULL,
                 PRIMARY KEY(world_id,contract_id,local_day))""")
             c.execute("""CREATE TABLE IF NOT EXISTS labor_attendance_decisions(
                 world_id TEXT NOT NULL,contract_id TEXT NOT NULL,
@@ -43,7 +44,7 @@ class LaborDiscipline:
             raise LaborError("Employment contract does not exist.")
         return EmploymentContract.model_validate_json(row["contract_json"])
 
-    def schedule(self,contract_id,employer_id,days):
+    def schedule(self,contract_id,employer_id,days,issued_at: datetime):
         """Employer commits shift obligations in advance, never after a refusal."""
         if not days or any(type(d) is not int or d<0 for d in days) or len(days)!=len(set(days)):
             raise LaborError("Shift calendar requires distinct nonnegative days.")
@@ -57,9 +58,18 @@ class LaborDiscipline:
                     c,contract.employer_organization_id,employer_id,contract.world_id)
             elif contract.employer_character_id!=employer_id:
                 raise LaborError("Only employer can commit a shift calendar.")
+            world_row=c.execute("SELECT state_json FROM world_snapshots WHERE world_id=?",
+                                (contract.world_id,)).fetchone()
+            if world_row is None:
+                raise LaborError("Work calendar requires a saved world.")
+            from app.domain.models import WorldState
+            clock=WorldState.model_validate_json(world_row["state_json"]).simulation_time
+            if issued_at!=clock:
+                raise LaborError("Work calendar must be issued at the authoritative world time.")
             for day in days:
                 c.execute("""INSERT OR IGNORE INTO labor_attendance_obligations
-                    VALUES(?,?,?,?)""",(contract.world_id,contract_id,day,employer_id))
+                    VALUES(?,?,?,?,?)""",(contract.world_id,contract_id,day,employer_id,
+                                             issued_at.isoformat()))
             return len(days)
 
     def record_absence(self,contract_id,worker_id,day,at: datetime,*, employer_available: bool=True):
@@ -86,13 +96,15 @@ class LaborDiscipline:
                 return AttendanceResult(old["status"],count,contract.status==EmploymentStatus.TERMINATED)
             if contract.status!=EmploymentStatus.ACTIVE:
                 raise LaborError("Cannot penalize an inactive contract.")
-            obligation=c.execute("""SELECT 1 FROM labor_attendance_obligations
+            obligation=c.execute("""SELECT issued_at FROM labor_attendance_obligations
                 WHERE world_id=? AND contract_id=? AND local_day=?""",
                 (contract.world_id,contract_id,day)).fetchone()
             if obligation is None:
                 raise LaborError("No pre-committed duty exists on this day.")
             worker=EmploymentEngine._character(c,contract.world_id,worker_id)
-            if not employer_available:
+            if at.isoformat()<=obligation["issued_at"]:
+                status="insufficient_notice"
+            elif not employer_available:
                 status="employer_unavailable"
             elif (worker.body.health<0.35 or worker.body.energy<0.2 or
                   worker.body.hunger>0.9 or worker.body.location_id!=contract.location_id):
