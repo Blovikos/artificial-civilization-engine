@@ -664,6 +664,72 @@ class ActionExecutor:
                 body_effects={effect_key: float(relief)},
             )
 
+        if proposal.action_type == "participate":
+            location = world.locations.get(character.body.location_id)
+            activities = [] if location is None else location.properties.get("activities", [])
+            if not isinstance(activities, list):
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Location activities must be a list.",
+                    failure_code="invalid_activity_configuration",
+                ))
+            activity_id = proposal.parameters.get("activity_id")
+            matches = [
+                item for item in activities
+                if isinstance(item, dict) and item.get("activity_id") == activity_id
+            ]
+            if len(matches) != 1:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Activity is not available exactly once at the current location.",
+                    failure_code="activity_unavailable",
+                ))
+            activity = matches[0]
+            name = activity.get("name")
+            category = activity.get("category")
+            duration = activity.get("duration_seconds")
+            energy_cost = activity.get("energy_cost", 0.0)
+            if not isinstance(name, str) or not name.strip() or not isinstance(category, str) or not category.strip():
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Activity name and category must be non-empty strings.",
+                    failure_code="invalid_activity_configuration",
+                ))
+            if isinstance(duration, bool) or not isinstance(duration, int) or not 1 <= duration <= 24 * 3600:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Activity duration must be an integer from 1 second to 24 hours.",
+                    failure_code="invalid_duration",
+                ))
+            if isinstance(energy_cost, bool) or not isinstance(energy_cost, (int, float)) or not 0 <= energy_cost <= 1:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Activity energy_cost must be between 0 and 1.",
+                    failure_code="invalid_effect_configuration",
+                ))
+            completion_time = world.simulation_time + timedelta(seconds=duration)
+            event = WorldEvent(
+                world_id=world.world_id, event_type=EventType.ACTIVITY_COMPLETED,
+                actor_character_id=character.character_id, occurred_at=completion_time,
+                location_id=character.body.location_id,
+                payload={
+                    "action_id": proposal.action_id,
+                    "activity_id": activity_id,
+                    "activity_name": name,
+                    "activity_category": category,
+                    "duration_seconds": duration,
+                },
+            )
+            return ActionExecution(
+                result=ActionResult(
+                    action_id=proposal.action_id, accepted=True,
+                    reason=f"Completed activity: {name}.",
+                    resulting_event_ids=[event.event_id], completed_at=completion_time,
+                ),
+                event=event, duration_seconds=duration,
+                body_effects={"energy_cost": float(energy_cost)},
+            )
+
         if proposal.action_type == "sleep":
             duration = world.properties.get("sleep_duration_seconds", 8 * 3600)
             recovery = world.properties.get("sleep_energy_recovery", 0.8)
