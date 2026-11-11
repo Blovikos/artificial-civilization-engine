@@ -8,6 +8,7 @@ import os
 from typing import Any
 
 from app.domain.enterprise import EnterpriseDecision, EnterpriseRequest
+from app.simulation.enterprise_intentions import summarize_local_opportunities
 
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
@@ -130,7 +131,9 @@ class OpenRouterEnterpriseProvider:
     def decide(self, request: EnterpriseRequest) -> EnterpriseDecision:
         user_message = {
             "role": "user",
-            "content": json.dumps(request.model_dump(mode="json"), ensure_ascii=False, sort_keys=True),
+            "content": json.dumps({"organization_context":request.model_dump(mode="json"),
+                                   "locally_observable_opportunities":summarize_local_opportunities(request)},
+                                   ensure_ascii=False, sort_keys=True),
         }
         system_message = {"role": "system", "content": (
             "You manage one enterprise in an artificial civilization. You only know "
@@ -141,7 +144,10 @@ class OpenRouterEnterpriseProvider:
             "without commentary or markdown. Example: {\"action\":\"no_action\"}. "
             "For list use stack_id, quantity, unit_price_minor; for buy use "
             "offer_id, quantity, facility_id; for assess use reserve_target_minor. "
-            "Prefer no_action rather than inventing IDs or quantities. "
+            "Review local candidate opportunities, compare benefits and risks with treasury needs, "
+            "and select a valid action only if it supports the firm. "
+            "Candidates are non-binding and available inventory must be verified. "
+            "Prefer no_action rather than inventing IDs, prices or quantities. "
             "You cannot make real-world payments."
         )}
         messages = [system_message, *self._history.get(request.organization_id, []), user_message]

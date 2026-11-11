@@ -44,3 +44,8 @@ Resource conservation is audited per `resource_type:unit` in addition to aggrega
 ## Clock-corrected horizon and paired provider evaluation
 
 The old fixed-count scheduler loop was a clock-label approximation: action duration is variable, and explicit work actions also advance the world's time. The seed-77 run requested 90 days but advanced 355.009 virtual days. The corrected integrated experiment checks the authoritative world clock against its target, records calendar checkpoints, restarts at the actual midpoint, and enforces a tick safety cap. It classifies why each scheduled paid-work opportunity was skipped rather than attributing all inactivity to an inferred cause. The manual-only Nemotron comparison runs a matched 7-day deterministic and live-provider experiment with the same seed and bounded 3/5/10 API attempts. It exposes only aggregate metrics, not prompt data or keys. [Read the initial findings](ANALYSIS_SEED77_90D.md).
+
+
+## Attendance and economic intention experiment
+
+A bounded scenario-level policy can recommend one actor-specific, personally learned hop toward the workplace when livelihood/needs/schedule support attending. `SimulationEngine.step` authorizes the real movement; a separate action validates work and production. No route knowledge or income from other characters is exposed. The enterprise model is provided nonbinding opportunity hints based solely on public local offers and owned stacks. The [v1 specification](../specifications/VOLUNTARY_WORK_ATTENDANCE_V1.md) lists evidence and limitations.

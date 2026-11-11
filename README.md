@@ -323,3 +323,8 @@ Use `python -m app.experiments.civilization --integrated-economy --days 90 --res
 ### Integrated economy timing and Nemotron comparison
 
 The integrated experiment now targets an **authoritative number of virtual days**, not a fixed count of agent actions: different actions advance virtual time by different durations. A manual, secret-backed [seven-day Nemotron comparison workflow](.github/workflows/civilization-nemotron-comparison.yml) runs matched deterministic and OpenRouter scenarios with the same seed and capped 3/5/10 model attempts. The real model is never called during PR CI. See [analysis of the first completed seed-77 long run](docs/experiments/ANALYSIS_SEED77_90D.md) for the previous 355-day timing confounder.
+
+
+## Voluntary workplace attendance and enterprise economic intent
+
+The integrated experiment can now propose **voluntary** workplace commutes from worker/manager livelihood context and each person's own learned routes. Movement, duration, knowledge and needs are mediated through the real simulation engine, never teleportation. Nemotron's replaceable enterprise provider also receives bounded cues from only existing local market offers and owned inventory to compare potential actions with doing nothing. See [work attendance specification](docs/specifications/VOLUNTARY_WORK_ATTENDANCE_V1.md).
