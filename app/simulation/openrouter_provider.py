@@ -1,4 +1,4 @@
-"""Bounded, provider-independent OpenRouter enterprise decision adapter.
+"""Bounded RouterAI-compatible enterprise decision adapter.
 
 Remote suggestions are parsed, validated, and never directly mutate ACE world state.
 Only sanitized failure categories are exposed. Credentials and reasoning stay private.
@@ -10,8 +10,8 @@ from typing import Any
 from app.domain.enterprise import EnterpriseDecision, EnterpriseRequest
 from app.simulation.enterprise_intentions import summarize_local_opportunities
 
-DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
-DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_MODEL = "qwen/qwen3-30b-a3b-instruct-2507"
+DEFAULT_BASE_URL = "https://routerai.ru/api/v1"
 
 
 class ModelProviderFailure(ValueError):
@@ -19,7 +19,7 @@ class ModelProviderFailure(ValueError):
 
     def __init__(self, code: str):
         self.code = code
-        super().__init__(f"OpenRouter model failure: {code}")
+        super().__init__(f"RouterAI model failure: {code}")
 
 
 class ModelBudgetExceeded(ValueError):
@@ -48,7 +48,7 @@ def _parse_decision(content: str) -> EnterpriseDecision:
         raise ModelProviderFailure("invalid_json_decision") from None
 
 
-class OpenRouterEnterpriseProvider:
+class RouterAIEnterpriseProvider:
     """Strictly bounded proposal provider with one optional format-only retry.
 
     A retry uses the same bounded public EnterpriseRequest, not a global-world
@@ -60,7 +60,7 @@ class OpenRouterEnterpriseProvider:
         self, *, client: Any = None, model: str = DEFAULT_MODEL,
         max_calls: int = 25, max_total_tokens: int = 100_000,
         max_output_tokens: int = 2048, preserve_reasoning: bool = True,
-        max_format_retries: int = 1,
+        max_format_retries: int = 1, enable_reasoning: bool = False,
     ):
         if any(type(v) is not int or v < 1 for v in (
             max_calls, max_total_tokens, max_output_tokens
@@ -71,6 +71,7 @@ class OpenRouterEnterpriseProvider:
         self.max_total_tokens = max_total_tokens
         self.max_output_tokens = max_output_tokens
         self.preserve_reasoning = preserve_reasoning
+        self.enable_reasoning = enable_reasoning
         self.max_format_retries = max_format_retries
         self.calls = 0
         self.total_tokens = 0
@@ -85,9 +86,9 @@ class OpenRouterEnterpriseProvider:
         self.reported_reasoning_tokens = 0
         self._history: dict[str, list[dict]] = {}
         if client is None:
-            key = os.getenv("OPENROUTER_API_KEY")
+            key = os.getenv("ROUTERAI_API_KEY")
             if not key or key == "apishka":
-                raise ValueError("Set a real OPENROUTER_API_KEY in your environment.")
+                raise ValueError("Set a real ROUTERAI_API_KEY in your environment.")
             try:
                 from openai import OpenAI
             except ImportError as exc:
@@ -97,19 +98,23 @@ class OpenRouterEnterpriseProvider:
 
     def _request(self, messages: list[dict], *, reasoning_enabled: bool = True):
         if self.calls >= self.max_calls or self.total_tokens >= self.max_total_tokens:
-            raise ModelBudgetExceeded("OpenRouter request/token budget exhausted.")
+            raise ModelBudgetExceeded("RouterAI request/token budget exhausted.")
         self.calls += 1  # Attempted requests include errors and timeouts.
+        # Qwen3 Instruct is explicitly a non-thinking model. Avoid sending
+        # NVIDIA-only routing or OpenRouter-specific reasoning instructions to
+        # RouterAI; expose optional reasoning only when explicitly requested.
+        params = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": self.max_output_tokens,
+        }
+        if self.enable_reasoning:
+            params["extra_body"] = {"reasoning": (
+                {"enabled": True, "max_tokens": min(512, max(1, self.max_output_tokens // 2))}
+                if reasoning_enabled else {"enabled": False}
+            )}
         try:
-            result = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                max_tokens=self.max_output_tokens,
-                extra_body={
-                    "provider": {"only": ["nvidia"], "allow_fallbacks": False},
-                    "reasoning": ({"enabled": True, "max_tokens": min(512, max(1, self.max_output_tokens // 2))}
-                                  if reasoning_enabled else {"enabled": False}),
-                },
-            )
+            result = self.client.chat.completions.create(**params)
         except Exception as exc:
             status = getattr(exc, "status_code", None)
             if isinstance(status, int):
@@ -167,7 +172,7 @@ class OpenRouterEnterpriseProvider:
         messages = [system_message, *self._history.get(request.organization_id, []), user_message]
         recovered = False
         recovered_empty = False
-        reasoning_enabled = True
+        reasoning_enabled = self.enable_reasoning
         for attempt in range(self.max_format_retries + 1):
             try:
                 message = self._request(messages, reasoning_enabled=reasoning_enabled)
@@ -211,7 +216,7 @@ class OpenRouterEnterpriseProvider:
                 self.recovered_format_errors += 1
             if recovered_empty:
                 self.recovered_empty_content += 1
-            if self.preserve_reasoning:
+            if self.preserve_reasoning and self.enable_reasoning:
                 details = getattr(message, "reasoning_details", None)
                 if details is None:
                     details = (getattr(message, "model_extra", None) or {}).get("reasoning_details")
@@ -223,3 +228,8 @@ class OpenRouterEnterpriseProvider:
             self.successful_responses += 1
             return decision
         raise AssertionError("Unreachable format retry state.")
+
+
+# Compatibility for imports in historical tests and downstream users. Both
+# names use RouterAI and its own key; the old OpenRouter endpoint is not used.
+OpenRouterEnterpriseProvider = RouterAIEnterpriseProvider
