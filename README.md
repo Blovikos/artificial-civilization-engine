@@ -250,3 +250,8 @@ An optional world-level social mobility scheduler connects actor-specific opport
 ## Autonomous Daily Activity v0
 
 An optional provider-driven scheduler lets inhabitants choose locally available work, study, leisure, shopping, household, or other environment-defined activities, move toward destinations on their personally learned map, or do nothing. Activity execution uses the authoritative action pipeline, consumes virtual time, advances physiology, records events and memories, and persists a per-inhabitant cooldown. Activity categories are extensible labels: this does not yet implement wages, purchases, inventory exchange, employers, production, or recurring commitments. See [Autonomous Daily Activity v0](docs/specifications/AUTONOMOUS_DAILY_ACTIVITY_V0.md).
+
+
+## Economic foundations v0
+
+Characters can hold currency-specific wallets backed by integer minor-unit balances. Explicit system funding and market purchases are recorded as balanced, append-only ledger transactions with idempotency keys. A character can list a whole owned object at its current location; another character physically present there can buy it, atomically transferring money and ownership. This is a transactional foundation, not yet employment, wages, production, firms, dynamic pricing, credit, or a complete market economy. See [Economic Foundations v0](docs/specifications/ECONOMIC_FOUNDATIONS_V0.md).
