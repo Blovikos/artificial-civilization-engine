@@ -157,10 +157,12 @@ def test_social_motivation_rejects_unknown_terminal_id_without_mutating_characte
 def test_social_motivation_rejects_duplicate_or_self_targeting_proposals():
     character = build_character()
     duplicate_provider = SequenceProvider([
-        SocialMotivationAssessment(motivations=[
-            SocialMotivationProposal(kind="seek_company", description="Find company"),
-            SocialMotivationProposal(kind="seek_company", description="Find friends"),
-        ])
+        {
+            "motivations": [
+                {"kind": "seek_company", "description": "Find company"},
+                {"kind": "seek_company", "description": "Find friends"},
+            ]
+        }
     ])
     with pytest.raises(ValueError, match="unique kind/target"):
         SocialMotivationEngine(duplicate_provider).reconcile(
