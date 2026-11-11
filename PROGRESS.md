@@ -358,3 +358,8 @@ A per-resident provider can now choose whether to purchase local food, eat perso
 ## 43. Individual food decisions integrated; extended 90-day CI
 
 PR #29 merged at `b287a4b6ae366c1d81823cb7f530f98d1e858c2e` after GitHub Actions [43110303473](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43110303473) passed both Python 3.11 and 3.12, including a 30-day opt-in individual food-choice test and the existing full simulation matrix. A further regression now checks 90-day individual food choices under low ecological regeneration and exactly reconciles *daily* eaten units against the authoritative consumption journal. The ongoing main verification must pass before this additional 90-day coverage is considered proven. Broader individual work choice, unscripted notice formation and resident-initiated harvesting remain open.
+
+
+## 44. Individual work and finite extraction (pending CI)
+
+New opt-in economic stage adds replaceable private worker choices to accept/refuse a valid paid local shift, based on individual hunger, energy, cash and initiative; never fabricates payroll. A manager likewise proposes local capped extraction from a finite source, with persisted daily decisions and downstream authoritative resource transfer. The 30-day cross-system scenario combines voluntary work/harvesting and previously implemented individual local food purchase and consumption, still auditing actual money/material flows daily. Job discovery and general cognition-loop harvesting remain future work. See `docs/specifications/INDIVIDUAL_ECONOMIC_WORK_AND_EXTRACTION_V1.md`; CI and integration pending.
