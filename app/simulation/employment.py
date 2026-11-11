@@ -215,7 +215,7 @@ class EmploymentEngine:
         if status is not None:
             query += " AND status = ?"
             params.append(status.value)
-        query += " ORDER BY applied_at, application_id"
+        query += " ORDER BY rowid, application_id"
         with self.store._connect() as connection:
             rows = connection.execute(query, params).fetchall()
         return [JobApplication.model_validate_json(row["application_json"]) for row in rows]
