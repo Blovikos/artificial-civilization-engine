@@ -1101,4 +1101,3 @@ def test_repeated_observation_does_not_supersede_same_current_location():
     assert character.beliefs[0].evidence_count == 2
     assert len(events) == 1
     assert events[0].event_type == EventType.BELIEF_UPDATED
-\n
