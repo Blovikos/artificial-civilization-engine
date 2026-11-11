@@ -838,3 +838,79 @@ def test_rejected_action_is_recorded_as_personal_experience(tmp_path):
     persisted = store.list_memories(character.character_id)
     assert any(item.memory_id == memory.memory_id for item in persisted)
     assert memory.memory_id in character.memory_ids
+
+
+def test_decision_policy_avoids_consumable_with_unchanged_known_bad_configuration():
+    from app.domain.models import MemoryEntry, MemorySource
+    from app.simulation.engine import consumable_failure_context_tag
+
+    world, character = build_world_and_character()
+    character.goals = []
+    character.body.thirst = 0.8
+    world.objects["bad-water"] = WorldObject(
+        object_id="bad-water", name="Bad water", location_id="room",
+        properties={
+            "consumable_type": "water", "quantity": 2,
+            "thirst_relief": 0, "consumption_duration_seconds": 300,
+        },
+    )
+    world.objects["good-water"] = WorldObject(
+        object_id="good-water", name="Good water", location_id="room",
+        properties={"consumable_type": "water", "quantity": 2},
+    )
+    bad_item = world.objects["bad-water"]
+    memory = MemoryEntry(
+        character_id=character.character_id,
+        source=MemorySource.EXPERIENCED,
+        content="Drinking from bad-water was rejected.",
+        tags=[
+            "action:drink", "outcome:rejected",
+            "failure:invalid_effect_configuration",
+            "target:object_id:bad-water", "location:room",
+            consumable_failure_context_tag(bad_item, "drink"),
+        ],
+    )
+
+    observation = PerceptionEngine().observe(world, character)
+    proposal = SimpleDecisionPolicy().decide(
+        world, character, observation, memories=[memory]
+    )
+
+    assert proposal.action_type == "drink"
+    assert proposal.parameters == {"object_id": "good-water"}
+
+
+def test_decision_policy_reconsiders_consumable_after_configuration_changes():
+    from app.domain.models import MemoryEntry, MemorySource
+    from app.simulation.engine import consumable_failure_context_tag
+
+    world, character = build_world_and_character()
+    character.goals = []
+    character.body.thirst = 0.8
+    world.objects["water"] = WorldObject(
+        object_id="water", name="Water", location_id="room",
+        properties={
+            "consumable_type": "water", "quantity": 2,
+            "thirst_relief": 0, "consumption_duration_seconds": 300,
+        },
+    )
+    old_context = consumable_failure_context_tag(world.objects["water"], "drink")
+    memory = MemoryEntry(
+        character_id=character.character_id,
+        source=MemorySource.EXPERIENCED,
+        content="Drinking was rejected due to invalid configuration.",
+        tags=[
+            "action:drink", "outcome:rejected",
+            "failure:invalid_effect_configuration",
+            "target:object_id:water", old_context,
+        ],
+    )
+    world.objects["water"].properties["thirst_relief"] = 0.4
+
+    observation = PerceptionEngine().observe(world, character)
+    proposal = SimpleDecisionPolicy().decide(
+        world, character, observation, memories=[memory]
+    )
+
+    assert proposal.action_type == "drink"
+    assert proposal.parameters == {"object_id": "water"}
