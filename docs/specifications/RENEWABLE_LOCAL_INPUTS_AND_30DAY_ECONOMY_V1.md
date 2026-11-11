@@ -17,3 +17,7 @@ Each day reconciles total money through the existing double-entry auditor. Compa
 
 ## Scope limits
 Regeneration rate is deterministic scenario ecology, not emergent seasonality, rainfall, soil exhaustion, property law or competing external extraction agents. Extraction itself has no wage payment and therefore unknown inventory cost; full operating profit and 90-day endogenous financial sustainability remain unproved. Household demand and employee attendance are bounded scenario policies, not free-form autonomous cognition. Labor authorizations, cash transfers, sales, stock reservations and individual local visibility remain authoritative in their existing services. Only Python 3.11/3.12 CI successes establish delivery.
+
+## Provenance-hardening invariant
+
+The ecological source stores its setup-time `opening_quantity` independently of mutable current stock. Audit compares this persisted opening directly against actual regeneration and harvesting journal totals, rather than reverse-solving an opening value from the potentially corrupted closing stock. Missing historical provenance makes the audit fail closed. This also rejects physical stock beyond the finite environmental capacity.

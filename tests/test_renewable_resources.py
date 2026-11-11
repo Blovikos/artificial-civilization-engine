@@ -75,3 +75,25 @@ def test_bad_source_parameters_and_calendar_rejected(tmp_path):
     assert natural.advance_day(source.source_id,0,now)==0
     with pytest.raises(RenewableResourceError,match="Day"):
         natural.advance_day(source.source_id,True,now)
+
+
+def test_missing_or_corrupted_ecological_opening_is_detected(tmp_path):
+    store,world,now,chars,econ,system,wallet,orgs,seller,buyer,sfac,bfac,goods,market=scenario(tmp_path)
+    natural=RenewableResourceEngine(store)
+    source=natural.create_source(world.world_id,"town","ore","kg",capacity=5,
+        initial_quantity=2,regeneration_per_day=1)
+    natural.advance_day(source.source_id,0,now)
+    assert natural.audit_source(source.source_id)["opening_quantity"]==2
+    with store._connect() as c:
+        original=natural._source(c,source.source_id)
+        forged=original.model_copy(update={"available_quantity":3})
+        c.execute("UPDATE renewable_sources SET source_json=? WHERE source_id=?",
+            (forged.model_dump_json(),source.source_id))
+    with pytest.raises(AssertionError,match="does not reconcile"):
+        natural.audit_source(source.source_id)
+    with store._connect() as c:
+        forged=original.model_copy(update={"opening_quantity":None})
+        c.execute("UPDATE renewable_sources SET source_json=? WHERE source_id=?",
+            (forged.model_dump_json(),source.source_id))
+    with pytest.raises(AssertionError,match="opening provenance"):
+        natural.audit_source(source.source_id)

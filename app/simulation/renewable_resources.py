@@ -26,6 +26,9 @@ class RenewableSource(ACEModel):
     unit: str = Field(min_length=1,max_length=32)
     capacity: int = Field(ge=1)
     available_quantity: int = Field(ge=0)
+    # Persist setup provenance independently. Historical records without it
+    # are unverified, never silently assigned an inferred opening balance.
+    opening_quantity: int | None = Field(default=None,ge=0)
     regeneration_per_day: int = Field(ge=0)
     last_advanced_day: int = -1
 
@@ -86,7 +89,8 @@ class RenewableResourceEngine:
                 raise RenewableResourceError("Source must have a real world location.")
             source=RenewableSource(world_id=world_id,location_id=location_id,
                 resource_type=resource_type,unit=unit,capacity=capacity,
-                available_quantity=initial_quantity,regeneration_per_day=regeneration_per_day)
+                available_quantity=initial_quantity,opening_quantity=initial_quantity,
+                regeneration_per_day=regeneration_per_day)
             c.execute("INSERT INTO renewable_sources VALUES(?,?,?,?)",
                       (source.source_id,world_id,location_id,source.model_dump_json()))
             return source
@@ -205,10 +209,18 @@ class RenewableResourceEngine:
             if any(r.world_id!=source.world_id or r.quantity<=0 for r in receipts):
                 raise AssertionError("Source harvest journal disagrees with world.")
             harvested=sum(r.quantity for r in receipts)
-            # Opening inventory = current + extracted - naturally generated.
-            opening=source.available_quantity+harvested-int(regenerated)
+            # The opening source quantity must be independent of current stock
+            # and journal totals; otherwise a missing debit could 'redefine'
+            # its own inferred opening amount and pass conservation.
+            opening=source.opening_quantity
+            if opening is None:
+                raise AssertionError("Renewable source lacks verified opening provenance.")
             if not 0<=opening<=source.capacity:
                 raise AssertionError("Renewable source opening balance is impossible.")
+            if opening+int(regenerated)-harvested!=source.available_quantity:
+                raise AssertionError("Renewable source physical balance does not reconcile.")
+            if source.available_quantity>source.capacity:
+                raise AssertionError("Renewable source exceeded environmental capacity.")
             if c.execute("""SELECT COUNT(*) n FROM renewable_regeneration
                 WHERE source_id=?""",(source_id,)).fetchone()["n"]!=source.last_advanced_day+1:
                 raise AssertionError("Renewable source missed or duplicated a daily checkpoint.")
