@@ -19,7 +19,8 @@ class WorldSimulationScheduler:
     def __init__(self, engine: SimulationEngine, social_scheduler: SocialScheduler | None = None):
         self.engine = engine
         self.social_scheduler = social_scheduler
-        self._next_character_id: str | None = None
+        self._next_character_id_by_world: dict[str, str | None] = {}
+        self._loaded_world_ids: set[str] = set()
 
     def run_tick(self, world: WorldState, characters: list[CharacterState]) -> WorldTickResult:
         if not characters:
@@ -30,12 +31,20 @@ class WorldSimulationScheduler:
         if any(item.world_id != world.world_id for item in characters):
             raise ValueError("All characters must belong to the supplied world.")
         ordered = sorted(characters, key=lambda item: item.character_id)
-        if self._next_character_id not in ids:
+        if world.world_id not in self._loaded_world_ids:
+            self._next_character_id_by_world[world.world_id] = self.engine.store.load_scheduler_cursor(world.world_id)
+            self._loaded_world_ids.add(world.world_id)
+        next_character_id = self._next_character_id_by_world[world.world_id]
+        if next_character_id not in ids:
             actor = ordered[0]
         else:
-            index = next(i for i, item in enumerate(ordered) if item.character_id == self._next_character_id)
+            index = next(i for i, item in enumerate(ordered) if item.character_id == next_character_id)
             actor = ordered[index]
-        self._next_character_id = ordered[(ordered.index(actor) + 1) % len(ordered)].character_id
-        step = self.engine.step(world, actor, world_characters=characters)
+        next_cursor = ordered[(ordered.index(actor) + 1) % len(ordered)].character_id
+        step = self.engine.step(
+            world, actor, world_characters=characters,
+            scheduler_next_character_id=next_cursor,
+        )
+        self._next_character_id_by_world[world.world_id] = next_cursor
         social = self.social_scheduler.run_cycle(characters, world.simulation_time) if self.social_scheduler else []
         return WorldTickResult(actor.character_id, step, social)
