@@ -40,7 +40,7 @@ def test_unscheduled_absence_and_unrelated_worker_cannot_be_punished(tmp_path):
     law=LaborDiscipline(store)
     with pytest.raises(ValueError,match="pre-committed"):
         law.record_absence(contract.contract_id,worker.character_id,0,world.simulation_time)
-    with pytest.raises(ValueError,match="employer"):
+    with pytest.raises(ValueError,match="manager"):
         law.schedule(contract.contract_id,outsider.character_id,[0])
     law.schedule(contract.contract_id,manager.character_id,[0])
     with pytest.raises(ValueError,match="contracted worker"):
