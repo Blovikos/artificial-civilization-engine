@@ -46,7 +46,7 @@ class HouseholdDemandMarket:
             )""")
 
     def advance_buyer_needs(self, world_id: str, day: int, at) -> int:
-        """Apply one actual day's elapsed physiological hunger to each buyer once.
+        """Apply one day of physiological hunger to each buyer once.
 
         This experimental virtual-day checkpoint is transactional. It is NOT an
         extra world tick, a forced purchase, or a replacement for global biology.
@@ -75,7 +75,11 @@ class HouseholdDemandMarket:
                 if saved is None:
                     continue
                 actor=CharacterState.model_validate_json(saved["state_json"])
-                NeedsEngine().advance(actor.body,86400)
+                # No hidden sleep or drinking is invented here. Keep the
+                # unrelated energy/thirst systems under their own action
+                # policies while advancing hunger in this food-only scenario.
+                daily_hunger=24*NeedsEngine().rates.hunger_per_hour
+                actor.body.hunger=min(1.0,actor.body.hunger+daily_hunger)
                 c.execute("UPDATE character_snapshots SET state_json=? WHERE character_id=?",
                           (actor.model_dump_json(),cid))
                 c.execute("INSERT INTO household_daily_needs VALUES(?,?,?)",(world_id,cid,day))
@@ -83,7 +87,7 @@ class HouseholdDemandMarket:
                     world_id=world_id,event_type=EventType.ACTIVITY_COMPLETED,
                     actor_character_id=cid,occurred_at=at,
                     location_id=actor.body.location_id,
-                    payload={"activity_type":"daily_needs_elapsed",
+                    payload={"activity_type":"daily_hunger_elapsed",
                              "elapsed_seconds":86400,"local_day":day}))
                 updated+=1
             return updated
