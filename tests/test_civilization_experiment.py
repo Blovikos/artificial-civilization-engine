@@ -173,7 +173,7 @@ def test_markdown_json_fence_is_accepted_without_spending_repair_call():
     def fenced(**kwargs):
         client.requests.append(kwargs)
         return SimpleNamespace(choices=[SimpleNamespace(
-            message=SimpleNamespace(content=chr(96)*3 + 'json\\n{"action":"no_action"}\\n' + chr(96)*3,
+            message=SimpleNamespace(content=chr(96)*3 + 'json' + chr(10) + '{"action":"no_action"}' + chr(10) + chr(96)*3,
                                     reasoning_details=None),finish_reason="stop")],
             usage=SimpleNamespace(total_tokens=80))
     client.chat.completions.create=fenced
