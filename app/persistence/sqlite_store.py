@@ -431,6 +431,23 @@ class SQLiteStore:
             rows = connection.execute(query, params).fetchall()
         return [SocialConflict.model_validate_json(row["conflict_json"]) for row in rows]
 
+    def commit_social_motivation(
+        self, character: CharacterState, memories: list[MemoryEntry], events: list[WorldEvent]
+    ) -> None:
+        """Atomically persist one character's updated social motivations and history."""
+        for memory in memories:
+            if memory.character_id != character.character_id:
+                raise ValueError("Social motivation memory belongs to another character.")
+        for event in events:
+            if event.world_id != character.world_id or event.actor_character_id != character.character_id:
+                raise ValueError("Social motivation event provenance does not match character.")
+        with self._connect() as connection:
+            self._upsert_character(connection, character)
+            for memory in memories:
+                self._insert_memory(connection, memory)
+            for event in events:
+                self._insert_event(connection, event)
+
     def save_conversation(self, conversation: ConversationSession) -> None:
         with self._connect() as connection:
             connection.execute(
