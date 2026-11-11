@@ -93,6 +93,11 @@ Characters now maintain a minimal learned map based only on their own observatio
 Characters now maintain a minimal evidence-grounded belief record from direct observations. Beliefs retain their supporting memory IDs and confidence, and repeated observations add evidence without duplicating the proposition. This is a provenance foundation, not yet natural-language inference or contradiction resolution. See [Belief System v0](docs/specifications/BELIEF_SYSTEM_V0.md).
 
 
+## Belief revision
+
+Beliefs about an object's current location are now structured and revisable. A later direct observation of the same object in another location supersedes the previous current-location belief while preserving its evidence and history. See [Belief Revision v0](docs/specifications/BELIEF_REVISION_V0.md).
+
+
 ## Personal memory retrieval
 
 The cognition layer now has a deterministic, explainable lexical retrieval baseline with source, tag, time-range and result-count filters. It is not semantic recall and is not yet wired into decision-making. See [Memory Retrieval v0](docs/specifications/MEMORY_RETRIEVAL_V0.md).
