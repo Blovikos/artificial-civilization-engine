@@ -68,20 +68,17 @@ def test_scheduled_installments_repay_without_double_charging(tmp_path):
 
 
 def test_missed_due_defaults_without_minting_and_can_recover(tmp_path):
-    f=loan_fixture(tmp_path)
+    f=loan_fixture(tmp_path,principal=200,total=900,installment=300)
     f["finance"].accept(f["loan"].loan_id,"seller",f["now"])
     at=move_clock(f,1)
     f["finance"].advance_world(f["world"].world_id,at)
-    assert f["finance"].get(f["loan"].loan_id).paid_minor==300
-    at=move_clock(f,2)
-    f["finance"].advance_world(f["world"].world_id,at)
     assert f["finance"].get(f["loan"].loan_id).status==LoanStatus.DEFAULTED
-    assert f["finance"].get(f["loan"].loan_id).outstanding_minor==600
+    assert f["finance"].get(f["loan"].loan_id).outstanding_minor==900
     assert f["finance"].advance_world(f["world"].world_id,at)==[]
     f["econ"]._transfer(f["world"].world_id,f["system"].account_id,
-        f["seller"].treasury_account_id,600,"explicit-revenue","system_funding",at)
-    f["finance"].repay(f["loan"].loan_id,"seller",at)
-    f["finance"].repay(f["loan"].loan_id,"seller",at)
+        f["seller"].treasury_account_id,700,"explicit-revenue","system_funding",at)
+    for _ in range(3):
+        f["finance"].repay(f["loan"].loan_id,"seller",at)
     assert f["finance"].get(f["loan"].loan_id).status==LoanStatus.REPAID
     assert f["finance"].get(f["loan"].loan_id).outstanding_minor==0
 
