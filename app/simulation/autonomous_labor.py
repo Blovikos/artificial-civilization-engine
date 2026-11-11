@@ -12,7 +12,7 @@ from app.domain.labor import (
     ApplicationStatus, EmploymentContract, EmploymentStatus, JobApplication,
     JobPosting,
 )
-from app.domain.models import CharacterState, Goal, MemoryEntry, Relationship, WorldState
+from app.domain.models import ActionProposal, CharacterState, Goal, MemoryEntry, Relationship, WorldState
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.employment import EmploymentEngine, LaborError
 from app.simulation.economy import EconomicError
@@ -64,6 +64,7 @@ class WorkerLaborDecision(BaseModel):
     job_id: str | None = None
     contract_id: str | None = None
     duration_seconds: int | None = Field(default=None, ge=1, le=24 * 3600)
+    intensity: float = Field(default=0.5, ge=0.0, le=1.0)
     rationale: str = Field(default="", max_length=1000)
 
 
@@ -102,6 +103,7 @@ class AutonomousLaborScheduler:
         *,
         check_interval_seconds: int = 900,
         memory_limit: int = 20,
+        simulation_engine=None,
     ):
         if check_interval_seconds < 1 or memory_limit < 1:
             raise ValueError("Scheduler intervals and memory limits must be positive.")
@@ -110,6 +112,7 @@ class AutonomousLaborScheduler:
         self.provider = provider
         self.check_interval_seconds = check_interval_seconds
         self.memory_limit = memory_limit
+        self.simulation_engine = simulation_engine
 
     def _worker_request(self, world: WorldState, actor: CharacterState) -> WorkerLaborRequest:
         contracts = self.employment.list_contracts(
@@ -225,14 +228,32 @@ class AutonomousLaborScheduler:
                 if not any(c.contract_id == decision.contract_id for c in request.active_contracts):
                     results.append(LaborScheduleResult(actor.character_id, "worker", "contract_unavailable", decision))
                     continue
-                try:
-                    record = self.employment.record_work(
-                        decision.contract_id, actor.character_id, decision.duration_seconds,
-                        world.simulation_time, f"autonomous-work:{actor.character_id}:{world.simulation_tick}:{decision.contract_id}",
+                if self.simulation_engine is None:
+                    results.append(LaborScheduleResult(actor.character_id, "worker", "simulation_engine_unavailable", decision))
+                else:
+                    proposal = ActionProposal(
+                        world_id=world.world_id,
+                        actor_character_id=actor.character_id,
+                        action_type="work",
+                        parameters={
+                            "contract_id": decision.contract_id,
+                            "duration_seconds": decision.duration_seconds,
+                            "intensity": decision.intensity,
+                        },
+                        rationale=decision.rationale,
+                        proposed_at=world.simulation_time,
                     )
-                    results.append(LaborScheduleResult(actor.character_id, "worker", "worked", decision, record.work_record_id))
-                except (LaborError, EconomicError):
-                    results.append(LaborScheduleResult(actor.character_id, "worker", "work_rejected", decision))
+                    try:
+                        step = self.simulation_engine.step(
+                            world, actor, proposal=proposal, world_characters=characters
+                        )
+                        results.append(LaborScheduleResult(
+                            actor.character_id, "worker",
+                            "worked" if step.result.accepted else "work_rejected",
+                            decision, proposal.action_id,
+                        ))
+                    except (LaborError, EconomicError):
+                        results.append(LaborScheduleResult(actor.character_id, "worker", "work_rejected", decision))
 
             # Employer cognition is independent and sees only pending applicants
             # physically present at this workplace.
