@@ -179,6 +179,11 @@ Characters may carry individualized physical-development profiles with configura
 An optional physical-condition record can represent skeletal muscle mass, fat mass, and baseline strength/endurance capacities. A deterministic assessment combines these capacities with current health and energy/need state to estimate current effective capability. The model is opt-in and does not invent body composition for characters without measurements. It is a coarse simulation abstraction, not a clinical or sports-science prediction. See [Physical Condition v0](docs/specifications/PHYSICAL_CONDITION_V0.md).
 
 
+## Ownership awareness
+
+Inhabitants form evidence-backed beliefs about the ownership of objects they can directly observe. Unowned objects are distinguished from objects whose ownership is simply unknown, and later observations can supersede earlier beliefs. This is a limited perception model: it does not yet simulate social recognition, disputed claims, requests, or negotiation. See [Ownership Awareness v0](docs/specifications/OWNERSHIP_AWARENESS_V0.md).
+
+
 ## Resource ownership
 
 World objects can be unowned or explicitly owned by an inhabitant. A character may claim an unowned object in the same location or transfer an owned object to another co-located inhabitant. Successful ownership changes are event-recorded and committed atomically with the world snapshot; quantity and location are unaffected. This is an ownership primitive, not yet trade, money, theft, law, or a complete property-rights model. See [Resource & Ownership v0](docs/specifications/RESOURCE_OWNERSHIP_V0.md).
