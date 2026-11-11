@@ -101,3 +101,75 @@ def test_conversation_validates_participants_and_location(tmp_path):
     b.body.location_id = "garden"
     with pytest.raises(CommunicationError, match="remain at its location"):
         engine.send_turn("chat", a, b, "no")
+
+
+def test_direct_message_updates_directional_interaction_history_atomically(tmp_path):
+    from datetime import datetime, timezone
+    from app.domain.models import EventType
+
+    store = SQLiteStore(tmp_path / "relationship-continuity.sqlite3")
+    store.initialize()
+    sender, recipient = character("alice"), character("bob")
+    timestamp = datetime(2030, 1, 2, tzinfo=timezone.utc)
+
+    CommunicationEngine(store).send(
+        sender, recipient, "Hello", message_id="continuity-1",
+        occurred_at=timestamp,
+    )
+
+    outgoing = sender.relationships["bob"]
+    incoming = recipient.relationships["alice"]
+    assert outgoing.first_interaction_at == timestamp
+    assert outgoing.last_interaction_at == timestamp
+    assert outgoing.initiated_interaction_count == 1
+    assert outgoing.received_interaction_count == 0
+    assert incoming.first_interaction_at == timestamp
+    assert incoming.last_interaction_at == timestamp
+    assert incoming.initiated_interaction_count == 0
+    assert incoming.received_interaction_count == 1
+
+    assert store.load_character("alice").relationships["bob"] == outgoing
+    assert store.load_character("bob").relationships["alice"] == incoming
+    events = store.list_events("world-1")
+    assert len(events) == 1
+    assert events[0].event_type == EventType.SOCIAL_INTERACTION_RECORDED
+    assert events[0].payload["message_id"] == "continuity-1"
+
+
+def test_repeated_messages_accumulate_counts_without_changing_social_scores(tmp_path):
+    store = SQLiteStore(tmp_path / "relationship-counts.sqlite3")
+    store.initialize()
+    sender, recipient = character("alice"), character("bob")
+    engine = CommunicationEngine(store)
+
+    engine.send(sender, recipient, "First", message_id="count-1")
+    engine.send(recipient, sender, "Reply", message_id="count-2")
+    engine.send(sender, recipient, "Again", message_id="count-3")
+
+    a_to_b = sender.relationships["bob"]
+    b_to_a = recipient.relationships["alice"]
+    assert a_to_b.initiated_interaction_count == 2
+    assert a_to_b.received_interaction_count == 1
+    assert b_to_a.initiated_interaction_count == 1
+    assert b_to_a.received_interaction_count == 2
+    assert a_to_b.familiarity == 0.0
+    assert a_to_b.trust == 0.0
+    assert b_to_a.familiarity == 0.0
+    assert b_to_a.trust == 0.0
+
+
+def test_duplicate_message_rolls_back_both_relationship_snapshots_and_event(tmp_path):
+    store = SQLiteStore(tmp_path / "relationship-rollback.sqlite3")
+    store.initialize()
+    engine = CommunicationEngine(store)
+    sender, recipient = character("alice"), character("bob")
+    engine.send(sender, recipient, "First", message_id="same-id")
+    before_sender = sender.model_copy(deep=True)
+    before_recipient = recipient.model_copy(deep=True)
+
+    with pytest.raises(Exception):
+        engine.send(sender, recipient, "Duplicate", message_id="same-id")
+
+    assert sender.relationships == before_sender.relationships
+    assert recipient.relationships == before_recipient.relationships
+    assert len(store.list_events("world-1")) == 1
