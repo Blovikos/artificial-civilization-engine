@@ -188,6 +188,9 @@ def test_shift_overtime_is_bounded_and_recorded(tmp_path):
     assert overtime.result.accepted
     assert shifts.get_shift(shift.shift_id).overtime_seconds == 3600
     assert shifts.get_shift(shift.shift_id).worked_seconds == 9 * 3600
+    records = employment.list_work_records(contract.contract_id)
+    assert records[-1].shift_id == shift.shift_id
+    assert records[-1].overtime_seconds == 3600
 
 
 def test_scheduled_contract_cannot_record_work_without_shift(tmp_path):
