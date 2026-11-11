@@ -242,3 +242,8 @@ A live seven-day seed-77 attendance evaluation (Actions 43023376108) completed w
 
 
 **Next major stage grounded in observed field results:** autonomous manager duty and long-term work attendance together with legitimate local route learning, routine rest and genuine purchased/produced food and water. Preserve need-based refusal, actor-specific knowledge and conservation. Run multi-seed long-horizon experiments before claiming a self-sustaining civilization; no additional live LLM calls were made in this stage.
+
+
+## 22. Default Nemotron 3 Ultra 550B A55B free — CI pending
+
+At the user's request, switch the optional OpenRouter enterprise provider default from `nvidia/nemotron-3.5-super-vl:free` to `nvidia/nemotron-3-ultra-550b-a55b:free`. Preserve NVIDIA-only routing, no fallback, format-only retry, 512 reasoning-token and 2,048 completion-token caps, individual knowledge boundaries, and authoritative decision validation. Add `provider_model` to sanitized run manifests so prior Super VL metrics cannot be mislabeled as Ultra results. Update model assertion tests and two manual workflow labels, retaining manual-only real API access. Historical Super VL runs are not evidence of Ultra performance. Check CI on Python 3.11/3.12 and merge only after successful completion; actual Ultra live-provider validation remains a separate manual step.
