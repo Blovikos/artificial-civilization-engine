@@ -200,3 +200,7 @@ Adds `.github/workflows/openrouter-live-smoke.yml`, a manual-only, capped `OPENR
 ## 14. Nemotron live smoke diagnostics fix — merged and offline CI verified
 
 Manual live Actions run `43013554821` verified the repository secret passed to the runner, but returned no validated LLM decisions. The original scheduler swallowed categorized request failure information. This stage adds sanitized provider HTTP/transport/JSON/reasoning-budget codes, limits reasoning tokens, increases the completion allowance, and preserves a failure manifest for debugging. The original run does not establish which provider condition failed. PR #9 merged at `5edb6c8b2419dcbc174469b95191d1522afde219`, 290 tests passed on each Python version in Actions run `43014111430`. Live-provider validation remains pending a separate manual dispatch. 
+
+
+## 15. LLM Decision Reliability v1 — pending CI and merge
+Following successful manual OpenRouter live run `43014845256`, which reported 2 attempts, 1,757 tokens, 1 valid `no_action`, and 1 invalid JSON proposal, this stage adds bounded format-only retry and deterministic JSON parsing, preserves private reasoning boundaries, and reports recovery metrics. No large live experiment is claimed. See `docs/specifications/LLM_DECISION_RELIABILITY_V1.md`. GitHub Actions Python 3.11/3.12 must complete before merge.
