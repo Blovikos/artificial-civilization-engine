@@ -14,6 +14,8 @@ from app.simulation.organizations import OrganizationEngine, OrganizationError
 from app.simulation.engine import SimulationEngine
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.individual_economic_agency import NeedsAwareWorkProvider, WorkOpportunity, WorkChoice
+from app.simulation.labor_discipline import LaborDiscipline
+from app.domain.labor import EmploymentStatus
 
 
 @dataclass(frozen=True)
@@ -82,7 +84,7 @@ def seed_workplaces(store: SQLiteStore, world: WorldState,
 def work_opportunities(store: SQLiteStore, world: WorldState,
                        people: list[CharacterState], workplaces: list[EnterpriseWorkplace],
                        *, day: int, individual_work: bool=False,
-                       work_provider=None) -> dict[str,int]:
+                       work_provider=None, discipline: LaborDiscipline | None=None) -> dict[str,int]:
     """Select bounded opportunities from observed local worker and owned inventory.
 
     This is an explicit, deterministic scenario policy. It cannot force absent
@@ -93,9 +95,15 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
     person_by_id={p.character_id:p for p in people}
     outcomes={"work_accepted":0,"work_skipped":0,"orders_completed":0,
               "voluntary_work_declines":0,
+              "disciplinary_warnings":0,"disciplinary_dismissals":0,
+              "excused_absences":0,
               "manager_absent":0,"worker_absent":0,"insufficient_treasury":0,
               "production_unavailable":0,"work_rejected":0}
     for job in workplaces:
+        contract=engine.employment_engine.get_contract(job.contract_id)
+        if contract is None or contract.status!=EmploymentStatus.ACTIVE:
+            outcomes["work_skipped"]+=1
+            continue
         worker=person_by_id[job.worker_id]
         manager=person_by_id[job.manager_id]
         with store._connect() as c:
@@ -118,26 +126,8 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
             outcomes[reason]+=1
             outcomes["work_skipped"]+=1
             continue
-        if individual_work:
-            with store._connect() as c:
-                personal=c.execute("""SELECT balance_minor FROM economic_accounts WHERE
-                    world_id=? AND account_type='character' AND owner_id=? AND currency='RUB'""",
-                    (world.world_id,worker.character_id)).fetchone()
-            req=WorkOpportunity(actor_id=worker.character_id,
-                location_id=worker.body.location_id,
-                workplace_location_id=facility["location_id"],
-                contract_id=job.contract_id,wage_minor=100,
-                wallet_minor=int(personal["balance_minor"]) if personal else 0,
-                hunger=worker.body.hunger,energy=worker.body.energy,
-                initiative=worker.traits.get("initiative",0.5),paid_duration_seconds=100)
-            decision=WorkChoice.model_validate(
-                (work_provider or NeedsAwareWorkProvider()).decide(req))
-            if decision.action!="work":
-                outcomes["voluntary_work_declines"]+=1
-                outcomes["work_skipped"]+=1
-                continue
-        # Work is only attempted when an actually available owned resource can
-        # be reserved; production start itself checks all competing claims.
+        # The employer must actually have an executable production shift.
+        # An unavailable task cannot trigger an absence sanction.
         order=None
         try:
             order=orgs.start_production(
@@ -149,6 +139,37 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
             outcomes["production_unavailable"]+=1
             outcomes["work_skipped"]+=1
             continue
+        if individual_work:
+            with store._connect() as c:
+                personal=c.execute("""SELECT balance_minor FROM economic_accounts WHERE
+                    world_id=? AND account_type='character' AND owner_id=? AND currency='RUB'""",
+                    (world.world_id,worker.character_id)).fetchone()
+            req=WorkOpportunity(actor_id=worker.character_id,
+                location_id=worker.body.location_id,
+                workplace_location_id=facility["location_id"],
+                contract_id=job.contract_id,wage_minor=100,
+                wallet_minor=int(personal["balance_minor"]) if personal else 0,
+                prior_warnings=(sum(status in ("warning","final_warning","dismissed")
+                    for _,status in discipline.history(job.contract_id)) if discipline else 0),
+                hunger=worker.body.hunger,energy=worker.body.energy,
+                initiative=worker.traits.get("initiative",0.5),paid_duration_seconds=100)
+            decision=WorkChoice.model_validate(
+                (work_provider or NeedsAwareWorkProvider()).decide(req))
+            if decision.action!="work":
+                # No unearned output, and no standing production reservation.
+                orgs.cancel_production(order.order_id,job.manager_id,world.simulation_time)
+                outcomes["voluntary_work_declines"]+=1
+                if discipline is not None:
+                    attendance=discipline.record_absence(job.contract_id,worker.character_id,
+                        day,world.simulation_time)
+                    if attendance.status in ("warning","final_warning"):
+                        outcomes["disciplinary_warnings"]+=1
+                    elif attendance.status=="dismissed":
+                        outcomes["disciplinary_dismissals"]+=1
+                    elif attendance.status=="excused":
+                        outcomes["excused_absences"]+=1
+                outcomes["work_skipped"]+=1
+                continue
         proposal=ActionProposal(
             world_id=world.world_id,actor_character_id=worker.character_id,
             action_type="work",parameters={

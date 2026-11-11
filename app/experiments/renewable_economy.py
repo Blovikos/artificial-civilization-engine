@@ -20,6 +20,7 @@ from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
 from app.simulation.autonomous_households import AutonomousHouseholdScheduler
 from app.simulation.individual_economic_agency import IndividualHarvestScheduler
+from app.simulation.labor_discipline import LaborDiscipline
 from app.simulation.local_adaptive_economy import (
     AdaptiveEnterpriseProvider, LocalSourceView, choose_local_harvest,
 )
@@ -28,11 +29,14 @@ from app.simulation.local_adaptive_economy import (
 def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     adaptive: bool=False, regeneration_per_day: int=2,
                     individual_households: bool=False,
-                    individual_work_and_harvest: bool=False):
+                    individual_work_and_harvest: bool=False,
+                    enforce_attendance: bool=False):
     if type(days) is not int or not 2<=days<=90:
         raise ValueError("Renewable trial requires 2–90 days.")
     if type(regeneration_per_day) is not int or not 0<=regeneration_per_day<=2:
         raise ValueError("Regeneration rate must be an integer from zero to two.")
+    if type(enforce_attendance) is not bool or (enforce_attendance and not individual_work_and_harvest):
+        raise ValueError("Discipline requires individual work choices.")
     if type(individual_work_and_harvest) is not bool:
         raise ValueError('Individual economic agency option must be boolean.')
     if type(individual_households) is not bool:
@@ -48,6 +52,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         ExperimentConfig(seed=seed,residents=12,enterprises=3,days=days,
                          ticks_per_day=12),store)
     jobs=seed_workplaces(store,world,people,organizations)
+    discipline=LaborDiscipline(store) if enforce_attendance else None
+    if discipline:
+        for job in jobs:
+            discipline.schedule(job.contract_id,job.manager_id,list(range(days)),world.simulation_time)
     # Public notices reveal desired commodities but not individual accounts.
     household=HouseholdDemandMarket(store)
     for job in jobs:
@@ -111,7 +119,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time)
         persons=[store.load_character(f"resident-{i:03d}") for i in range(12)]
         labor=work_opportunities(store,world,persons,jobs,day=day,
-            individual_work=individual_work_and_harvest)
+            individual_work=individual_work_and_harvest,discipline=discipline)
         offers=0
         rejected_offers=0
         for job in jobs:
@@ -173,6 +181,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "rejected_offers":rejected_offers,
                       "work_completed":labor["orders_completed"],
                       "voluntary_work_declines":labor["voluntary_work_declines"],
+                      "disciplinary_warnings":labor["disciplinary_warnings"],
+                      "disciplinary_dismissals":labor["disciplinary_dismissals"],
+                      "excused_absences":labor["excused_absences"],
                       "paid_orders":bought.fulfilled,"flour_eaten":eaten,
                       "fulfilled_revenue_minor":bought.spent_minor,
                       "unfulfilled_household_orders":bought.unfulfilled,
@@ -185,6 +196,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "seed":seed,"days":days,"adaptive":adaptive,
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
+        "enforce_attendance":enforce_attendance,
         "regeneration_per_day":regeneration_per_day,
         "funding_during_run_minor":0,
         "opening_world_cash_minor":opened["total_account_balance_minor"],
@@ -218,12 +230,14 @@ def main():
     parser.add_argument("--adaptive",action="store_true")
     parser.add_argument("--individual-households",action="store_true")
     parser.add_argument("--individual-work-and-harvest",action="store_true")
+    parser.add_argument("--enforce-attendance",action="store_true")
     parser.add_argument("--regeneration-per-day",type=int,default=2)
     args=parser.parse_args()
     report=renewable_trial(output=args.output,seed=args.seed,days=args.days,
         adaptive=args.adaptive,regeneration_per_day=args.regeneration_per_day,
         individual_households=args.individual_households,
-        individual_work_and_harvest=args.individual_work_and_harvest)
+        individual_work_and_harvest=args.individual_work_and_harvest,
+        enforce_attendance=args.enforce_attendance)
     print(json.dumps({"seed":report["seed"],"days":report["days"],
         "paid_orders":sum(d["paid_orders"] for d in report["daily"]),
         "work_completed":sum(d["work_completed"] for d in report["daily"]),
@@ -234,7 +248,10 @@ def main():
         "adaptive":report["adaptive"],
         "individual_work_and_harvest":report["individual_work_and_harvest"],
         "individual_households":report["individual_households"],
-        "voluntary_work_declines":sum(d["voluntary_work_declines"] for d in report["daily"])},indent=2))
+        "voluntary_work_declines":sum(d["voluntary_work_declines"] for d in report["daily"]),
+        "disciplinary_warnings":sum(d["disciplinary_warnings"] for d in report["daily"]),
+        "disciplinary_dismissals":sum(d["disciplinary_dismissals"] for d in report["daily"]),
+        "enforce_attendance":report["enforce_attendance"]},indent=2))
 
 
 if __name__=="__main__":

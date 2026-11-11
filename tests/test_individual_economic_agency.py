@@ -16,6 +16,8 @@ def test_worker_can_decline_or_accept_own_local_shift():
     assert policy.decide(request).action=="work"
     assert policy.decide(request.model_copy(update={"hunger":.96})).action=="decline"
     assert policy.decide(request.model_copy(update={"wallet_minor":2000})).action=="decline"
+    assert policy.decide(request.model_copy(update={"wallet_minor":2000,"prior_warnings":1})).action=="work"
+    assert policy.decide(request.model_copy(update={"hunger":.96,"prior_warnings":2})).action=="decline"
     assert policy.decide(request.model_copy(update={"workplace_location_id":"remote"})).action=="decline"
     assert "other_worker" not in request.model_dump_json()
 

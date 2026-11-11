@@ -19,6 +19,7 @@ class WorkOpportunity(BaseModel):
     contract_id: str
     wage_minor: int = Field(ge=0)
     wallet_minor: int = Field(ge=0)
+    prior_warnings: int = Field(default=0,ge=0)
     hunger: float = Field(ge=0,le=1)
     energy: float = Field(ge=0,le=1)
     initiative: float = Field(ge=0,le=1)
@@ -41,6 +42,9 @@ class NeedsAwareWorkProvider:
             return WorkChoice(action="decline",reason="Not present at known workplace.")
         if request.energy<0.2 or request.hunger>0.9:
             return WorkChoice(action="decline",reason="Body cannot safely work.")
+        # Only this worker's own warnings are visible; never override bodily safety.
+        if request.prior_warnings>=1:
+            return WorkChoice(action="work",reason="Preserve employment after warning.")
         if request.initiative<0.12:
             return WorkChoice(action="decline",reason="No individual initiative.")
         if request.wallet_minor>request.wage_minor*6 and request.initiative<0.75:
