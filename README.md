@@ -10,7 +10,7 @@ The developer defines the initial conditions and the rules of the world. The dev
 
 **Stage:** First vertical slice with basic needs-driven action selection / early prototype  
 **Version:** 0.1  
-**Implementation status:** Deterministic perception → memory → needs-aware decision → validation → action → persistence loop implemented; LLM integration not yet added
+**Implementation status:** Deterministic perception → memory → needs-aware decision and self-generated physiological goals → validation → action → persistence loop implemented; LLM integration not yet added
 
 This repository deliberately starts with a narrow technical foundation. The first prototype is an experiment, not a reduction of the long-term vision.
 
@@ -75,3 +75,8 @@ Actions can consume different amounts of virtual time. Route-specific movement d
 ## Physiological needs
 
 The prototype tracks simplified hunger, thirst and energy values that change with simulated action duration. See [Physiological Needs v0](docs/specifications/PHYSIOLOGICAL_NEEDS_V0.md).
+
+
+## Goal lifecycle
+
+The prototype creates and maintains simple self-generated goals from urgent physiological needs, records goal lifecycle events, and persists goal state. See [Physiological Needs v0](docs/specifications/PHYSIOLOGICAL_NEEDS_V0.md).
