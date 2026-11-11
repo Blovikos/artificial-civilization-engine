@@ -55,7 +55,8 @@ Expand to a handful of inhabitants:
 Introduce only the mechanisms required for a small community:
 - households and shared spaces;
 - work and basic production;
-- [x] explicit object ownership and co-located transfers (Resource & Ownership v0); exchange, money, and obligations remain pending;
+- [x] explicit object ownership and co-located transfers (Resource & Ownership v0);
+- [x] zero-balance wallets, explicit audited funding, balanced ledger transfers, and local whole-object market purchases (Economic Foundations v0); employment, production, and obligations remain pending;
 - organizations and voluntary coordination;
 - simple social norms;
 - life events and a limited biological lifecycle (virtual-time age progression, configurable life stages, and opt-in individualized physical growth, and explicit physical-condition assessment, exercise load, fatigue, recovery, and coarse adaptation are implemented as foundations).
