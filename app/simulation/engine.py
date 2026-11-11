@@ -21,6 +21,7 @@ from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.needs import NeedsEngine
 from app.simulation.biology import BiologicalEngine
 from app.simulation.physical_development import PhysicalDevelopmentEngine
+from app.simulation.physical_adaptation import PhysicalAdaptationEngine
 from app.simulation.goals import GoalEngine
 from app.simulation.memory import MemoryQuery, MemoryRetrievalEngine
 
@@ -523,6 +524,56 @@ class ActionExecutor:
                 body_effects={"energy_recovery": float(recovery)},
             )
 
+        if proposal.action_type == "exercise":
+            if character.body.physical_condition is None:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Exercise requires an explicit physical-condition profile.",
+                    failure_code="physical_condition_required",
+                ))
+            exercise_type = proposal.parameters.get("exercise_type")
+            if exercise_type not in {"strength", "endurance"}:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="exercise_type must be 'strength' or 'endurance'.",
+                    failure_code="invalid_exercise_type",
+                ))
+            intensity = proposal.parameters.get("intensity", 0.5)
+            if isinstance(intensity, bool) or not isinstance(intensity, (int, float)) or not 0 < intensity <= 1:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Exercise intensity must be greater than 0 and at most 1.",
+                    failure_code="invalid_exercise_intensity",
+                ))
+            duration = proposal.parameters.get("duration_seconds")
+            if isinstance(duration, bool) or not isinstance(duration, int) or not 1 <= duration <= 6 * 3600:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id, accepted=False,
+                    reason="Exercise duration must be an integer from 1 second to 6 hours.",
+                    failure_code="invalid_exercise_duration",
+                ))
+            completion_time = world.simulation_time + timedelta(seconds=duration)
+            event = WorldEvent(
+                world_id=world.world_id, event_type=EventType.ACTION_EXECUTED,
+                actor_character_id=character.character_id,
+                occurred_at=completion_time, location_id=character.body.location_id,
+                payload={
+                    "action_id": proposal.action_id,
+                    "action_type": "exercise",
+                    "exercise_type": exercise_type,
+                    "intensity": float(intensity),
+                    "duration_seconds": duration,
+                },
+            )
+            return ActionExecution(
+                result=ActionResult(
+                    action_id=proposal.action_id, accepted=True,
+                    reason=f"Completed {exercise_type} exercise.",
+                    resulting_event_ids=[event.event_id], completed_at=completion_time,
+                ),
+                event=event, duration_seconds=duration,
+            )
+
         if proposal.action_type != "move":
             return ActionExecution(ActionResult(
                 action_id=proposal.action_id,
@@ -618,6 +669,7 @@ class SimulationEngine:
         self.needs_engine = NeedsEngine()
         self.biological_engine = BiologicalEngine(self.needs_engine)
         self.physical_development_engine = PhysicalDevelopmentEngine()
+        self.physical_adaptation_engine = PhysicalAdaptationEngine()
         self.goal_engine = GoalEngine()
         self.knowledge_engine = KnowledgeEngine()
         self.belief_engine = BeliefEngine()
@@ -836,6 +888,20 @@ class SimulationEngine:
                 },
                 correlation_id=selected_proposal.action_id,
             ))
+        adaptation_update = self.physical_adaptation_engine.advance(
+            working_character.body, duration_seconds
+        )
+        if adaptation_update is not None:
+            events.append(WorldEvent(
+                world_id=working_world.world_id,
+                event_type=EventType.PHYSICAL_ADAPTATION_UPDATED,
+                actor_character_id=working_character.character_id,
+                occurred_at=completion_time,
+                location_id=working_character.body.location_id,
+                payload=adaptation_update,
+                correlation_id=selected_proposal.action_id,
+            ))
+
         effects = execution.body_effects or {}
         if "hunger_relief" in effects:
             working_character.body.hunger = max(0.0, working_character.body.hunger - effects["hunger_relief"])
@@ -843,6 +909,22 @@ class SimulationEngine:
             working_character.body.thirst = max(0.0, working_character.body.thirst - effects["thirst_relief"])
         if "energy_recovery" in effects:
             working_character.body.energy = min(1.0, working_character.body.energy + effects["energy_recovery"])
+        if "energy_cost" in effects:
+            working_character.body.energy = max(0.0, working_character.body.energy - effects["energy_cost"])
+
+        if (
+            result.accepted
+            and execution.event is not None
+            and execution.event.payload.get("action_type") == "exercise"
+        ):
+            exercise_payload = execution.event.payload
+            energy_cost = self.physical_adaptation_engine.record_exercise(
+                working_character.body,
+                exercise_payload["exercise_type"],
+                exercise_payload["intensity"],
+                exercise_payload["duration_seconds"],
+            )
+            working_character.body.energy = max(0.0, working_character.body.energy - energy_cost)
 
         physical_update = self.physical_development_engine.advance(
             working_character.body, actor_age_before
@@ -898,6 +980,19 @@ class SimulationEngine:
                             "age_days": copy.body.age_days,
                             "elapsed_seconds": duration_seconds,
                         },
+                        correlation_id=selected_proposal.action_id,
+                    ))
+                other_adaptation_update = self.physical_adaptation_engine.advance(
+                    copy.body, duration_seconds
+                )
+                if other_adaptation_update is not None:
+                    events.append(WorldEvent(
+                        world_id=working_world.world_id,
+                        event_type=EventType.PHYSICAL_ADAPTATION_UPDATED,
+                        actor_character_id=copy.character_id,
+                        occurred_at=completion_time,
+                        location_id=copy.body.location_id,
+                        payload=other_adaptation_update,
                         correlation_id=selected_proposal.action_id,
                     ))
                 other_physical_update = self.physical_development_engine.advance(
