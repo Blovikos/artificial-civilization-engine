@@ -63,6 +63,7 @@ class EventType(str, Enum):
     OWNERSHIP_REQUEST_RECEIVED = "social.ownership_request_received"
     OWNERSHIP_REQUEST_ACCEPTED = "social.ownership_request_accepted"
     OWNERSHIP_REQUEST_DECLINED = "social.ownership_request_declined"
+    RELATIONSHIP_UPDATED = "social.relationship_updated"
 
 
 class Location(ACEModel):
