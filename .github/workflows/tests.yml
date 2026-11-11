@@ -40,6 +40,10 @@ jobs:
         run: |
           python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/individual_agency_scarcity"
           python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --days 90 --seed 88 --regeneration-per-day 0 --output "${{ runner.temp }}/individual_agency_drought"
+      - name: 90-day individual attendance-accountability stress (no LLM)
+        run: |
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --enforce-attendance --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/attendance_scarcity"
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --enforce-attendance --days 90 --seed 88 --regeneration-per-day 0 --output "${{ runner.temp }}/attendance_drought"
       - name: Upload smoke metrics
         if: always()
         uses: actions/upload-artifact@v4
@@ -56,4 +60,6 @@ jobs:
             ${{ runner.temp }}/individual_scarcity/renewable-report.json
             ${{ runner.temp }}/individual_agency_scarcity/renewable-report.json
             ${{ runner.temp }}/individual_agency_drought/renewable-report.json
+            ${{ runner.temp }}/attendance_scarcity/renewable-report.json
+            ${{ runner.temp }}/attendance_drought/renewable-report.json
           if-no-files-found: ignore
