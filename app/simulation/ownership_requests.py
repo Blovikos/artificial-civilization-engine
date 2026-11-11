@@ -15,6 +15,7 @@ from app.domain.models import (
     new_id,
 )
 from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.social_reactions import SocialReactionEngine
 
 
 class OwnershipRequestError(ValueError):
@@ -124,6 +125,7 @@ class OwnershipRequestEngine:
         decision: str,
         store: SQLiteStore,
         note: str = "",
+        reaction_engine: SocialReactionEngine | None = None,
     ) -> OwnershipRequest:
         if decision not in {"accept", "decline"}:
             raise OwnershipRequestError("Decision must be 'accept' or 'decline'.")
@@ -217,11 +219,75 @@ class OwnershipRequestEngine:
         )
         working_owner.memory_ids.append(owner_memory.memory_id)
         working_requester.memory_ids.append(requester_memory.memory_id)
+        memories = [owner_memory, requester_memory]
+
+        if reaction_engine is not None:
+            outcome = "accepted" if decision == "accept" else "declined"
+            owner_reaction = reaction_engine.assess(
+                working_owner, working_requester,
+                event_id=response_event.event_id,
+                request_id=request.request_id,
+                outcome=outcome,
+                object_name=working_item.name,
+                memories=store.list_memories(owner.character_id) + [owner_memory],
+            )
+            requester_reaction = reaction_engine.assess(
+                working_requester, working_owner,
+                event_id=response_event.event_id,
+                request_id=request.request_id,
+                outcome=outcome,
+                object_name=working_item.name,
+                memories=store.list_memories(requester.character_id) + [requester_memory],
+            )
+            for subject, target, reaction in (
+                (working_owner, working_requester, owner_reaction),
+                (working_requester, working_owner, requester_reaction),
+            ):
+                reaction_event = WorldEvent(
+                    world_id=world.world_id,
+                    event_type=EventType.RELATIONSHIP_UPDATED,
+                    occurred_at=resolved_at,
+                    actor_character_id=subject.character_id,
+                    location_id=subject.body.location_id,
+                    correlation_id=request.request_id,
+                    payload={
+                        "target_character_id": target.character_id,
+                        "request_id": request.request_id,
+                        "outcome": outcome,
+                        "familiarity_delta": reaction.familiarity_delta,
+                        "trust_delta": reaction.trust_delta,
+                        "affection_delta": reaction.affection_delta,
+                        "respect_delta": reaction.respect_delta,
+                    },
+                )
+                reaction_memory = MemoryEntry(
+                    character_id=subject.character_id,
+                    source=MemorySource.EXPERIENCED,
+                    content=(
+                        reaction.note
+                        or f"My view of {target.name} was affected by how the ownership request ended."
+                    ),
+                    event_id=reaction_event.event_id,
+                    occurred_at=resolved_at,
+                    recorded_at=resolved_at,
+                    tags=[
+                        "social", "relationship_update", "ownership_request",
+                        f"target:{target.character_id}", f"request:{request.request_id}",
+                    ],
+                )
+                reaction_engine.apply(
+                    subject, target.character_id, reaction,
+                    event_id=reaction_event.event_id, occurred_at=resolved_at,
+                )
+                subject.memory_ids.append(reaction_memory.memory_id)
+                memories.append(reaction_memory)
+                events.append(reaction_event)
+
         store.commit_ownership_response(
             request,
             working_world,
             [working_owner, working_requester],
-            [owner_memory, requester_memory],
+            memories,
             events,
         )
         world.objects = working_world.objects
