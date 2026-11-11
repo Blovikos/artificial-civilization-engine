@@ -245,6 +245,8 @@ class Observation(ACEModel):
     location_description: str = ""
     visible_object_ids: list[str] = Field(default_factory=list)
     visible_object_descriptions: list[str] = Field(default_factory=list)
+    # Ownership is exposed only for objects physically visible to this inhabitant.
+    visible_object_owners: dict[str, str | None] = Field(default_factory=dict)
     visible_exit_ids: list[str] = Field(default_factory=list)
     observed_at: datetime = Field(default_factory=utc_now)
 
