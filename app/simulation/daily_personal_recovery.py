@@ -24,10 +24,12 @@ class RecoveryRequest(BaseModel):
     hunger: float = Field(ge=0,le=1)
     health: float = Field(ge=0,le=1)
     local_day: int = Field(ge=0)
+    visible_public_food_ids: list[str] = Field(default_factory=list)
 
 
 class RecoveryChoice(BaseModel):
-    action: Literal["sleep","no_action"]
+    action: Literal["sleep","eat","no_action"]
+    object_id: str | None = None
 
 
 class RecoveryProvider(Protocol):
@@ -37,6 +39,9 @@ class RecoveryProvider(Protocol):
 class FatigueRecoveryProvider:
     """Rest is optional and costs real world time; no forced energy topping-up."""
     def decide(self,request: RecoveryRequest) -> RecoveryChoice:
+        if request.hunger>0.6 and request.visible_public_food_ids:
+            return RecoveryChoice(action="eat",
+                object_id=sorted(request.visible_public_food_ids)[0])
         if request.energy<0.55 and request.health>0:
             return RecoveryChoice(action="sleep")
         return RecoveryChoice(action="no_action")
@@ -45,6 +50,7 @@ class FatigueRecoveryProvider:
 @dataclass(frozen=True)
 class RecoveryDay:
     slept: int
+    ate: int
     declined: int
     rejected: int
 
@@ -70,7 +76,7 @@ class DailyPersonalRecovery:
     def run_day(self,world: WorldState,day: int,actors: list[str]) -> RecoveryDay:
         if type(day) is not int or day<0 or len(actors)!=len(set(actors)):
             raise ValueError("Recovery day and actor IDs must be unique and valid.")
-        slept=declined=rejected=0
+        slept=ate=declined=rejected=0
         for actor_id in sorted(actors):
             action_id=str(uuid5(NAMESPACE_URL,
                 f"ace:recovery:{world.world_id}:{actor_id}:{day}"))
@@ -87,26 +93,41 @@ class DailyPersonalRecovery:
             actor=self.store.load_character(actor_id)
             if actor is None or actor.world_id!=world.world_id:
                 raise ValueError("Recovery actor must be persisted in this world.")
+            visible_food=[item.object_id for item in world.objects.values()
+                if item.location_id==actor.body.location_id
+                and item.owner_character_id is None
+                and item.properties.get("consumable_type")=="food"
+                and type(item.properties.get("quantity")) is int
+                and item.properties["quantity"]>0]
             req=RecoveryRequest(actor_id=actor_id,location_id=actor.body.location_id,
                 energy=actor.body.energy,hunger=actor.body.hunger,
-                health=actor.body.health,local_day=day)
+                health=actor.body.health,local_day=day,
+                visible_public_food_ids=sorted(visible_food))
             decision=RecoveryChoice.model_validate(self.provider.decide(req))
             outcome=decision.action
-            if decision.action=="sleep":
+            if decision.action=="eat" and decision.object_id not in req.visible_public_food_ids:
+                raise ValueError("Cannot select food outside the actor's local public view.")
+            if decision.action in ("sleep","eat"):
                 with self.store._connect() as c:
                     ids=[x["character_id"] for x in c.execute("""SELECT character_id
                         FROM character_snapshots WHERE world_id=? ORDER BY character_id""",
                         (world.world_id,)).fetchall()]
                 everyone=[self.store.load_character(cid) for cid in ids]
                 proposal=ActionProposal(action_id=action_id,world_id=world.world_id,
-                    actor_character_id=actor_id,action_type="sleep",
-                    rationale="Individual chose to rest because of fatigue.",
+                    actor_character_id=actor_id,action_type=decision.action,
+                    parameters=({"object_id":decision.object_id}
+                        if decision.action=="eat" else {}),
+                    rationale="Individual chose accessible food or actual physical rest.",
                     proposed_at=world.simulation_time)
                 result=self.engine.step(world,actor,proposal=proposal,
                     world_characters=everyone)
                 if result.result.accepted:
-                    slept+=1
-                    outcome="slept"
+                    if decision.action=="sleep":
+                        slept+=1
+                        outcome="slept"
+                    else:
+                        ate+=1
+                        outcome="ate"
                 else:
                     rejected+=1
                     outcome="rejected"
@@ -116,5 +137,5 @@ class DailyPersonalRecovery:
                 c.execute("BEGIN IMMEDIATE")
                 c.execute("""INSERT OR IGNORE INTO daily_recovery_decisions
                     VALUES(?,?,?,?,?)""",(world.world_id,actor_id,day,outcome,
-                    action_id if decision.action=="sleep" else None))
-        return RecoveryDay(slept=slept,declined=declined,rejected=rejected)
+                    action_id if decision.action!="no_action" else None))
+        return RecoveryDay(slept=slept,ate=ate,declined=declined,rejected=rejected)
