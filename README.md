@@ -333,3 +333,6 @@ The integrated experiment can now propose **voluntary** workplace commutes from 
 ### Finite food and water in the experiment
 
 The integrated experiment now explicitly seeds finite public food/water at the three settlements and permits workers to meet urgent bodily needs via ordinary authoritative `eat`/`drink` actions before considering a commute. It records consumption and ensures public reserves never increase without provenance. The experiment remains an **endowed community** and not a resource-renewing self-sustaining society; see [work attendance specification](docs/specifications/VOLUNTARY_WORK_ATTENDANCE_V1.md).
+
+
+**Measured livelihood field result (seed 77):** a seven-day finite-food/water scenario completed 16 paid production orders versus 8 in the earlier unprovisioned scenario, while recorded worker absence dropped from 44 to zero. There were still **zero commute attempts**, and manager absence became the main remaining work constraint. These are scenario results, not proof of a self-sustaining economy. [Read the paired field report](docs/experiments/ANALYSIS_LIVELIHOOD_SEED77_7D.md).
