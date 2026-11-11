@@ -105,7 +105,7 @@ class PhysicalDevelopmentProfile(ACEModel):
 
 
 class PhysicalConditionState(ACEModel):
-    """Explicitly supplied body-composition and baseline-capacity measurements."""
+    """Explicit body-composition, baseline-capacity, and exercise adaptation state."""
 
     skeletal_muscle_mass_kg: float = Field(gt=0, le=250)
     fat_mass_kg: float = Field(ge=0, le=300)
