@@ -1,0 +1,5 @@
+One-time controlled ACE evaluation, 2026-11-11.
+Workflow: civilization-nemotron-comparison.yml
+Scenario: 3 settlements, 40 inhabitants, 8 enterprises, seed 77, seven authoritative virtual days.
+Provider: NVIDIA Nemotron through OpenRouter; maximum 5 attempted calls and 40,000 reported tokens.
+This file is a one-time CI push trigger. Do not edit to avoid rerunning live requests.
