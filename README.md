@@ -161,3 +161,9 @@ Inhabitants can receive periodic, persisted opportunities to consider social con
 ## World simulation scheduler
 
 A deterministic round-robin world runner dispatches one inhabitant action per tick. Action duration advances the shared virtual clock and physiological needs for all supplied inhabitants in the same SQLite transaction; optional autonomous social checks run at the resulting simulation time. This is sequential event-driven scheduling, not simultaneous action resolution. See [World Simulation Scheduler v0](docs/specifications/WORLD_SIMULATION_SCHEDULER_V0.md).
+
+
+
+## Biological age progression
+
+Biological age advances in fractional virtual days for every inhabitant included in a world tick. Life stages are derived from configurable age thresholds in `world.properties["life_stage_thresholds_days"]`; transitions are recorded as world events and committed atomically with the simulation step. The default thresholds are coarse experimental categories, not medical or developmental facts. See [Biological Age Progression v0](docs/specifications/BIOLOGICAL_AGE_PROGRESSION_V0.md).
