@@ -80,11 +80,11 @@ def initialize(config: ExperimentConfig, store: SQLiteStore):
             provisions[f"{town}-food"]=WorldObject(
                 object_id=f"{town}-food",name=f"Public food at {town}",location_id=town,
                 properties={"consumable_type":"food","quantity":config.residents*15,
-                            "hunger_relief":0.55,"consumption_duration_seconds":300})
+                            "hunger_relief":0.55,"consumption_duration_seconds":1800})
             provisions[f"{town}-water"]=WorldObject(
                 object_id=f"{town}-water",name=f"Public water at {town}",location_id=town,
                 properties={"consumable_type":"water","quantity":config.residents*15,
-                            "thirst_relief":0.55,"consumption_duration_seconds":300})
+                            "thirst_relief":0.55,"consumption_duration_seconds":900})
     world = WorldState(
         world_id=f"ace-experiment-{config.seed}", name="ACE integrated economy",
         simulation_time=datetime(2035, 1, 1, tzinfo=timezone.utc),
@@ -283,7 +283,7 @@ def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
     last_work_day=-1
     next_checkpoint=1
     scheduler_ticks=0
-    tick_limit=(config.days*max(96,config.ticks_per_day*8) if config.integrated_economy
+    tick_limit=(config.days*max(192,config.ticks_per_day*8) if config.integrated_economy
                 else config.days*config.ticks_per_day)
     for tick in range(tick_limit):
         elapsed=(world.simulation_time-start_time).total_seconds()
