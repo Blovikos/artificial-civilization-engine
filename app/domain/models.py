@@ -56,6 +56,7 @@ class EventType(str, Enum):
     MESSAGE_DELIVERED = "social.message_delivered"
     LIFE_STAGE_CHANGED = "biology.life_stage_changed"
     PHYSICAL_DEVELOPMENT_UPDATED = "biology.physical_development_updated"
+    PHYSICAL_ADAPTATION_UPDATED = "biology.physical_adaptation_updated"
 
 
 class Location(ACEModel):
@@ -110,6 +111,9 @@ class PhysicalConditionState(ACEModel):
     fat_mass_kg: float = Field(ge=0, le=300)
     strength_capacity: float = Field(default=0.5, ge=0.0, le=1.0)
     endurance_capacity: float = Field(default=0.5, ge=0.0, le=1.0)
+    acute_fatigue: float = Field(default=0.0, ge=0.0, le=1.0)
+    pending_strength_stimulus: float = Field(default=0.0, ge=0.0, le=1000.0)
+    pending_endurance_stimulus: float = Field(default=0.0, ge=0.0, le=1000.0)
 
 
 class BodyState(ACEModel):
