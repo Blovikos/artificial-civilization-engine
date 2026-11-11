@@ -27,6 +27,11 @@ def test_integrated_world_runs_work_payroll_production_and_daily_audits(tmp_path
     data=list(csv.DictReader((tmp_path/"report"/"daily_metrics.csv").open(encoding="utf-8")))
     assert len(data)==3
     assert int(data[-1]["work_records"])>=1
+    resource_counts=json.loads(data[-1]["resources_by_type"])
+    completed_deltas=json.loads(data[-1]["production_delta_by_type"])
+    initial=summary["initial"]["resources_by_type"]
+    for resource,change in completed_deltas.items():
+        assert resource_counts.get(resource,0)==initial.get(resource,0)+change
     assert json.loads((tmp_path/"report"/"manifest.json").read_text())["config"]["integrated_economy"]
 
 
