@@ -96,6 +96,7 @@ class EventType(str, Enum):
     WORK_SHIFT_STARTED = "labor.shift_started"
     WORK_SHIFT_MISSED = "labor.shift_missed"
     WORK_SHIFT_COMPLETED = "labor.shift_completed"
+    WORK_SHIFT_CANCELLED = "labor.shift_cancelled"
     WORK_BREAK_RECORDED = "labor.break_recorded"
 
 
