@@ -41,7 +41,6 @@ Food and water must be present in the character's current location. Consumption 
 ## Deliberate omissions
 
 - Metabolism, exertion, temperature, illness, injury and individual physiology.
-- Metabolism, exertion, temperature, illness, injury and individual physiology.
 - Threshold-driven behavior or automatic action selection based on needs.
 - Scientific calibration of rates.
 
