@@ -292,6 +292,9 @@ class SimulationEngine:
             working_world, working_character, selected_proposal
         )
         result = execution.result
+        result.completed_at = working_world.simulation_time + timedelta(
+            seconds=working_world.tick_duration_seconds
+        )
 
         if result.accepted and execution.event is not None:
             events.append(execution.event)

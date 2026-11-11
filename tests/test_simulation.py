@@ -233,6 +233,7 @@ def test_wait_also_consumes_one_simulation_tick(tmp_path):
     step = SimulationEngine(store).step(world, character, proposal=wait)
 
     assert step.result.accepted is True
+    assert step.result.completed_at == start_time + timedelta(seconds=world.tick_duration_seconds)
     assert world.simulation_tick == 1
     assert world.simulation_time == start_time + timedelta(seconds=world.tick_duration_seconds)
     assert character.body.location_id == "room"
