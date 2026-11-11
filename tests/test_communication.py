@@ -323,3 +323,95 @@ def test_invalid_conflict_assessment_aborts_message_atomically(tmp_path):
     assert store.list_social_conflicts("world-1") == []
     assert store.load_character("alice") is None
     assert store.load_character("bob") is None
+
+def test_active_conflict_evolves_asymmetrically_and_can_be_resolved(tmp_path):
+    from app.domain.models import EventType, SocialConflictStatus
+    from app.simulation.social_conflicts import ConflictAssessment, SocialConflictEngine
+    from app.simulation.conflict_dynamics import ConflictDynamicsDecision, ConflictDynamicsEngine
+
+    class IdentificationProvider:
+        def assess(self, context):
+            if context.subject_id == "alice":
+                return ConflictAssessment(perceives_conflict=True, perceived_severity=0.7, stance="I felt dismissed.")
+            return ConflictAssessment(perceives_conflict=False)
+
+    class DynamicsProvider:
+        def assess(self, context):
+            subject_id = context.interaction.subject_id
+            if context.interaction.interaction_content == "Let's talk this through.":
+                if subject_id == "alice":
+                    return ConflictDynamicsDecision(tension_delta=0.2, private_note="It still bothers me.")
+                return ConflictDynamicsDecision(recognizes_conflict=True, tension_delta=0.1, private_note="I see why it upset her.")
+            return ConflictDynamicsDecision(resolution_action="resolve", private_note="I am ready to move on.")
+
+    store = SQLiteStore(tmp_path / "conflict-dynamics.sqlite3")
+    store.initialize()
+    alice, bob = character("alice"), character("bob")
+    engine = CommunicationEngine(
+        store,
+        conflict_engine=SocialConflictEngine(IdentificationProvider()),
+        conflict_dynamics_engine=ConflictDynamicsEngine(DynamicsProvider()),
+    )
+
+    engine.send(alice, bob, "I disagree with your decision.", message_id="dynamics-1")
+    conflict = store.list_social_conflicts("world-1")[0]
+    conflict_id = conflict.conflict_id
+    assert conflict.perspectives["alice"].tension == pytest.approx(0.7)
+    assert conflict.perspectives["bob"].perceives_conflict is False
+
+    engine.send(alice, bob, "Let's talk this through.", message_id="dynamics-2")
+    conflict = store.load_social_conflict(conflict_id)
+    assert conflict.status == SocialConflictStatus.ACTIVE
+    assert conflict.perspectives["alice"].tension == pytest.approx(0.9)
+    assert conflict.perspectives["bob"].perceives_conflict is True
+    assert conflict.perspectives["bob"].tension == pytest.approx(0.1)
+
+    engine.send(bob, alice, "I think we can put this behind us.", message_id="dynamics-3")
+    conflict = store.load_social_conflict(conflict_id)
+    assert conflict.status == SocialConflictStatus.RESOLVED
+    assert conflict.perspectives["alice"].tension == 0.0
+    assert conflict.perspectives["bob"].tension == 0.0
+    assert conflict.resolved_at is not None
+    events = store.list_events("world-1")
+    assert sum(e.event_type == EventType.SOCIAL_CONFLICT_IDENTIFIED for e in events) == 1
+    assert sum(e.event_type == EventType.SOCIAL_CONFLICT_UPDATED for e in events) == 1
+    assert sum(e.event_type == EventType.SOCIAL_CONFLICT_RESOLVED for e in events) == 1
+    assert len(store.list_social_conflicts("world-1", status="active")) == 0
+    assert len(store.list_social_conflicts("world-1", status="resolved")) == 1
+    assert any("It still bothers me." == m.content for m in store.list_memories("alice"))
+    assert any("I see why it upset her." == m.content for m in store.list_memories("bob"))
+    assert any("I am ready to move on." == m.content for m in store.list_memories("alice"))
+    assert any("I am ready to move on." == m.content for m in store.list_memories("bob"))
+
+
+def test_conflict_dynamics_failure_rolls_back_message_and_conflict(tmp_path):
+    from app.simulation.social_conflicts import ConflictAssessment, SocialConflictEngine
+    from app.simulation.conflict_dynamics import ConflictDynamicsEngine
+
+    class IdentificationProvider:
+        def assess(self, context):
+            return ConflictAssessment(perceives_conflict=True, perceived_severity=0.5)
+
+    class InvalidDynamicsProvider:
+        def assess(self, context):
+            return {"tension_delta": 2.0}
+
+    store = SQLiteStore(tmp_path / "conflict-dynamics-rollback.sqlite3")
+    store.initialize()
+    alice, bob = character("alice"), character("bob")
+    first_engine = CommunicationEngine(store, conflict_engine=SocialConflictEngine(IdentificationProvider()))
+    first_engine.send(alice, bob, "That was unfair.", message_id="rollback-conflict-1")
+    before = store.list_social_conflicts("world-1")[0]
+    alice_before = alice.model_copy(deep=True)
+    bob_before = bob.model_copy(deep=True)
+    engine = CommunicationEngine(store, conflict_dynamics_engine=ConflictDynamicsEngine(InvalidDynamicsProvider()))
+
+    with pytest.raises(Exception):
+        engine.send(alice, bob, "Let's discuss it.", message_id="rollback-conflict-2")
+
+    assert store.list_messages("bob")[-1].message_id == "rollback-conflict-1"
+    assert store.load_social_conflict(before.conflict_id) == before
+    assert alice.relationships == alice_before.relationships
+    assert bob.relationships == bob_before.relationships
+    assert alice.memory_ids == alice_before.memory_ids
+    assert bob.memory_ids == bob_before.memory_ids
