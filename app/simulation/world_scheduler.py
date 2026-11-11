@@ -49,6 +49,7 @@ class WorldSimulationScheduler:
         if labor_scheduler is not None:
             labor_scheduler.simulation_engine = engine
             engine.employment_engine = labor_scheduler.employment
+            engine.shift_engine = labor_scheduler.shift_engine
         self._next_character_id_by_world: dict[str, str | None] = {}
         self._loaded_world_ids: set[str] = set()
 
