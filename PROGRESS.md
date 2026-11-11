@@ -27,8 +27,8 @@ Long-term ambition includes a complete biological lifecycle, complex production 
 
 - Repository: `Blovikos/artificial-civilization-engine` (private GitHub repository).
 - Default branch: `main`.
-- Latest merged implementation commit: `93d1cda5688de823058920c86fbcb406895b260d` (Autonomous Enterprise Operations v0, PR #3).
-- Verified implementation PR CI: [43003846002](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43003846002), successful on Python 3.11 and 3.12, 260 tests each. Final main run is separately checked after documentation sync.
+- Latest merged implementation commit: `2505f78d3f206f413259776302d94c3b04207621` (Supply Chain & Logistics v1, PR #4).
+- Verified implementation PR CI: [43005128923](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43005128923), successful on Python 3.11 and 3.12, 268 tests each. Subsequent documentation-only commits receive separate main CI.
 - The test workflow runs on Python 3.11 and 3.12.
 - Stack: Python, Pydantic, SQLite, pytest; modular monolith.
 - Local development environment: Windows / PowerShell, project path historically `D:\\ase\\v2\\artificial-civilization-engine`, Python virtual environment `.venv`, VS Code and Git.
@@ -169,7 +169,7 @@ At the start of a new development session, inspect the current repository state 
 
 Merged to `main` through PR #2 in commit `77f0a13f883347fe77f09c99be36925bd940ceae`. GitHub Actions PR run `43002198462` completed successfully on Python 3.11 and 3.12. This stage connects manager-authorized organization job postings/contracts, organization treasury payroll, and work-action-linked production labor with transactionally committed output. See `docs/specifications/ORGANIZATION_INTEGRATED_EMPLOYMENT_V1.md`. Autonomous enterprise strategy, procurement, sales, operating costs and insolvency remain future work.
 
-Previous next-stage recommendation has now shipped as a bounded v0. Follow-on: production-aware enterprise demand planning, resource logistics between settlements and enforceable obligations; not yet implemented.
+Previous next-stage recommendation has now shipped as a bounded v0. Follow-on recommendation partially implemented in Supply Chain & Logistics v1: demand planning and same-organization facility shipments. Inter-firm freight and enforceable obligations remain deferred.
 
 
 ## 8. Development update — Autonomous Enterprise Operations v0 (merged)
@@ -177,6 +177,6 @@ Previous next-stage recommendation has now shipped as a bounded v0. Follow-on: p
 The implementation stage adds local enterprise listings and procurement, quantity-conserving inventory settlement, personal and organizational buyers, balanced ledger sales/expenses, cash-flow inspection, liquidity insolvency flags and optional bounded manager decisions on persisted world-tick cadence. Code/specification: `app/simulation/enterprise.py`, `app/simulation/enterprise_scheduler.py`, and `docs/specifications/AUTONOMOUS_ENTERPRISE_OPERATIONS_V0.md`. Merged through PR #3 at `93d1cda5688de823058920c86fbcb406895b260d`. PR GitHub Actions run `43003846002`: 260 tests passed on both Python 3.11 and Python 3.12. Genuine bankruptcy, credit, logistics and optimized enterprise strategy are outside this stage.
 
 
-## 9. Supply Chain & Logistics v1 — proposed implementation (pending CI)
+## 9. Supply Chain & Logistics v1 — merged, validated
 
-Adds resource-demand planning for recipe batches, unreserved stock and inbound accounting, bounded local procurement, causal inter-facility shipment dispatch over manager-known and world-valid routes, transit custody and due delivery from the optional world scheduler. See `docs/specifications/SUPPLY_CHAIN_LOGISTICS_V1.md`. This is not a remote trade or transport-economy simulator; vehicle labor, inter-firm freight and sophisticated financial obligations remain deferred. Verify PR CI 3.11/3.12 and merge before calling the stage complete.
+Adds resource-demand planning for recipe batches, unreserved stock and inbound accounting, bounded local procurement, causal inter-facility shipment dispatch over manager-known and world-valid routes, transit custody and due delivery from the optional world scheduler. See `docs/specifications/SUPPLY_CHAIN_LOGISTICS_V1.md`. This is not a remote trade or transport-economy simulator; vehicle labor, inter-firm freight and sophisticated financial obligations remain deferred. Merged through PR #4 in commit `2505f78d3f206f413259776302d94c3b04207621`. GitHub Actions PR run `43005128923` completed successfully: 268 passed each on Python 3.11 and 3.12. Next cohesive stage should address staffed freight/logistics contracts, inter-enterprise remote trade and executable financial obligations while retaining bounded knowledge and transactionality.
