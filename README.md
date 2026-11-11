@@ -240,3 +240,8 @@ Dialogue providers receive each actor's active social motivations and may cite o
 ## Social Opportunity Discovery v0
 
 An inhabitant can consider visiting a socially relevant location using only its own learned map, active social motivations, relationship records, and bounded personal memories. Suggestions are validated against known reachable routes and known acquaintances. Discovery is a proposal only: it does not move the inhabitant or guarantee an encounter or response. See [Social Opportunity Discovery v0](docs/specifications/SOCIAL_OPPORTUNITY_DISCOVERY_V0.md).
+
+
+## Autonomous Social Mobility & Encounters v0
+
+An optional world-level social mobility scheduler connects actor-specific opportunity discovery to movement along personally known routes and a mutually assessed, location-bounded encounter. Each participant independently receives only their own traits, relationship view, and recent memories; a message is delivered only when both choose to engage. Movement uses the authoritative simulation engine and virtual time. The scheduler is opt-in and has a persisted per-inhabitant cooldown. This v0 performs one known route step per eligible check; it does not yet model continuous travel, physical visibility, hearing, crowd density, or non-message encounters. See [Autonomous Social Mobility & Encounters v0](docs/specifications/AUTONOMOUS_SOCIAL_MOBILITY_ENCOUNTERS_V0.md).
