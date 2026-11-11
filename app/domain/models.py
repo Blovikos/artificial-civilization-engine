@@ -92,6 +92,11 @@ class EventType(str, Enum):
     EMPLOYMENT_TERMINATED = "labor.employment_terminated"
     WORK_RECORDED = "labor.work_recorded"
     WAGE_PAID = "labor.wage_paid"
+    WORK_SHIFT_SCHEDULED = "labor.shift_scheduled"
+    WORK_SHIFT_STARTED = "labor.shift_started"
+    WORK_SHIFT_MISSED = "labor.shift_missed"
+    WORK_SHIFT_COMPLETED = "labor.shift_completed"
+    WORK_BREAK_RECORDED = "labor.break_recorded"
 
 
 class Location(ACEModel):
