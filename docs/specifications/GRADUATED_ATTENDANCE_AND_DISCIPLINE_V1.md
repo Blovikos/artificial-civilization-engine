@@ -12,3 +12,7 @@ The prototype uses rigid three-stage discipline to measure causal incentives; it
 ## Notice causality
 
 Commitments include an issued-at timestamp checked against the persisted world clock; absence assessments at or before the notice instant are marked `insufficient_notice`, never disciplinary. Work obligations are committed before the attendance result and cannot be backdated to a different world-clock instant by provider input. The opt-in scenario schedules its full finite calendar at setup, with the first instant nonpunitive.
+
+## Private warning feedback
+
+Only the worker's own current-contract unexcused warning count enters their bounded shift-choice request. The reference provider attempts to preserve employment after a warning, but severe hunger, unsafe exhaustion, illness, and remote location still prevent work. No other worker's attendance history or personal health is exposed, and no forced work occurs.
