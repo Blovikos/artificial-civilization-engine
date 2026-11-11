@@ -1,9 +1,13 @@
 """Deterministic world-level dispatch for inhabitant actions and social checks."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.domain.models import CharacterState, WorldState
 from app.simulation.engine import SimulationEngine, SimulationStep
 from app.simulation.social_scheduler import SocialScheduleResult, SocialScheduler
+from app.simulation.ownership_response import (
+    OwnershipResponseScheduleResult,
+    OwnershipResponseScheduler,
+)
 
 
 @dataclass(frozen=True)
@@ -11,14 +15,21 @@ class WorldTickResult:
     acting_character_id: str
     step: SimulationStep
     social_results: list[SocialScheduleResult]
+    ownership_response_results: list[OwnershipResponseScheduleResult] = field(default_factory=list)
 
 
 class WorldSimulationScheduler:
     """Runs one inhabitant action per world tick in stable round-robin order."""
 
-    def __init__(self, engine: SimulationEngine, social_scheduler: SocialScheduler | None = None):
+    def __init__(
+        self,
+        engine: SimulationEngine,
+        social_scheduler: SocialScheduler | None = None,
+        ownership_response_scheduler: OwnershipResponseScheduler | None = None,
+    ):
         self.engine = engine
         self.social_scheduler = social_scheduler
+        self.ownership_response_scheduler = ownership_response_scheduler
         self._next_character_id_by_world: dict[str, str | None] = {}
         self._loaded_world_ids: set[str] = set()
 
@@ -47,4 +58,8 @@ class WorldSimulationScheduler:
         )
         self._next_character_id_by_world[world.world_id] = next_cursor
         social = self.social_scheduler.run_cycle(characters, world.simulation_time) if self.social_scheduler else []
-        return WorldTickResult(actor.character_id, step, social)
+        ownership_responses = (
+            self.ownership_response_scheduler.run_cycle(world, characters)
+            if self.ownership_response_scheduler else []
+        )
+        return WorldTickResult(actor.character_id, step, social, ownership_responses)
