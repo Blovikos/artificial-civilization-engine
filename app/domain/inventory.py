@@ -20,6 +20,7 @@ class ResourceStack(ACEModel):
     unit: str = Field(min_length=1, max_length=32)
     location_id: str
     owner_character_id: str | None = None
+    is_carried: bool = True
     properties: dict[str, str | int | float | bool] = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
