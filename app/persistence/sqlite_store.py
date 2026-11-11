@@ -8,6 +8,7 @@ from app.domain.models import (
     ConversationSession,
     MemoryEntry,
     MemorySource,
+    OwnershipRequest,
     SocialMessage,
     WorldEvent,
     WorldState,
@@ -110,6 +111,19 @@ class SQLiteStore:
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_social_messages_participants_time
                 ON social_messages(world_id, sender_character_id, recipient_character_id, sent_at)
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS ownership_requests (
+                    request_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    request_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_ownership_requests_world_status
+                ON ownership_requests(world_id, status, created_at)
             """)
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS action_results (
@@ -403,3 +417,96 @@ class SQLiteStore:
                 (character_id, character_id),
             ).fetchall()
         return [SocialMessage.model_validate_json(row["message_json"]) for row in rows]
+
+
+    def load_ownership_request(self, request_id: str) -> OwnershipRequest | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT request_json FROM ownership_requests WHERE request_id = ?",
+                (request_id,),
+            ).fetchone()
+        return None if row is None else OwnershipRequest.model_validate_json(row["request_json"])
+
+    def list_ownership_requests(
+        self, world_id: str, status: str | None = None
+    ) -> list[OwnershipRequest]:
+        query = "SELECT request_json FROM ownership_requests WHERE world_id = ?"
+        params: list[str] = [world_id]
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status)
+        query += " ORDER BY created_at, request_id"
+        with self._connect() as connection:
+            rows = connection.execute(query, params).fetchall()
+        return [OwnershipRequest.model_validate_json(row["request_json"]) for row in rows]
+
+    @staticmethod
+    def _validate_ownership_commit(world, characters, memories, events) -> None:
+        ids = [item.character_id for item in characters]
+        if not ids or len(ids) != len(set(ids)):
+            raise ValueError("Ownership request participants must have unique character IDs.")
+        if any(item.world_id != world.world_id for item in characters):
+            raise ValueError("All ownership request participants must belong to the world.")
+        if any(memory.character_id not in ids for memory in memories):
+            raise ValueError("Ownership request memory must belong to a participating character.")
+        if any(event.world_id != world.world_id for event in events):
+            raise ValueError("Ownership request events must belong to the world.")
+
+    def commit_ownership_request(
+        self, request: OwnershipRequest, world: WorldState,
+        characters: list[CharacterState], memories: list[MemoryEntry],
+        events: list[WorldEvent],
+    ) -> None:
+        """Atomically persist a new pending request and both participants' records."""
+        if request.world_id != world.world_id:
+            raise ValueError("Ownership request and world do not match.")
+        if request.status.value != "pending":
+            raise ValueError("A newly created ownership request must be pending.")
+        self._validate_ownership_commit(world, characters, memories, events)
+        if not {request.requester_character_id, request.owner_character_id}.issubset(
+            {item.character_id for item in characters}
+        ):
+            raise ValueError("Both ownership request participants must be included.")
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO ownership_requests(request_id, world_id, status, created_at, request_json) VALUES (?, ?, ?, ?, ?)",
+                (request.request_id, request.world_id, request.status.value,
+                 request.created_at.isoformat(), request.model_dump_json()),
+            )
+            self._upsert_world(connection, world)
+            for character in characters:
+                self._upsert_character(connection, character)
+            for memory in memories:
+                self._insert_memory(connection, memory)
+            for event in events:
+                self._insert_event(connection, event)
+
+    def commit_ownership_response(
+        self, request: OwnershipRequest, world: WorldState,
+        characters: list[CharacterState], memories: list[MemoryEntry],
+        events: list[WorldEvent],
+    ) -> None:
+        """Atomically resolve a pending request with its world and personal histories."""
+        if request.world_id != world.world_id:
+            raise ValueError("Ownership request and world do not match.")
+        if request.status.value == "pending" or request.resolved_at is None:
+            raise ValueError("Ownership response must resolve the request.")
+        self._validate_ownership_commit(world, characters, memories, events)
+        if not {request.requester_character_id, request.owner_character_id}.issubset(
+            {item.character_id for item in characters}
+        ):
+            raise ValueError("Both ownership request participants must be included.")
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "UPDATE ownership_requests SET status = ?, request_json = ? WHERE request_id = ? AND status = 'pending'",
+                (request.status.value, request.model_dump_json(), request.request_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Ownership request is missing or has already been resolved.")
+            self._upsert_world(connection, world)
+            for character in characters:
+                self._upsert_character(connection, character)
+            for memory in memories:
+                self._insert_memory(connection, memory)
+            for event in events:
+                self._insert_event(connection, event)
