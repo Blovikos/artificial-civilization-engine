@@ -13,7 +13,7 @@ DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
 
-class ModelBudgetExceeded(RuntimeError):
+class ModelBudgetExceeded(ValueError):
     """Explicit model budget reached before another remote request."""
 
 
