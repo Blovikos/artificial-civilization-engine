@@ -226,3 +226,7 @@ The prototype should be testable without paid API calls. LLM integration can be 
 ## Inventory and resource exchange
 
 The experimental economy layer includes stackable resource records, explicit units, carried-versus-stored location semantics, direct co-located handovers, and partial-quantity local offers. Carried inventory follows character movement inside the same persistence transaction. Monetary settlement and resource quantity/ownership changes are atomic. See [Inventory & Resource Exchange v0](specifications/INVENTORY_RESOURCE_EXCHANGE_V0.md) and [Economic Foundations v0](specifications/ECONOMIC_FOUNDATIONS_V0.md).
+
+## Employment and labor
+
+The labor foundation stores local job postings, voluntary applications, skill-gated hiring decisions, employment contracts, and explicit work records. Payroll is settled from the employer's character wallet to the worker's wallet using balanced integer-minor-unit ledger entries. Work accrual, payroll, and work-record persistence share one SQLite transaction. This is not yet an autonomous job-search or work-decision loop. See [Employment & Labor Foundations v0](specifications/EMPLOYMENT_LABOR_FOUNDATIONS_V0.md).
