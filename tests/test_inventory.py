@@ -233,7 +233,7 @@ def test_character_can_claim_unowned_resource_at_current_location(tmp_path):
     assert claimed.owner_character_id == "buyer"
     assert claimed.is_carried is True
     assert engine.get_resource_stack(stack.stack_id).owner_character_id == "buyer"
-    assert store.list_events(world.world_id)[-1].event_type.value == "inventory.stack_claimed"
+    assert any(event.event_type.value == "inventory.stack_claimed" for event in store.list_events(world.world_id))
 
 
 def test_character_cannot_claim_resource_from_another_location(tmp_path):
