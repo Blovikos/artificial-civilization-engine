@@ -1,0 +1,268 @@
+"""Headless ACE world experiment. No API requests unless --provider openrouter.
+
+Example:
+    python -m app.experiments.civilization --days 90 --residents 40 --enterprises 8
+    python -m app.experiments.civilization --days 2 --provider openrouter --llm-max-calls 2
+"""
+import argparse
+import csv
+import hashlib
+import json
+import platform
+import random
+import sqlite3
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from app.domain.models import BodyState, CharacterState, Location, WorldState
+from app.domain.economy import EconomicAccountType
+from app.domain.organization import OrganizationResourceStack
+from app.domain.freight import FreightAgreement, FreightStatus
+from app.domain.supply_chain import OrganizationShipment, ShipmentStatus
+from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.engine import SimulationEngine
+from app.simulation.world_scheduler import WorldSimulationScheduler
+from app.simulation.economy import EconomicEngine
+from app.simulation.organizations import OrganizationEngine
+from app.simulation.enterprise import EnterpriseEngine
+from app.simulation.enterprise_scheduler import AutonomousEnterpriseScheduler
+from app.simulation.enterprise_strategy import RuleBasedEnterpriseProvider, StrategyPolicy
+from app.simulation.finance import EnterpriseFinanceEngine
+from app.simulation.freight import FreightEngine
+from app.simulation.supply_chain import SupplyChainEngine
+
+
+@dataclass(frozen=True)
+class ExperimentConfig:
+    seed: int = 42
+    residents: int = 40
+    enterprises: int = 8
+    days: int = 90
+    ticks_per_day: int = 12
+    provider: str = "deterministic"
+    llm_max_calls: int = 25
+    llm_max_tokens: int = 100_000
+
+    def __post_init__(self):
+        if not 3 <= self.residents <= 200 or not 3 <= self.enterprises <= self.residents:
+            raise ValueError("Require 3–200 residents and 3–resident_count enterprises.")
+        if not 1 <= self.days <= 365 or not 1 <= self.ticks_per_day <= 96:
+            raise ValueError("Days and ticks-per-day must be in the supported range.")
+        if self.provider not in ("deterministic", "openrouter"):
+            raise ValueError("Unknown provider.")
+        if 86400 % self.ticks_per_day:
+            raise ValueError("Ticks-per-day must divide 86400 evenly.")
+
+
+def initialize(config: ExperimentConfig, store: SQLiteStore):
+    """Seed explicit actors, property, inventory and money with provenance."""
+    rng = random.Random(config.seed)
+    locations = {
+        "north": Location(location_id="north", name="North village",
+                          properties={"exits": ["center"]}),
+        "center": Location(location_id="center", name="Central market",
+                           properties={"exits": ["north", "south"]}),
+        "south": Location(location_id="south", name="South settlement",
+                          properties={"exits": ["center"]}),
+    }
+    world = WorldState(
+        world_id=f"ace-experiment-{config.seed}", name="ACE integrated economy",
+        simulation_time=datetime(2035, 1, 1, tzinfo=timezone.utc),
+        tick_duration_seconds=86400 // config.ticks_per_day,
+        locations=locations, properties={"shipment_seconds_per_edge": 1800},
+    )
+    store.save_world(world)
+    people = []
+    for i in range(config.residents):
+        town = ("north", "center", "south")[i % 3]
+        person = CharacterState(
+            character_id=f"resident-{i:03d}", world_id=world.world_id,
+            name=f"Resident {i}", body=BodyState(location_id=town),
+            traits={"initiative":rng.random()}, skills={"trade":rng.random()},
+        )
+        people.append(person)
+        store.save_character(person)
+    economy=EconomicEngine(store)
+    orgs=OrganizationEngine(store)
+    system=economy.create_system_account(world.world_id,"experiment-explicit-seed","RUB")
+    organizations=[]
+    policies={}
+    for i in range(config.enterprises):
+        founder=people[i]
+        town=founder.body.location_id
+        org=orgs.create_organization(world.world_id,founder.character_id,
+            f"Enterprise {i}", "RUB", occurred_at=world.simulation_time)
+        fac=orgs.register_facility(org.organization_id,founder.character_id,
+            town,f"Site {i}","workshop",occurred_at=world.simulation_time)
+        # Explicit audit events and balanced system funding; no silent capital.
+        economy._transfer(world.world_id, system.account_id,org.treasury_account_id,
+            2500,"experiment-capital",f"experiment-funding:{i}",world.simulation_time)
+        kind = "grain" if i % 2 == 0 else "ore"
+        orgs.issue_resource(org.organization_id,founder.character_id,
+            fac.facility_id,kind,kind.title(),20,"units",
+            "Initial experiment resource endowment",world.simulation_time)
+        organizations.append(org)
+        policies[org.organization_id]=StrategyPolicy(
+            target_resources={"grain":10,"ore":10},
+            sale_prices_minor={"grain":25,"ore":40},
+            reserve_minor=300, max_offer_quantity=5, max_purchase_quantity=3,
+        )
+    return world,people,organizations,policies
+
+
+def audit(store: SQLiteStore, world_id: str) -> dict:
+    """Independent, read-only SQL invariant audit after each virtual day."""
+    with store._connect() as c:
+        accounts=c.execute(
+            "SELECT account_id,world_id,account_type,balance_minor,account_json FROM economic_accounts WHERE world_id=?",
+            (world_id,),
+        ).fetchall()
+        account_ids={x["account_id"] for x in accounts}
+        if any(x["balance_minor"]<0 for x in accounts if x["account_type"]!="system"):
+            raise AssertionError("Negative non-system economic balance.")
+        ledger=c.execute(
+            """SELECT e.transaction_id,SUM(e.amount_minor) AS net,COUNT(*) AS n
+            FROM economic_ledger_entries e WHERE e.world_id=?
+            GROUP BY e.transaction_id""",(world_id,),
+        ).fetchall()
+        if any(x["net"]!=0 or x["n"]!=2 for x in ledger):
+            raise AssertionError("Non-balanced or incomplete double-entry transaction.")
+        transactions=c.execute("SELECT transaction_id FROM economic_transactions WHERE world_id=?",
+                               (world_id,)).fetchall()
+        if {x["transaction_id"] for x in transactions}!={x["transaction_id"] for x in ledger}:
+            raise AssertionError("Missing transaction ledger entries.")
+        stacks=c.execute(
+            "SELECT quantity,stack_json FROM organization_resources WHERE world_id=?",
+            (world_id,),
+        ).fetchall()
+        if any(x["quantity"]<0 for x in stacks):
+            raise AssertionError("Negative resource inventory.")
+        total_stock=sum(x["quantity"] for x in stacks)
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name='organization_shipments'").fetchone():
+            shipments=[OrganizationShipment.model_validate_json(x["shipment_json"])
+                       for x in c.execute(
+                           "SELECT shipment_json FROM organization_shipments WHERE world_id=?",(world_id,))]
+            total_stock+=sum(s.quantity for s in shipments if s.status==ShipmentStatus.IN_TRANSIT)
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name='freight_agreements'").fetchone():
+            freight=[FreightAgreement.model_validate_json(x["agreement_json"])
+                     for x in c.execute(
+                         "SELECT agreement_json FROM freight_agreements WHERE world_id=?",(world_id,))]
+            total_stock+=sum(s.quantity for s in freight if s.status==FreightStatus.IN_TRANSIT)
+        population=c.execute(
+            "SELECT COUNT(*) AS n FROM character_snapshots WHERE world_id=?",(world_id,)
+        ).fetchone()["n"]
+        active_orgs=c.execute(
+            "SELECT COUNT(*) AS n FROM organizations WHERE world_id=? AND status='active'",
+            (world_id,),
+        ).fetchone()["n"]
+        return {
+            "accounts":len(accounts), "ledger_transactions":len(transactions),
+            "total_account_balance_minor":sum(x["balance_minor"] for x in accounts),
+            "stock_and_transit_units":total_stock,
+            "population":population,"active_enterprises":active_orgs,
+            "cash_in_organizations_minor":sum(x["balance_minor"] for x in accounts
+                                              if x["account_type"]=="organization"),
+        }
+
+
+def run(config: ExperimentConfig, db_path: Path, output_dir: Path,
+        *, restart_midway: bool = True) -> dict:
+    if db_path.exists():
+        raise FileExistsError(f"Experiment database already exists: {db_path}")
+    db_path.parent.mkdir(parents=True,exist_ok=True)
+    output_dir.mkdir(parents=True,exist_ok=True)
+    store=SQLiteStore(db_path)
+    store.initialize()
+    world,people,organizations,policies=initialize(config,store)
+    market=EnterpriseEngine(store)
+    if config.provider=="openrouter":
+        from app.simulation.openrouter_provider import OpenRouterEnterpriseProvider
+        provider=OpenRouterEnterpriseProvider(
+            max_calls=config.llm_max_calls,max_total_tokens=config.llm_max_tokens
+        )
+    else:
+        provider=RuleBasedEnterpriseProvider(policies)
+    enterprise_scheduler=AutonomousEnterpriseScheduler(
+        store,market,provider,check_interval_seconds=86400
+    )
+    def make_scheduler(active_store):
+        return WorldSimulationScheduler(
+            SimulationEngine(active_store),
+            enterprise_scheduler=enterprise_scheduler,
+            supply_chain_engine=SupplyChainEngine(active_store,market),
+            freight_engine=FreightEngine(active_store,market),
+            finance_engine=EnterpriseFinanceEngine(active_store,market),
+        )
+    scheduler=make_scheduler(store)
+    opening=audit(store,world.world_id)
+    rows=[]
+    total_ticks=config.days*config.ticks_per_day
+    for tick in range(total_ticks):
+        if restart_midway and tick==total_ticks//2:
+            # Reload every authoritative entity from persisted snapshots.
+            store=SQLiteStore(db_path)
+            store.initialize()
+            world=store.load_world(world.world_id)
+            people=[store.load_character(p.character_id) for p in people]
+            market=EnterpriseEngine(store)
+            enterprise_scheduler=AutonomousEnterpriseScheduler(
+                store,market,provider,check_interval_seconds=86400
+            )
+            scheduler=make_scheduler(store)
+        scheduler.run_tick(world,people)
+        if (tick+1)%config.ticks_per_day==0:
+            snapshot=audit(store,world.world_id)
+            if snapshot["total_account_balance_minor"]!=opening["total_account_balance_minor"]:
+                raise AssertionError("Money conservation violated.")
+            # In this initial scenario inventory is only sold/transferred.
+            # Explicit production scenarios will need resource input/output accounting.
+            if snapshot["stock_and_transit_units"]!=opening["stock_and_transit_units"]:
+                raise AssertionError("Commodity conservation violated.")
+            rows.append({
+                "day":(tick+1)//config.ticks_per_day,
+                "virtual_time":world.simulation_time.isoformat(),
+                "world_tick":world.simulation_tick,
+                **snapshot,
+            })
+    columns=list(rows[0])
+    with (output_dir/"daily_metrics.csv").open("w",newline="",encoding="utf-8") as fp:
+        writer=csv.DictWriter(fp,fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+    summary={
+        "scenario":"ACE seeded 3-settlement economy smoke and prolonged systems run",
+        "config":asdict(config), "python":platform.python_version(),
+        "initial":opening, "final":rows[-1],
+        "provider_calls":getattr(provider,"calls",0),
+        "provider_reported_tokens":getattr(provider,"total_tokens",0),
+        "caveat":"System experiment, not proof of sustainable autonomous civilization.",
+    }
+    (output_dir/"manifest.json").write_text(
+        json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8"
+    )
+    return summary
+
+
+def main() -> None:
+    parser=argparse.ArgumentParser(description="ACE reproducible world economy experiment")
+    parser.add_argument("--days",type=int,default=90)
+    parser.add_argument("--residents",type=int,default=40)
+    parser.add_argument("--enterprises",type=int,default=8)
+    parser.add_argument("--ticks-per-day",type=int,default=12)
+    parser.add_argument("--seed",type=int,default=42)
+    parser.add_argument("--provider",choices=("deterministic","openrouter"),default="deterministic")
+    parser.add_argument("--llm-max-calls",type=int,default=25)
+    parser.add_argument("--llm-max-tokens",type=int,default=100000)
+    parser.add_argument("--database",type=Path,default=Path("data/civilization.sqlite3"))
+    parser.add_argument("--output",type=Path,default=Path("data/civilization_report"))
+    args=parser.parse_args()
+    cfg=ExperimentConfig(seed=args.seed,residents=args.residents,
+        enterprises=args.enterprises,days=args.days,ticks_per_day=args.ticks_per_day,
+        provider=args.provider,llm_max_calls=args.llm_max_calls,
+        llm_max_tokens=args.llm_max_tokens)
+    print(json.dumps(run(cfg,args.database,args.output),ensure_ascii=False,indent=2))
+
+
+if __name__=="__main__":
+    main()
