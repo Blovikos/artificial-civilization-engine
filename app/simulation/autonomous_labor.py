@@ -15,6 +15,7 @@ from app.domain.labor import (
 from app.domain.models import CharacterState, Goal, MemoryEntry, Relationship, WorldState
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.employment import EmploymentEngine, LaborError
+from app.simulation.economy import EconomicError
 
 
 class LaborCandidate(BaseModel):
@@ -230,7 +231,7 @@ class AutonomousLaborScheduler:
                         world.simulation_time, f"autonomous-work:{actor.character_id}:{world.simulation_tick}:{decision.contract_id}",
                     )
                     results.append(LaborScheduleResult(actor.character_id, "worker", "worked", decision, record.work_record_id))
-                except LaborError:
+                except (LaborError, EconomicError):
                     results.append(LaborScheduleResult(actor.character_id, "worker", "work_rejected", decision))
 
             # Employer cognition is independent and sees only pending applicants
@@ -269,8 +270,11 @@ class AutonomousLaborScheduler:
                             results.append(LaborScheduleResult(actor.character_id, "employer", "invalid_decision", employer_decision))
                         else:
                             results.append(LaborScheduleResult(actor.character_id, "employer", "deferred", employer_decision))
-                    else:
-                        results.append(LaborScheduleResult(actor.character_id, "employer", "no_action", employer_decision))
+                    elif employer_decision.action == "no_action":
+                        if employer_decision.application_id is not None:
+                            results.append(LaborScheduleResult(actor.character_id, "employer", "invalid_decision", employer_decision))
+                        else:
+                            results.append(LaborScheduleResult(actor.character_id, "employer", "no_action", employer_decision))
             except (ValueError, TypeError):
                 results.append(LaborScheduleResult(actor.character_id, "employer", "invalid_decision"))
 
