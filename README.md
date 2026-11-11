@@ -131,3 +131,8 @@ Characters can now route toward a known goal destination over exits they have pe
 ## Learning from navigation failures
 
 When a movement attempt is rejected because a remembered exit is no longer reachable, the character removes that specific edge from its learned map. A later direct observation can restore the edge, so the failure does not become a permanent blacklist. See [Learning from Navigation Failures v0](docs/specifications/LEARNING_FROM_NAVIGATION_FAILURES_V0.md).
+
+
+## Social cognition
+
+Characters can receive structured testimony as reported personal memories, compare claims with their current beliefs, and update source-specific trust from explicitly verified outcomes. Disagreement with a belief is not treated as proof of deception. See [Social Cognition v0](docs/specifications/SOCIAL_COGNITION_V0.md).
