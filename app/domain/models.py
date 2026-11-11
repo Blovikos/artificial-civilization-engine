@@ -100,6 +100,7 @@ class EventType(str, Enum):
     WORK_BREAK_RECORDED = "labor.break_recorded"
     ORGANIZATION_CREATED = "organization.created"
     ORGANIZATION_MEMBER_ADDED = "organization.member_added"
+    ORGANIZATION_MEMBER_REMOVED = "organization.member_removed"
     ORGANIZATION_FACILITY_REGISTERED = "organization.facility_registered"
     ORGANIZATION_RESOURCE_ISSUED = "organization.resource_issued"
     ORGANIZATION_PRODUCTION_STARTED = "organization.production_started"
