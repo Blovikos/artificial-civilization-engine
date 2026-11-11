@@ -70,3 +70,18 @@ def test_30day_individual_work_harvest_food_and_cash_integrity(tmp_path):
     assert all(b["reconciles"] for b in result["enterprise_cash_bridges"])
     assert sum(d["paid_orders"] for d in result["daily"])<=sum(
         d["work_completed"] for d in result["daily"])
+
+
+def test_recovery_from_committed_harvest_without_actor_checkpoint(tmp_path):
+    store,world,now,people,econ,system,wallet,orgs,seller,buyer,sfac,bfac,goods,market=scenario(tmp_path)
+    nature=RenewableResourceEngine(store)
+    source=nature.create_source(world.world_id,"town","ore","kg",5,3,1)
+    nature.advance_day(source.source_id,0,now)
+    nature.harvest(source.source_id,seller.organization_id,"seller",sfac.facility_id,0,2,now)
+    sch=IndividualHarvestScheduler(store)
+    assert sch.run(source.source_id,seller.organization_id,"seller",sfac.facility_id,0,now)==0
+    assert sch.run(source.source_id,seller.organization_id,"seller",sfac.facility_id,0,now)==0
+    assert nature.audit_source(source.source_id)["harvested_quantity"]==2
+    with store._connect() as c:
+        row=c.execute("SELECT chosen_quantity,status FROM individual_harvest_decisions").fetchone()
+        assert (row["chosen_quantity"],row["status"])==(2,"harvested")

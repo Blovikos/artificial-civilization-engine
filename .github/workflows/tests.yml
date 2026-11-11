@@ -36,6 +36,10 @@ jobs:
           python -m app.experiments.renewable_economy --adaptive --days 90 --seed 77 --regeneration-per-day 0 --output "${{ runner.temp }}/adaptive_drought"
       - name: Resident-directed 90-day food market under scarcity (no LLM)
         run: python -m app.experiments.renewable_economy --individual-households --adaptive --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/individual_scarcity"
+      - name: Individual work harvest and food 90-day stress (no LLM)
+        run: |
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/individual_agency_scarcity"
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --days 90 --seed 88 --regeneration-per-day 0 --output "${{ runner.temp }}/individual_agency_drought"
       - name: Upload smoke metrics
         if: always()
         uses: actions/upload-artifact@v4
@@ -50,4 +54,6 @@ jobs:
             ${{ runner.temp }}/adaptive_scarcity/renewable-report.json
             ${{ runner.temp }}/adaptive_drought/renewable-report.json
             ${{ runner.temp }}/individual_scarcity/renewable-report.json
+            ${{ runner.temp }}/individual_agency_scarcity/renewable-report.json
+            ${{ runner.temp }}/individual_agency_drought/renewable-report.json
           if-no-files-found: ignore

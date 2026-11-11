@@ -111,6 +111,24 @@ class IndividualHarvestScheduler:
                 (source.world_id,source_id,organization_id,day)).fetchone()
             if checkpoint:
                 return 0
+            # Crash-recovery: a resource receipt may have committed before the
+            # observational actor-choice checkpoint. Recover that receipt, never
+            # recompute a different quantity from the now-reduced source.
+            prior=c.execute("""SELECT harvest_json FROM renewable_harvests
+                WHERE source_id=? AND organization_id=? AND day=?""",
+                (source_id,organization_id,day)).fetchone()
+            if prior:
+                from app.simulation.renewable_resources import RenewableHarvest
+                receipt=RenewableHarvest.model_validate_json(prior["harvest_json"])
+                if receipt.facility_id!=facility_id:
+                    raise ValueError("Existing harvest belongs to another facility.")
+                from app.simulation.organizations import OrganizationEngine
+                OrganizationEngine._manager(c,organization_id,actor_id)
+                c.execute("BEGIN IMMEDIATE")
+                c.execute("""INSERT OR IGNORE INTO individual_harvest_decisions
+                    VALUES(?,?,?,?,?,?,?)""",(source.world_id,source_id,organization_id,
+                    actor_id,day,receipt.quantity,"harvested"))
+                return 0
             row=c.execute("""SELECT state_json FROM character_snapshots
                 WHERE world_id=? AND character_id=?""",
                 (source.world_id,actor_id)).fetchone()

@@ -231,7 +231,10 @@ def main():
         "unfulfilled_orders":sum(d["unfulfilled_household_orders"] for d in report["daily"]),
         "skipped_extraction":sum(d["skipped_extraction"] for d in report["daily"]),
         "regeneration_per_day":report["regeneration_per_day"],
-        "adaptive":report["adaptive"]},indent=2))
+        "adaptive":report["adaptive"],
+        "individual_work_and_harvest":report["individual_work_and_harvest"],
+        "individual_households":report["individual_households"],
+        "voluntary_work_declines":sum(d["voluntary_work_declines"] for d in report["daily"])},indent=2))
 
 
 if __name__=="__main__":
