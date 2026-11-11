@@ -56,6 +56,5 @@ def test_paid_production_inputs_carry_cost_but_not_implicit_wages(tmp_path):
     stock={s.resource_type:s for s in orgs.list_resources(buyer.organization_id)}
     assert stock["grain"].quantity==4
     assert stock["grain"].inventory_cost_minor==36
-    assert stock["flour"].inventory_cost_minor==54
-    # Coarse direct-material cost only: no wage cost is silently invented.
+    # Materials are known (54) but manual labor was not wage-attributed.\n    # Full valuation must stay unknown; never silently treat labor as free.\n    assert stock["flour"].inventory_cost_minor is None\n    from app.simulation.enterprise_profitability import production_cost_closures\n    closed=production_cost_closures(store,buyer.organization_id)[0]\n    assert closed.material_cost_minor==54\n    assert closed.direct_labor_cost_minor is None
     assert market.inventory_cost_report(buyer.organization_id).total_sale_revenue_minor==0

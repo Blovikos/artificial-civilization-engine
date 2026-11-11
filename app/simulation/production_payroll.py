@@ -32,14 +32,25 @@ def production_payroll_report(store: SQLiteStore, organization_id: str) -> Produ
     enterprise=EnterpriseEngine(store)
     with store._connect() as c:
         org=enterprise._org(c,organization_id)
-        rows=c.execute("""SELECT a.work_record_id,a.world_id,a.organization_id,
-                a.order_id,a.contribution_id,a.paid_minor,
-                w.record_json,l.contribution_json
-            FROM production_payroll_attributions a
-            JOIN work_records w ON w.work_record_id=a.work_record_id
-            JOIN organization_labor_contributions l ON l.contribution_id=a.contribution_id
-            WHERE a.organization_id=? ORDER BY a.order_id,a.work_record_id""",
-            (organization_id,)).fetchall()
+        # EmploymentEngine initializes work_records lazily. A business that
+        # has never hired anyone legitimately has no such table and no payroll.
+        # Reporting must not mutate the database simply to observe zero wages.
+        has_work_records=c.execute("""SELECT 1 FROM sqlite_master
+            WHERE type='table' AND name='work_records'""").fetchone() is not None
+        if has_work_records:
+            rows=c.execute("""SELECT a.work_record_id,a.world_id,a.organization_id,
+                    a.order_id,a.contribution_id,a.paid_minor,
+                    w.record_json,l.contribution_json
+                FROM production_payroll_attributions a
+                JOIN work_records w ON w.work_record_id=a.work_record_id
+                JOIN organization_labor_contributions l ON l.contribution_id=a.contribution_id
+                WHERE a.organization_id=? ORDER BY a.order_id,a.work_record_id""",
+                (organization_id,)).fetchall()
+        else:
+            rows=[]
+            if c.execute("""SELECT 1 FROM production_payroll_attributions
+                WHERE organization_id=? LIMIT 1""",(organization_id,)).fetchone():
+                raise ValueError("Production wage attribution exists without payroll records.")
         all_contributions=c.execute("""SELECT l.contribution_id
             FROM organization_labor_contributions l
             JOIN organization_production_orders o ON o.order_id=l.order_id

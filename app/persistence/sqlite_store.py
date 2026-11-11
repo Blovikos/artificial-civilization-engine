@@ -391,6 +391,7 @@ class SQLiteStore:
                         order.order_id, work_session["worker_character_id"],
                         work_record.duration_seconds, work_session["occurred_at"],
                         f"work:{work_record.work_record_id}",
+                        paid_wage_minor=work_record.wage_paid_minor,
                     )
                     # The already-committed-in-this-transaction wage payment is
                     # attributed to the actual validated production contribution.

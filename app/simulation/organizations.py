@@ -43,6 +43,12 @@ class OrganizationEngine:
             c.execute("""CREATE TABLE IF NOT EXISTS organization_labor_contributions(
              contribution_id TEXT PRIMARY KEY,world_id TEXT NOT NULL,order_id TEXT NOT NULL,
              idempotency_key TEXT NOT NULL,contribution_json TEXT NOT NULL,UNIQUE(world_id,idempotency_key))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS organization_production_costs(
+                order_id TEXT PRIMARY KEY,world_id TEXT NOT NULL,organization_id TEXT NOT NULL,
+                output_stack_id TEXT NOT NULL UNIQUE,material_cost_minor INTEGER,
+                labor_cost_minor INTEGER,
+                CHECK(material_cost_minor IS NULL OR material_cost_minor>=0),
+                CHECK(labor_cost_minor IS NULL OR labor_cost_minor>=0))""")
 
     @staticmethod
     def _org(c, oid):
@@ -247,8 +253,16 @@ class OrganizationEngine:
             c.execute("BEGIN IMMEDIATE")
             return self.contribute_labor_in_transaction(c,order_id,character_id,duration_seconds,occurred_at,idempotency_key)
 
-    def contribute_labor_in_transaction(self,c,order_id,character_id,duration_seconds,occurred_at,idempotency_key):
-        """Credit production in the same transaction as authoritative work/payroll."""
+    def contribute_labor_in_transaction(self,c,order_id,character_id,duration_seconds,occurred_at,idempotency_key,
+                                        paid_wage_minor=None):
+        """Credit production; optional paid wage requires actual linked work record.
+
+        The calling store persists the current payroll attribution later in this
+        same transaction. Earlier attributions are already authoritative SQL.
+        Direct manual contributions lack wage provenance, never imply free labor.
+        """
+        if paid_wage_minor is not None and (type(paid_wage_minor) is not int or paid_wage_minor<0):
+            raise OrganizationError("Paid wage attribution must be a nonnegative integer.")
         if isinstance(duration_seconds,bool) or not isinstance(duration_seconds,int) or not 0<duration_seconds<=86400:
             raise OrganizationError("Labor duration must be between 1 second and 24 hours.")
         if not idempotency_key:
@@ -290,6 +304,19 @@ class OrganizationEngine:
          payload={"organization_id":o.organization_id,"order_id":order_id,"duration_seconds":duration_seconds,
           "credited_labor_seconds":credited,"completed_labor_seconds":total,"required_labor_seconds":o.required_labor_seconds}))
         if done:
+            # Every contribution (including this one) must be attributable to
+            # actual payroll before the order can have known direct labor cost.
+            attributed=c.execute("""SELECT contribution_id,paid_minor
+                FROM production_payroll_attributions WHERE order_id=?""",(order_id,)).fetchall()
+            all_contributions=c.execute("""SELECT contribution_id FROM organization_labor_contributions
+                WHERE order_id=?""",(order_id,)).fetchall()
+            linked={r["contribution_id"] for r in attributed}
+            labor_known=(paid_wage_minor is not None and
+                len(all_contributions)==len(linked)+1 and
+                all(r["contribution_id"] in linked or
+                    r["contribution_id"]==contribution.contribution_id for r in all_contributions))
+            labor_cost=sum(int(r["paid_minor"]) for r in attributed)+(
+                paid_wage_minor if paid_wage_minor is not None else 0)
             rows=c.execute("SELECT stack_id,quantity FROM organization_production_reservations WHERE order_id=?",(order_id,)).fetchall()
             output_cost=0
             cost_known=True
@@ -315,10 +342,15 @@ class OrganizationEngine:
             out=OrganizationResourceStack(world_id=o.world_id,organization_id=o.organization_id,
              location_id=f.location_id,resource_type=o.recipe.output_resource_type,name=o.recipe.output_name,
              quantity=o.recipe.output_quantity,unit=o.recipe.output_unit,
-             inventory_cost_minor=output_cost if cost_known else None,
+             inventory_cost_minor=output_cost+labor_cost if cost_known and labor_known else None,
              created_at=occurred_at,updated_at=occurred_at)
             c.execute("INSERT INTO organization_resources VALUES(?,?,?,?,?,?,?)",
              (out.stack_id,out.world_id,out.organization_id,out.location_id,out.resource_type,out.quantity,out.model_dump_json()))
+            c.execute("""INSERT INTO organization_production_costs
+                (order_id,world_id,organization_id,output_stack_id,material_cost_minor,labor_cost_minor)
+                VALUES(?,?,?,?,?,?)""",
+                (order_id,o.world_id,o.organization_id,out.stack_id,
+                 output_cost if cost_known else None,labor_cost if labor_known else None))
             self.store._insert_event(c,WorldEvent(world_id=o.world_id,event_type=EventType.ORGANIZATION_PRODUCTION_COMPLETED,
              occurred_at=occurred_at,actor_character_id=character_id,location_id=f.location_id,
              payload={"organization_id":o.organization_id,"order_id":order_id,"output_stack_id":out.stack_id,
