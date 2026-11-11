@@ -5,6 +5,7 @@ from pathlib import Path
 from app.domain.models import (
     ActionResult,
     CharacterState,
+    ConversationSession,
     MemoryEntry,
     MemorySource,
     SocialMessage,
@@ -79,6 +80,19 @@ class SQLiteStore:
                     recipient_character_id TEXT NOT NULL,
                     sent_at TEXT NOT NULL,
                     message_json TEXT NOT NULL
+                )
+            """)
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(social_messages)")}
+            if "conversation_id" not in columns:
+                connection.execute("ALTER TABLE social_messages ADD COLUMN conversation_id TEXT")
+            if "turn_number" not in columns:
+                connection.execute("ALTER TABLE social_messages ADD COLUMN turn_number INTEGER")
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS conversation_sessions (
+                    conversation_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    last_activity_at TEXT NOT NULL,
+                    session_json TEXT NOT NULL
                 )
             """)
             connection.execute("""
@@ -261,7 +275,7 @@ class SQLiteStore:
             ))
 
 
-    def commit_message(self, message: SocialMessage, recipient: CharacterState, memory: MemoryEntry) -> None:
+    def commit_message(self, message: SocialMessage, recipient: CharacterState, memory: MemoryEntry, conversation: ConversationSession | None = None) -> None:
         """Atomically persist a delivered message, recipient memory and character snapshot."""
         if message.world_id != recipient.world_id:
             raise ValueError("Message and recipient must belong to the same world.")
@@ -273,12 +287,38 @@ class SQLiteStore:
             raise ValueError("Delivered message must be stored as reported information.")
         with self._connect() as connection:
             connection.execute(
-                "INSERT INTO social_messages(message_id, world_id, sender_character_id, recipient_character_id, sent_at, message_json) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO social_messages(message_id, world_id, sender_character_id, recipient_character_id, sent_at, message_json, conversation_id, turn_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (message.message_id, message.world_id, message.sender_character_id,
                  message.recipient_character_id, message.sent_at.isoformat(), message.model_dump_json()),
             )
             self._insert_memory(connection, memory)
             self._upsert_character(connection, recipient)
+            if conversation is not None:
+                connection.execute(
+                    """INSERT INTO conversation_sessions(conversation_id, world_id, last_activity_at, session_json)
+                    VALUES (?, ?, ?, ?) ON CONFLICT(conversation_id) DO UPDATE SET
+                    last_activity_at=excluded.last_activity_at, session_json=excluded.session_json""",
+                    (conversation.conversation_id, conversation.world_id,
+                     conversation.last_activity_at.isoformat(), conversation.model_dump_json()),
+                )
+
+    def save_conversation(self, conversation: ConversationSession) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO conversation_sessions(conversation_id, world_id, last_activity_at, session_json) VALUES (?, ?, ?, ?)",
+                (conversation.conversation_id, conversation.world_id, conversation.last_activity_at.isoformat(), conversation.model_dump_json()),
+            )
+
+    def load_conversation(self, conversation_id: str) -> ConversationSession | None:
+        with self._connect() as connection:
+            row = connection.execute("SELECT session_json FROM conversation_sessions WHERE conversation_id=?", (conversation_id,)).fetchone()
+        return None if row is None else ConversationSession.model_validate_json(row["session_json"])
+
+    def list_conversation_messages(self, conversation_id: str) -> list[SocialMessage]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT message_json FROM social_messages WHERE conversation_id=? ORDER BY turn_number, sent_at, message_id", (conversation_id,)).fetchall()
+        return [SocialMessage.model_validate_json(row["message_json"]) for row in rows]
+
 
     def list_messages(self, character_id: str) -> list[SocialMessage]:
         with self._connect() as connection:
