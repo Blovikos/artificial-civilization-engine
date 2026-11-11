@@ -10,6 +10,7 @@ from app.simulation.ownership_response import (
     OwnershipResponseScheduleResult,
     OwnershipResponseScheduler,
 )
+from app.simulation.production import ProductionEngine, ProductionOrder
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,7 @@ class WorldTickResult:
     ownership_response_results: list[OwnershipResponseScheduleResult] = field(default_factory=list)
     social_mobility_results: list[SocialMobilityResult] = field(default_factory=list)
     daily_activity_results: list[DailyActivityResult] = field(default_factory=list)
+    production_results: list[ProductionOrder] = field(default_factory=list)
 
 
 class WorldSimulationScheduler:
@@ -32,12 +34,14 @@ class WorldSimulationScheduler:
         ownership_response_scheduler: OwnershipResponseScheduler | None = None,
         social_mobility_scheduler: SocialMobilityScheduler | None = None,
         daily_activity_scheduler: DailyActivityScheduler | None = None,
+        production_engine: ProductionEngine | None = None,
     ):
         self.engine = engine
         self.social_scheduler = social_scheduler
         self.ownership_response_scheduler = ownership_response_scheduler
         self.social_mobility_scheduler = social_mobility_scheduler
         self.daily_activity_scheduler = daily_activity_scheduler
+        self.production_engine = production_engine
         self._next_character_id_by_world: dict[str, str | None] = {}
         self._loaded_world_ids: set[str] = set()
 
@@ -60,6 +64,7 @@ class WorldSimulationScheduler:
             index = next(i for i, item in enumerate(ordered) if item.character_id == next_character_id)
             actor = ordered[index]
         next_cursor = ordered[(ordered.index(actor) + 1) % len(ordered)].character_id
+        previous_simulation_time = world.simulation_time
         step = self.engine.step(
             world, actor, world_characters=characters,
             scheduler_next_character_id=next_cursor,
@@ -78,6 +83,15 @@ class WorldSimulationScheduler:
             self.daily_activity_scheduler.run_cycle(world, characters)
             if self.daily_activity_scheduler else []
         )
+        production_results = []
+        if self.production_engine is not None:
+            elapsed_seconds = int((world.simulation_time - previous_simulation_time).total_seconds())
+            if elapsed_seconds > 0:
+                production_results = self.production_engine.advance_world(
+                    world.world_id, elapsed_seconds, world.simulation_time,
+                    f"world-tick:{world.simulation_tick}",
+                )
         return WorldTickResult(
-            actor.character_id, step, social, ownership_responses, mobility, daily_activities
+            actor.character_id, step, social, ownership_responses, mobility,
+            daily_activities, production_results
         )
