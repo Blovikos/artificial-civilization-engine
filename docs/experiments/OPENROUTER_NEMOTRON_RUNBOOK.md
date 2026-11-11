@@ -1,0 +1,68 @@
+# Running ACE's civilization experiment with OpenRouter (Nemotron)
+
+The runtime has two **explicitly selected** modes: offline deterministic decisions (default) and optional network decisions from NVIDIA Nemotron via OpenRouter. No secret is stored in the repository, logs, SQLite world data, or output manifests.
+
+## Install
+
+```bash
+python -m pip install -e ".[dev,llm]"
+```
+
+Create an OpenRouter API key in your own OpenRouter account. Set it as an environment variable; never commit it, paste it in an issue/PR, or add it to a CLI argument.
+
+PowerShell:
+
+```powershell
+$env:OPENROUTER_API_KEY = "YOUR_ACTUAL_OPENROUTER_API_KEY"
+```
+
+Bash:
+
+```bash
+export OPENROUTER_API_KEY="YOUR_ACTUAL_OPENROUTER_API_KEY"
+```
+
+The string `apishka` in the supplied example is only a placeholder and is rejected as a key.
+
+## Run locally
+
+Start with a no-cost, no-network, small deterministic experiment:
+
+```bash
+python -m app.experiments.civilization --days 2 --residents 6 --enterprises 3 --ticks-per-day 2 --database data/ace-smoke.sqlite3 --output data/ace-smoke-report
+```
+
+Then a fresh longer experiment (different output/database paths):
+
+```bash
+python -m app.experiments.civilization --days 90 --residents 40 --enterprises 8 --ticks-per-day 12 --database data/ace-90d.sqlite3 --output data/ace-90d-report
+```
+
+Finally enable explicitly budgeted real OpenRouter decisions:
+
+```bash
+python -m app.experiments.civilization --days 2 --residents 6 --enterprises 3 --ticks-per-day 2 --provider openrouter --llm-max-calls 3 --llm-max-tokens 10000 --database data/ace-llm.sqlite3 --output data/ace-llm-report
+```
+
+If a previous database exists, choose a new path; the runner refuses to overwrite a previous experiment.
+
+## Model request contract
+
+- OpenAI-compatible endpoint: `https://openrouter.ai/api/v1`
+- Model: `nvidia/nemotron-3.5-super-vl:free`
+- Provider constraint: `{"only":["nvidia"],"allow_fallbacks":false}`
+- Reasoning: `{"enabled":true}`
+- `reasoning_details`, when returned, are passed unchanged in the subsequent message for **that same organization's** transient reasoning conversation.
+- All proposals are parsed as `EnterpriseDecision` then revalidated against ACE's state via `EnterpriseEngine`; model responses cannot mutate the authoritative world.
+- Requests receive only the bounded existing `EnterpriseRequest` (not other characters' private memories).
+- `--llm-max-calls` and `--llm-max-tokens` cap attempted requests and *reported* token consumption. A failed request still counts toward the call budget. Token usage is reported by the provider; if unavailable, the token budget is treated as exhausted. Calls may exceed the remaining token allowance because actual usage is only known after the response.
+- Reasoning history is **ephemeral**, capped to one preceding exchange per organization, and not saved through process restarts.
+- Free access may be rate-limited, revoked or temporarily unavailable. A network failure is not proof of a faulty simulator.
+
+## Metrics and limits
+
+The runner creates `manifest.json` and `daily_metrics.csv`, and restarts from SQLite halfway through the simulated run. A daily independent audit checks all transaction ledgers balance, all non-system accounts are nonnegative, and that money and initial resource endowments are conserved in this deliberately **no-production** initial scenario. The official GitHub Actions workflow runs only offline two-day smoke experiments on Python 3.11 and 3.12 and uploads metrics.
+
+**This is the first *executable foundation* of a civilization integration experiment, not proof of a self-sustaining 90-day civilization:** the scenario instantiates a real persistent three-settlement world with organizations and local market decisions, but it does not yet run a full wage-dependent production cycle, realistic population replenishment, dynamic price competition, interfirm transport staffing, or complete social schedules within the harness. The detailed larger protocol remains in `docs/experiments/CIVILIZATION_INTEGRATION_EXPERIMENT_V1.md`. A 90-day CLI run requires an explicit execution outside the CI smoke run.
+
+OpenRouter endpoint availability and usage policies are external; the free label is not an unlimited request entitlement.

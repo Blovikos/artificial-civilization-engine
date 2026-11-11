@@ -28,3 +28,8 @@ Unit and integration tests prove specific rules, not that a small civilization c
 
 ## Current state
 This is a proposed protocol, **not** a claim that a 90-day world was run. The first automated smoke harness should be implemented after remote freight and financial obligations are stable, with scenario, baseline metrics and performance budgets established before any broad scaling.
+
+
+## First executable slice
+
+The runnable CLI in `app/experiments/civilization.py` implements seeded three-settlement initialization, stock/currency conservation audits, middle-of-run persistence restart, daily metrics and an opt-in bounded enterprise provider using OpenRouter Nemotron. The default offline CI smoke covers a small scenario. This does not yet cover the complete full-community agent/labor/production causal experiment specified above. See `OPENROUTER_NEMOTRON_RUNBOOK.md` for setup and modes.
