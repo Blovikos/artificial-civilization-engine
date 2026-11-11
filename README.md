@@ -8,9 +8,9 @@ The developer defines the initial conditions and the rules of the world. The dev
 
 ## Project status
 
-**Stage:** First vertical slice / early prototype  
+**Stage:** First vertical slice with basic needs-driven action selection / early prototype  
 **Version:** 0.1  
-**Implementation status:** Deterministic perception → memory → decision → validation → action → persistence loop implemented; LLM integration not yet added
+**Implementation status:** Deterministic perception → memory → needs-aware decision → validation → action → persistence loop implemented; LLM integration not yet added
 
 This repository deliberately starts with a narrow technical foundation. The first prototype is an experiment, not a reduction of the long-term vision.
 
