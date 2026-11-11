@@ -65,6 +65,7 @@ class EventType(str, Enum):
     OWNERSHIP_REQUEST_DECLINED = "social.ownership_request_declined"
     RELATIONSHIP_UPDATED = "social.relationship_updated"
     SOCIAL_INTERACTION_RECORDED = "social.interaction_recorded"
+    SOCIAL_CONFLICT_IDENTIFIED = "social.conflict_identified"
 
 
 class Location(ACEModel):
@@ -102,6 +103,49 @@ class OwnershipRequest(ACEModel):
     resolved_at: datetime | None = None
     response_note: str = ""
 
+
+class SocialConflictStatus(str, Enum):
+    ACTIVE = "active"
+    RESOLVED = "resolved"
+    ABANDONED = "abandoned"
+
+
+class ConflictPerspective(ACEModel):
+    """One participant's private interpretation of a shared conflict episode."""
+
+    participant_character_id: str
+    perceives_conflict: bool
+    perceived_severity: float = Field(default=0.0, ge=0.0, le=1.0)
+    stance: str = Field(default="", max_length=500)
+    private_note: str = Field(default="", max_length=500)
+
+
+class SocialConflict(ACEModel):
+    """A conflict episode identified by at least one participant."""
+
+    conflict_id: str = Field(default_factory=new_id)
+    world_id: str
+    participant_ids: list[str] = Field(min_length=2)
+    trigger_event_id: str
+    interaction_id: str
+    interaction_kind: str
+    topic: str = Field(default="", max_length=300)
+    status: SocialConflictStatus = SocialConflictStatus.ACTIVE
+    perspectives: dict[str, ConflictPerspective]
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+    resolved_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_participants_and_perspectives(self):
+        if len(self.participant_ids) != len(set(self.participant_ids)):
+            raise ValueError("Conflict participant IDs must be unique.")
+        if set(self.perspectives) != set(self.participant_ids):
+            raise ValueError("Conflict perspectives must match participants exactly.")
+        for participant_id, perspective in self.perspectives.items():
+            if perspective.participant_character_id != participant_id:
+                raise ValueError("Conflict perspective key and participant ID must match.")
+        return self
 
 class WorldState(ACEModel):
     world_id: str = Field(default_factory=new_id)
