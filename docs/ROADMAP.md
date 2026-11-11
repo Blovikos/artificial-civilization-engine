@@ -188,3 +188,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [x] Direct labor capitalization and conservative limited operating contribution (PR #26, Actions 43104784262 Python 3.11/3.12 successful). Completed orders close direct material and truly paid wages to one inventory cost; unknown contributions stay unknown. See [specification](specifications/DIRECT_LABOR_CAPITALIZATION_V1.md).
 
 - [x] Finite regenerative world sources with daily ledgered ecological replenishment, authorized local extraction and offline 30-day paid-work/retail conservation trial (PR #27, Python 3.11/3.12 CI #43106322526 succeeded). [Specification](specifications/RENEWABLE_LOCAL_INPUTS_AND_30DAY_ECONOMY_V1.md).
+
+- [x] Two independent 30-day renewable-input wage/household trial seeds (77/88) succeeded on GitHub Actions Python 3.11 and 3.12: **90 paid orders + 90 completed work sessions** per seed, monetary conservation. [Detailed report](experiments/ANALYSIS_RENEWABLE_30DAY_SEEDS77_88.md). Not a proof of autonomously profitable long-run economics.
