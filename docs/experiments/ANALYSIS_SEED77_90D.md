@@ -43,3 +43,8 @@ The original scenario contains finite initial raw material without autonomous re
 5. Do not escalate to expensive 90-day LLM experiments until both time semantics and structured model response reliability are verified. Real provider execution uses GitHub Actions secret only and must be manually dispatched.
 
 This document is a historical analysis of completed run `43018162273`. Future results must not silently overwrite or reinterpret its recorded duration.
+
+
+## Controlled live rollout
+
+To run exactly one limited real-provider comparison without relying on the workflow-dispatch API, the merged workflow recognizes one specifically named trigger marker on `main`, `.github/experiment-triggers/civilization-nemotron-seed77-v1.txt`. Ordinary commits do not match this path. The one-shot trigger uses seed 77, 7 authoritative virtual days, five maximum API attempts and at most 40,000 reported tokens; the manual workflow remains available with selectable 3/5/10 attempts. The marker must not be added until branch CI passes and main includes the updated workflow. Adding it is an actual live-network action; report success only after that Actions run finishes.
