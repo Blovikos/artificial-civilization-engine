@@ -151,3 +151,8 @@ Direct messages can be grouped into persistent, location-bounded sessions. Sessi
 ## Dialogue cognition interface
 
 A provider-independent dialogue interface now lets a replaceable cognitive provider choose to initiate a conversation, reply within an active session, or take no action. Requests are grounded in the acting inhabitant's own bounded memories and recent session context; candidate data does not expose other inhabitants' private state. The interface is not yet connected to a production LLM or an autonomous world scheduler. See [Dialogue Cognition Interface v0](docs/specifications/DIALOGUE_COGNITION_INTERFACE_V0.md).
+
+
+## Autonomous social scheduling
+
+Inhabitants can receive periodic, persisted opportunities to consider social contact. The scheduler discovers co-located candidates, prioritizes an active conversation when its latest turn is addressed to the inhabitant, and delegates the choice to the replaceable dialogue provider. A character can still choose not to speak. The application runner must currently invoke the scheduler as simulation time advances. See [Autonomous Social Scheduling v0](docs/specifications/AUTONOMOUS_SOCIAL_SCHEDULING_V0.md).
