@@ -91,3 +91,7 @@ When a live run fails, read the failed step and the uploaded `manifest.json` fil
 - `budget_exhausted`: configured attempt/token cap reached.
 
 No request/response bodies, reasoning payloads, model prompts or credentials are included in the diagnostics. The workflow remains manual-only; after CI passes on the fix, retry with `max_calls=3` to allow limited alternate opportunities, subject to the endpoint's rate limits. A successful run proves at least one structurally validated model response, not economic success.
+
+
+## Structured output reliability
+On November 11, 2026, live Actions run `43014845256` succeeded with 2 OpenRouter calls and 1,757 reported tokens. There was one validated `no_action` response and one invalid JSON response. The provider now accepts one JSON object or a complete `json` fence and may make at most one optional **format-only** repair request, respecting the same API-call and token ceilings. Repairs contain only the public enterprise request and do not resend invalid replies or private reasoning. No HTTP/network retry is introduced. The report includes `model_format_retry_attempts`, `model_failed_format_attempts`, and `model_recovered_format_errors`; a valid `no_action` is not equivalent to an executed economic action. See [LLM Decision Reliability v1](../specifications/LLM_DECISION_RELIABILITY_V1.md).
