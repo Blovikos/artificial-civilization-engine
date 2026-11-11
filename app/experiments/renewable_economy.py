@@ -196,7 +196,11 @@ def main():
     print(json.dumps({"seed":report["seed"],"days":report["days"],
         "paid_orders":sum(d["paid_orders"] for d in report["daily"]),
         "work_completed":sum(d["work_completed"] for d in report["daily"]),
-        "money_conserved":report["money_conserved"]},indent=2))
+        "money_conserved":report["money_conserved"],
+        "unfulfilled_orders":sum(d["unfulfilled_household_orders"] for d in report["daily"]),
+        "skipped_extraction":sum(d["skipped_extraction"] for d in report["daily"]),
+        "regeneration_per_day":report["regeneration_per_day"],
+        "adaptive":report["adaptive"]},indent=2))
 
 
 if __name__=="__main__":
