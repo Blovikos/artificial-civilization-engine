@@ -59,6 +59,10 @@ class EventType(str, Enum):
     PHYSICAL_ADAPTATION_UPDATED = "biology.physical_adaptation_updated"
     OBJECT_CLAIMED = "world.object_claimed"
     OBJECT_TRANSFERRED = "world.object_transferred"
+    OWNERSHIP_REQUEST_CREATED = "social.ownership_request_created"
+    OWNERSHIP_REQUEST_RECEIVED = "social.ownership_request_received"
+    OWNERSHIP_REQUEST_ACCEPTED = "social.ownership_request_accepted"
+    OWNERSHIP_REQUEST_DECLINED = "social.ownership_request_declined"
 
 
 class Location(ACEModel):
@@ -75,6 +79,26 @@ class WorldObject(ACEModel):
     location_id: str
     owner_character_id: str | None = None
     properties: dict[str, Any] = Field(default_factory=dict)
+
+
+class OwnershipRequestStatus(str, Enum):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    DECLINED = "declined"
+
+
+class OwnershipRequest(ACEModel):
+    """A co-located request for the current owner to voluntarily transfer an object."""
+
+    request_id: str = Field(default_factory=new_id)
+    world_id: str
+    object_id: str
+    requester_character_id: str
+    owner_character_id: str
+    status: OwnershipRequestStatus = OwnershipRequestStatus.PENDING
+    created_at: datetime = Field(default_factory=utc_now)
+    resolved_at: datetime | None = None
+    response_note: str = ""
 
 
 class WorldState(ACEModel):
