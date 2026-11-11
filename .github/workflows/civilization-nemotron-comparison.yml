@@ -1,4 +1,4 @@
-name: Civilization v2 Nemotron comparison (manual or one-shot)
+name: Civilization v2 Nemotron 3 Ultra comparison (manual or one-shot)
 
 on:
   # One-time explicit rollout marker. Other main pushes cannot call OpenRouter.
@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   integrated-comparison:
-    name: 7-day baseline vs Nemotron (Python 3.11)
+    name: 7-day baseline vs Nemotron 3 Ultra (Python 3.11)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

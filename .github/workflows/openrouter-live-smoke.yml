@@ -1,4 +1,4 @@
-name: OpenRouter Nemotron live smoke (manual)
+name: OpenRouter Nemotron 3 Ultra live smoke (manual)
 
 on:
   workflow_dispatch:
@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   nemotron-live-smoke:
-    name: Nemotron live smoke (Python 3.11)
+    name: Nemotron 3 Ultra live smoke (Python 3.11)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

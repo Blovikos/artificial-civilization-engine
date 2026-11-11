@@ -49,9 +49,9 @@ If a previous database exists, choose a new path; the runner refuses to overwrit
 ## Model request contract
 
 - OpenAI-compatible endpoint: `https://openrouter.ai/api/v1`
-- Model: `nvidia/nemotron-3.5-super-vl:free`
+- Model (default as of November 11, 2026): `nvidia/nemotron-3-ultra-550b-a55b:free`
 - Provider constraint: `{"only":["nvidia"],"allow_fallbacks":false}`
-- Reasoning: `{"enabled":true}`
+- Reasoning: `{"enabled":true,"max_tokens":512}` (capped within the 2,048-token completion budget)
 - `reasoning_details`, when returned, are passed unchanged in the subsequent message for **that same organization's** transient reasoning conversation.
 - All proposals are parsed as `EnterpriseDecision` then revalidated against ACE's state via `EnterpriseEngine`; model responses cannot mutate the authoritative world.
 - Requests receive only the bounded existing `EnterpriseRequest` (not other characters' private memories).
@@ -95,3 +95,12 @@ No request/response bodies, reasoning payloads, model prompts or credentials are
 
 ## Structured output reliability
 On November 11, 2026, live Actions run `43014845256` succeeded with 2 OpenRouter calls and 1,757 reported tokens. There was one validated `no_action` response and one invalid JSON response. The provider now accepts one JSON object or a complete `json` fence and may make at most one optional **format-only** repair request, respecting the same API-call and token ceilings. Repairs contain only the public enterprise request and do not resend invalid replies or private reasoning. No HTTP/network retry is introduced. The report includes `model_format_retry_attempts`, `model_failed_format_attempts`, and `model_recovered_format_errors`; a valid `no_action` is not equivalent to an executed economic action. See [LLM Decision Reliability v1](../specifications/LLM_DECISION_RELIABILITY_V1.md).
+
+
+## Model change — Nemotron 3 Ultra free (2026-11-11)
+
+ACE now defaults to `nvidia/nemotron-3-ultra-550b-a55b:free` for every `--provider openrouter` experiment and both secret-backed manual Actions workflows. The previous `nvidia/nemotron-3.5-super-vl:free` inference results (including runs `43014845256` and `43020397706`) are **historical Super VL measurements**, not Ultra benchmarks. The manifest now records `provider_model` for future reproducibility.
+
+The OpenRouter model directory confirms this is a free, text-in/text-out, NVIDIA-served reasoning model. Its endpoint currently supports tool calling, but **does not enforce `response_format`**, so ACE retains its strict JSON parsing, bounded format-only repair and authoritative enterprise validation. The free endpoint has request limits and is not guaranteed to remain available. We retain the NVIDIA-only, no-fallback routing policy, existing 60-second SDK timeout, 2,048 completion-token ceiling, 512 reasoning-token ceiling and explicit call/token caps until real Ultra smoke evidence suggests adjustment. No API call is performed by PR CI or merely by changing the default.
+
+The OpenRouter API key remains unchanged and must not be logged. [New Ultra free model page](https://openrouter.ai/nvidia/nemotron-3-ultra-550b-a55b:free).

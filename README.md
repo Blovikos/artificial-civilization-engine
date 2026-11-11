@@ -336,3 +336,8 @@ The integrated experiment now explicitly seeds finite public food/water at the t
 
 
 **Measured livelihood field result (seed 77):** a seven-day finite-food/water scenario completed 16 paid production orders versus 8 in the earlier unprovisioned scenario, while recorded worker absence dropped from 44 to zero. There were still **zero commute attempts**, and manager absence became the main remaining work constraint. These are scenario results, not proof of a self-sustaining economy. [Read the paired field report](docs/experiments/ANALYSIS_LIVELIHOOD_SEED77_7D.md).
+
+
+### Default OpenRouter model — Nemotron 3 Ultra (free)
+
+As of November 11, 2026, ACE's optional OpenRouter integration defaults to `nvidia/nemotron-3-ultra-550b-a55b:free` rather than the historical Nemotron 3.5 Super VL model. The provider adapter stays replaceable and offline CI never calls external models. The model ID is recorded in experiment manifests; earlier smoke results continue to refer to the old model. See the [OpenRouter runbook](docs/experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
