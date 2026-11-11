@@ -66,11 +66,7 @@ class KnowledgeEngine:
 
 
 class BeliefEngine:
-    """Maintains narrowly scoped beliefs grounded in direct observations.
-
-    This baseline does not interpret natural-language descriptions or invent
-    causal explanations. It records only explicit, traceable observations.
-    """
+    """Maintains evidence-grounded beliefs and revises current-location claims."""
 
     def record_observation(
         self,
@@ -88,11 +84,17 @@ class BeliefEngine:
         events: list[WorldEvent] = []
         for object_id in observation.visible_object_ids:
             statement = (
-                f"Object '{object_id}' was observed in location "
+                f"Object '{object_id}' is currently located in "
                 f"'{observation.location_id}'."
             )
             belief = next(
-                (item for item in character.beliefs if item.statement == statement),
+                (
+                    item for item in character.beliefs
+                    if item.subject_id == object_id
+                    and item.predicate == "current_location"
+                    and item.object_value == observation.location_id
+                    and item.is_current
+                ),
                 None,
             )
             if belief is None:
@@ -103,7 +105,36 @@ class BeliefEngine:
                     formed_at=observation.observed_at,
                     last_updated_at=observation.observed_at,
                     evidence_count=1,
+                    subject_id=object_id,
+                    predicate="current_location",
+                    object_value=observation.location_id,
                 )
+                for previous in character.beliefs:
+                    if (
+                        previous.is_current
+                        and previous.subject_id == object_id
+                        and previous.predicate == "current_location"
+                        and previous.object_value != observation.location_id
+                    ):
+                        previous.is_current = False
+                        previous.superseded_by_belief_id = belief.belief_id
+                        previous.last_updated_at = observation.observed_at
+                        events.append(WorldEvent(
+                            world_id=observation.world_id,
+                            event_type=EventType.BELIEF_SUPERSEDED,
+                            actor_character_id=character.character_id,
+                            occurred_at=observation.observed_at,
+                            location_id=observation.location_id,
+                            payload={
+                                "belief_id": previous.belief_id,
+                                "superseded_by_belief_id": belief.belief_id,
+                                "subject_id": object_id,
+                                "predicate": "current_location",
+                                "previous_value": previous.object_value,
+                                "new_value": observation.location_id,
+                                "evidence_memory_id": memory.memory_id,
+                            },
+                        ))
                 character.beliefs.append(belief)
                 event_type = EventType.BELIEF_CREATED
             else:
@@ -124,9 +155,13 @@ class BeliefEngine:
                 payload={
                     "belief_id": belief.belief_id,
                     "statement": belief.statement,
+                    "subject_id": belief.subject_id,
+                    "predicate": belief.predicate,
+                    "object_value": belief.object_value,
                     "evidence_memory_id": memory.memory_id,
                     "evidence_count": belief.evidence_count,
                     "confidence": belief.confidence,
+                    "is_current": belief.is_current,
                 },
             ))
         return events
