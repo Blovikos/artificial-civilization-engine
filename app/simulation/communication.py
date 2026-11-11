@@ -359,7 +359,7 @@ class CommunicationEngine:
     def send_turn(
         self, conversation_id: str, sender: CharacterState, recipient: CharacterState,
         content: str, *, message_id: str | None = None,
-        source_motivation_id: str | None = None,
+        source_motivation_id: str | None = None, occurred_at=None,
     ) -> MessageDelivery:
         session = self.store.load_conversation(conversation_id)
         if session is None or not session.is_active:
@@ -372,9 +372,9 @@ class CommunicationEngine:
             raise CommunicationError("Conversation participants must remain at its location.")
         updated = session.model_copy(deep=True)
         updated.turn_count += 1
-        updated.last_activity_at = utc_now()
+        updated.last_activity_at = occurred_at or utc_now()
         return self.send(
-            sender, recipient, content, message_id=message_id,
+            sender, recipient, content, message_id=message_id, occurred_at=occurred_at,
             conversation_id=conversation_id, turn_number=updated.turn_count,
             conversation=updated, source_motivation_id=source_motivation_id,
         )
