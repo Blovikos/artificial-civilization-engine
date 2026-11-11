@@ -70,3 +70,8 @@ The current prototype uses a deterministic virtual clock. Each successfully comm
 ## Action durations
 
 Actions can consume different amounts of virtual time. Route-specific movement durations are configured in location properties. See [Action Duration v0](docs/specifications/ACTION_DURATION_V0.md).
+
+
+## Physiological needs
+
+The prototype tracks simplified hunger, thirst and energy values that change with simulated action duration. See [Physiological Needs v0](docs/specifications/PHYSIOLOGICAL_NEEDS_V0.md).
