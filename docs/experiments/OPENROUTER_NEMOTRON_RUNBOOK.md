@@ -74,3 +74,20 @@ Repository Settings → Secrets and variables → Actions must contain `OPENROUT
 The `OpenRouter Nemotron live smoke (manual)` workflow is exclusively `workflow_dispatch`, not PR- or push-triggered. Go to **Actions → OpenRouter Nemotron live smoke (manual) → Run workflow**, choose `main`, and use `max_calls=1` first. The workflow uses the scoped secret only during the model call, restricts to the exact NVIDIA free model/provider, and publishes only daily CSV/manifest metrics (never SQLite, model output, prompts, reasoning_details or the key). It fails if every LLM proposal is rejected, so a green run proves at least one parseable, validated provider response—not necessarily a successful economic action. It remains subject to free endpoint availability and rate limits.
 
 CI still runs independent tests on Python 3.11/3.12 without external API calls. Do not consider the live test executed until the manually dispatched Actions run completes successfully.
+
+
+## Live smoke failure diagnosis
+
+The first manual smoke on November 11, 2026 (Actions run `43013554821`) confirmed the repository secret was available but ended with zero validated decisions. The initial scheduler hid all provider `ValueError` details, so that log **cannot distinguish** HTTP errors, malformed replies or reasoning exhausting the output limit. It is not evidence of a bad key. The corrected adapter increases the output cap to 2,048 tokens, caps reasoning at 512, and records **only sanitized diagnostic codes**.
+
+When a live run fails, read the failed step and the uploaded `manifest.json` file's `enterprise_rejection_codes` and `provider_calls`:
+- `http_401` / `http_403`: credential or permission problem (do not print the key);
+- `http_429`: rate limit/quota for the free endpoint;
+- `http_400` / `http_422`: provider rejected a request setting;
+- `transport_error`: connection or timeout, with raw exception suppressed;
+- `output_limit_reached`: reasoning used the available completion budget;
+- `empty_content` / `invalid_json_decision`: reply lacked a parseable structured decision;
+- `domain_rejection`: valid proposal could not pass authoritative world validation;
+- `budget_exhausted`: configured attempt/token cap reached.
+
+No request/response bodies, reasoning payloads, model prompts or credentials are included in the diagnostics. The workflow remains manual-only; after CI passes on the fix, retry with `max_calls=3` to allow limited alternate opportunities, subject to the endpoint's rate limits. A successful run proves at least one structurally validated model response, not economic success.
