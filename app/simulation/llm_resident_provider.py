@@ -43,6 +43,33 @@ _GUIDANCE = {
 }
 
 
+def _plausible_choice(request, decision) -> bool:
+    """Syntactic validity alone is not an executable local opportunity."""
+    if isinstance(request, WorkOpportunity):
+        return decision.action != "work" or (
+            request.location_id == request.workplace_location_id
+            and request.energy >= 0.2 and request.hunger <= 0.9)
+    if isinstance(request, HarvestOpportunity):
+        return decision.quantity <= request.available_quantity
+    if isinstance(request, HouseholdRequest):
+        if decision.action == "no_action":
+            return True
+        if decision.action == "eat":
+            return (request.opportunity == "meal" and request.hunger >= 0.4
+                    and request.owned_paid_flour > 0)
+        return (request.opportunity == "purchase" and any(
+            offer.offer_id == decision.offer_id
+            and offer.location_id == request.location_id
+            and offer.resource_type == "flour"
+            and offer.unit == "units"
+            and offer.remaining_quantity > 0
+            and offer.unit_price_minor <= request.wallet_minor
+            for offer in request.offers))
+    if isinstance(request, RecoveryRequest):
+        return decision.action != "eat" or decision.object_id in request.visible_public_food_ids
+    return False
+
+
 class RouterAIResidentProvider:
     """One shared paid-call budget across residents and decision modalities.
 
@@ -110,6 +137,8 @@ class RouterAIResidentProvider:
             if not isinstance(payload, dict) or not set(payload).issubset(choice_type.model_fields):
                 raise ValueError("Invalid resident decision fields.")
             decision = choice_type.model_validate(payload)
+            if not _plausible_choice(request, decision):
+                raise ValueError("Resident proposal violates its own visible opportunity.")
             # A valid proposed choice still has no world authority: the
             # existing scheduler must validate and execute it.
             self.accepted[kind] += 1
