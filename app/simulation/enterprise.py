@@ -525,11 +525,18 @@ class EnterpriseEngine:
         from app.simulation.enterprise_debt_exposure import own_debt_exposure
         with self.store._connect() as c:
             own_debt=own_debt_exposure(c,org.world_id,organization_id,occurred_at)
+        from app.simulation.enterprise_production_continuity import ProductionContinuityEngine
+        with self.store._connect() as c:
+            continuity=ProductionContinuityEngine._status(
+                c,org.world_id,organization_id,occurred_at)
         request=EnterpriseRequest(organization_id=organization_id,manager_character_id=manager_character_id,
             location_id=location_id,simulation_time=occurred_at,currency=org.currency,
             treasury_balance_minor=balance,organization_status=org.status.value,
             own_debt_exposure={key:value for key,value in own_debt.model_dump().items()
                                if key not in ('world_id','organization_id','currency')},
+            own_production_continuity={
+                key:value for key,value in continuity.model_dump().items()
+                if key not in ('world_id','organization_id')},
             resources=visible_stocks,
             local_offers=visible_offers,active_orders=[o.order_id for o in active_orders],
             facility_ids=[row["facility_id"] for row in self._facilities(organization_id,location_id)],
@@ -543,6 +550,13 @@ class EnterpriseEngine:
         decision=EnterpriseDecision.model_validate(provider.decide(request))
         if decision.action=="no_action":
             return None
+        if decision.action in ("pause_production","resume_production"):
+            from app.simulation.enterprise_production_continuity import ProductionContinuityEngine
+            reason=decision.production_policy_reason or decision.rationale
+            return ProductionContinuityEngine(self.store).set_paused(
+                org.world_id,organization_id,manager_character_id,
+                decision.action=="pause_production",reason,occurred_at,
+                f"enterprise-decision:{idempotency_key}")
         if decision.action=="cancel":
             if not decision.offer_id:
                 raise EnterpriseError("Cancellation requires own offer ID.",code="missing_offer_id")
