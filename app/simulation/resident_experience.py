@@ -1,0 +1,145 @@
+"""Replay-safe, actor-owned economic experience and evidence-derived intentions.
+
+Only previously committed per-actor outcome journals become memories.
+This module cannot alter physical state, money, inventory or employment.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import NAMESPACE_URL, uuid5
+
+from app.domain.models import MemoryEntry, MemorySource
+from app.persistence.sqlite_store import SQLiteStore
+
+
+# Completed outcomes only; never treat a proposal as real-world success.
+_OUTCOMES = {
+    "bought": ("Purchased one local food unit with own funds.", ("food", "purchase", "success")),
+    "ate": ("Consumed personally owned food.", ("food", "meal", "success")),
+    "rejected": ("A local food purchase was rejected.", ("food", "purchase", "rejected")),
+    "invalid_offer": ("An attempted local offer was unavailable.", ("food", "purchase", "unavailable")),
+    "no_food": ("Could not consume personally owned food.", ("food", "meal", "unavailable")),
+    "saved_for_morning": ("Deferred personally owned food until morning.", ("food", "reserve")),
+    "slept": ("Rested for real elapsed time.", ("recovery", "sleep", "success")),
+    "harvested": ("Harvested resources from a personally known local source.", ("harvest", "success")),
+}
+# Intentions are private heuristics from verified experience, never physical facts.
+_FOCUS = {
+    "food": "Maintain local access to paid food using available personal resources.",
+    "recovery": "Balance physical recovery with future voluntary activity.",
+    "harvest": "Review accessible local resources before another extraction.",
+}
+
+
+class ResidentExperienceEngine:
+    def __init__(self, store: SQLiteStore):
+        self.store = store
+
+    def record_day(self, world_id: str, day: int, at: datetime,
+                   actor_ids: list[str]) -> int:
+        """Materialize at most one memory per committed journal result, atomically.
+
+        Restart/replay uses deterministic IDs and INSERT OR IGNORE. Never record
+        uncommitted proposals; never create records for an unknown world actor.
+        """
+        if not world_id or type(day) is not int or day < 0 or not isinstance(at, datetime):
+            raise ValueError("Invalid resident experience checkpoint.")
+        if len(actor_ids) != len(set(actor_ids)):
+            raise ValueError("Duplicate resident experience participants.")
+        inserted = 0
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            for cid in sorted(actor_ids):
+                row = c.execute(
+                    "SELECT 1 FROM character_snapshots WHERE world_id=? AND character_id=?",
+                    (world_id, cid),
+                ).fetchone()
+                if row is None:
+                    raise ValueError("Resident experience requires a real world actor.")
+                streams = [
+                    ("household_choice_outcomes", "status", "character_id", "household"),
+                    ("daily_recovery_decisions", "decision", "actor_id", "recovery"),
+                    ("individual_harvest_decisions", "status", "actor_id", "harvest"),
+                ]
+                for table, value_col, actor_col, kind in streams:
+                    if not c.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                        (table,),
+                    ).fetchone():
+                        continue
+                    results = c.execute(
+                        f"SELECT {value_col} AS status FROM {table} "
+                        f"WHERE world_id=? AND {actor_col}=? AND local_day=?",
+                        (world_id, cid, day),
+                    ).fetchall()
+                    for outcome in results:
+                        status = outcome["status"]
+                        if status not in _OUTCOMES:
+                            continue
+                        # Never confuse a recovery "ate" with a purchase: use
+                        # distinct causal source keys even if text is identical.
+                        content, tags = _OUTCOMES[status]
+                        if kind == "harvest" and status != "harvested":
+                            continue
+                        if kind == "household" and status not in (
+                            "bought", "ate", "rejected", "invalid_offer",
+                            "no_food", "saved_for_morning",
+                        ):
+                            continue
+                        if kind == "recovery" and status not in ("slept", "ate"):
+                            continue
+                        key = f"ace:resident-experience:{world_id}:{cid}:{day}:{kind}:{status}"
+                        memory = MemoryEntry(
+                            memory_id=str(uuid5(NAMESPACE_URL, key)),
+                            character_id=cid, source=MemorySource.EXPERIENCED,
+                            content=content, occurred_at=at, recorded_at=at,
+                            tags=["ace:economy", f"kind:{kind}", f"outcome:{status}", *tags],
+                        )
+                        cursor = c.execute(
+                            "INSERT OR IGNORE INTO character_memories "
+                            "(memory_id,character_id,occurred_at,memory_json) VALUES(?,?,?,?)",
+                            (memory.memory_id, cid, at.isoformat(), memory.model_dump_json()),
+                        )
+                        inserted += cursor.rowcount
+        return inserted
+
+    def private_context(self, world_id: str, actor_id: str, *,
+                        limit: int = 4) -> dict:
+        """Return only the actor's own bounded committed experiences and goal."""
+        if type(limit) is not int or not 1 <= limit <= 8:
+            raise ValueError("Resident experience retrieval limit must be 1-8.")
+        with self.store._connect() as c:
+            actor = c.execute(
+                "SELECT 1 FROM character_snapshots WHERE world_id=? AND character_id=?",
+                (world_id, actor_id),
+            ).fetchone()
+            if actor is None:
+                raise ValueError("A personal intention requires a known world actor.")
+            rows = c.execute(
+                "SELECT memory_json FROM character_memories WHERE character_id=? "
+                "ORDER BY occurred_at DESC,memory_id DESC LIMIT 48",
+                (actor_id,),
+            ).fetchall()
+        memories = [
+            item for row in rows
+            if (item := MemoryEntry.model_validate_json(row["memory_json"]))
+            .source == MemorySource.EXPERIENCED and "ace:economy" in item.tags
+        ][:limit]
+        # Persisted experiences *inform* an optional future intention. They do
+        # not prove intentions were achieved or permit out-of-view actions.
+        most_recent = memories[0] if memories else None
+        category = next((
+            tag for tag in ("food", "recovery", "harvest")
+            if most_recent is not None and tag in most_recent.tags
+        ), None)
+        return {
+            "recent_experiences": [
+                {"content": m.content, "occurred_at": m.occurred_at.isoformat(),
+                 "tags": [t for t in m.tags if t in (
+                     "food", "purchase", "meal", "success", "rejected",
+                     "unavailable", "reserve", "recovery", "sleep", "harvest",
+                 )]}
+                for m in memories
+            ],
+            "personal_intention": _FOCUS[category] if category else None,
+        }
