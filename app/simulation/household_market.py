@@ -50,6 +50,11 @@ class HouseholdDemandMarket:
     def __init__(self, store: SQLiteStore):
         self.store=store
         with store._connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS household_food_consumption(
+                world_id TEXT NOT NULL,buyer_character_id TEXT NOT NULL,
+                local_day INTEGER NOT NULL,resource_type TEXT NOT NULL,
+                quantity INTEGER NOT NULL CHECK(quantity=1),
+                PRIMARY KEY(world_id,buyer_character_id,local_day))""")
             c.execute("""CREATE TABLE IF NOT EXISTS household_demand_notices(
                 notice_id TEXT PRIMARY KEY,
                 world_id TEXT NOT NULL,
