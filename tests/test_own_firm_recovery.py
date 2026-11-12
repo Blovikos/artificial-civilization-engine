@@ -63,8 +63,13 @@ def test_cash_deficits_pause_new_production_and_real_manager_can_resume(tmp_path
     actual=market.decide(oid,"seller","town",now,policy,"crisis-stop")
     assert actual.manager_paused and not actual.new_orders_allowed
     assert actual.revision==1
-    # The exact same decision key is an idempotent replay.
-    assert market.decide(oid,"seller","town",now,policy,"crisis-stop") is not None
+    # The manager's *committed* pause is replayable even if subsequent
+    # decisions now observe a different paused state.
+    replay=ProductionContinuityEngine(store).set_paused(
+        world.world_id,oid,"seller",True,
+        "Own committed cash closes show recurring outflows and low liquidity.",
+        now,"enterprise-decision:crisis-stop")
+    assert replay==actual
     assert ProductionContinuityEngine(store).status(world.world_id,oid,now).revision==1
     assert economy.get_account(seller.treasury_account_id).balance_minor==0
 
