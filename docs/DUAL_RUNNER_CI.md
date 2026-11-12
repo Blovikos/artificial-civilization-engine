@@ -11,20 +11,22 @@
 ## Actual scheduling policy
 
 `.github/workflows/tests.yml`:
-- `paid-food-fast` uses an explicit two-entry Python matrix with dynamic runner label: Python 3.11 -> `[self-hosted, windows, x64, ace-vps]` (EPYC), Python 3.12 -> `[self-hosted, windows, x64, ace-heavy]` (dedik), with `max-parallel: 2`.
-- `test` -> `[self-hosted, windows, x64, ace-heavy]` (dedik), after fast checks pass.
-- Each Python 3.11/3.12 matrix has `max-parallel: 1` so a single 4-vCPU dedicated runner is never overloaded by both versions of the full `pytest -n 4` job at once.
+- `paid-food-fast` -> `[self-hosted, windows, x64, ace-vps]` (EPYC) for both Python 3.11 and 3.12.
+- `test` -> `[self-hosted, windows, x64, ace-heavy]` (dedik) for both Python 3.11 and 3.12.
+- Both jobs are independent: **no `needs: paid-food-fast`**. GitHub queues fast and full jobs immediately, so EPYC and dedik can execute in parallel.
+- Each machine runs its two Python versions serially (`max-parallel: 1` per job) to avoid 8-way pytest oversubscription on 4 vCPU.
+- Both jobs are required for CI success. Full tests may finish even when fast fails; this is an intentional scheduling tradeoff.
 
 `.github/workflows/economic-stress-selfhosted.yml`:
 - Manual, no-LLM long experiments -> `[self-hosted, windows, x64, ace-heavy]` (dedik).
-- The manual stress matrix also stays serial for CPU capacity and predictable RAM use.
+- The manual stress matrix stays serial for predictable RAM and CPU usage.
 
-The old generic `runs-on: self-hosted` is removed from these Windows jobs to avoid accidentally using the laptop. Other explicit `ubuntu-latest` paid/API/manual workflows are unchanged.
+No generic `runs-on: self-hosted` remains in these Windows jobs. Separately authorized manual paid-LLM workflows use `ubuntu-latest`, never a private runner or the laptop.
 
 ## Idle capacity and priority
 
-Both VPS machines now perform one fast Python-version test each, in parallel, using exact existing server labels. Within a single workflow, the full suite is gated on the completion of both fast jobs, so the fast job on dedik finishes before that workflow's heavy job starts. GitHub's built-in self-hosted scheduler cannot enforce strict **cross-workflow** heavy priority: fast jobs from another PR may still occupy dedik when new heavy work arrives, and GitHub cannot preempt an already running fast job. The `ace-fast` label on dedik is present but not used for dynamic free-capacity scheduling; do not claim idle-only fast spillover is implemented.
+Fast and full are deliberately **independent**. EPYC is assigned both fast versions, dedik both full versions. The second runner is not available for fast spillover while it is reserved for heavy tests, even if temporarily idle. This is static dedicated routing, not a cross-workflow priority or load-balancing scheduler. GitHub cannot preempt a running job to give another job priority.
 
 ## Verification
 
-After branch PR is opened, inspect the GitHub Actions job details. Fast 3.11 should show runner `VDSWIN2K22`, fast 3.12 should show `dedik`; full tests should also show `dedik`. Require successful Python 3.11 and 3.12 for both jobs before merging. If any job is queued despite an online runner, inspect that runner's effective labels and service state; never change back to a generic `self-hosted` target to make the queue move.
+After branch PR is opened, inspect the GitHub Actions job details. Both fast Python 3.11/3.12 jobs must show `VDSWIN2K22`; both full jobs must show `dedik`. Require successful Python 3.11 and 3.12 for both jobs before merging. If any job is queued despite an online runner, inspect that runner's effective labels and service state; never change back to a generic `self-hosted` target to make the queue move.
