@@ -94,6 +94,17 @@ def test_demo_uses_real_line_breaks():
     assert 'print("\\\\n=== Artificial Civilization Engine ===")' not in source
 
 
+def test_demo_execution_outputs_real_newlines(tmp_path):
+    output = subprocess.run(
+        [sys.executable, "-m", "app.main"],
+        cwd=tmp_path, capture_output=True, text=True,
+        check=True, timeout=30,
+    ).stdout
+    assert output.startswith("\\n=== Artificial Civilization Engine ===\\n")
+    assert "\\\\n=== Artificial Civilization Engine" not in output
+    assert "\\nRun completed. This is a deterministic mechanics demo" in output
+
+
 def test_observer_is_self_contained_and_uses_safe_local_file_reader():
     html = (Path(__file__).parents[1] / "tools" / "observer.html").read_text(encoding="utf-8")
     assert "new FileReader()" in html
