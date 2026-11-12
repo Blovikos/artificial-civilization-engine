@@ -245,3 +245,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Actor-private LLM resident decisions in real local wage work, renewable harvesting, paid food market and physical recovery; shared request budget, no cross-resident prompt history, typed proposals and deterministic private fallback. Manually authorized max 6 enterprise + 6 resident paid model requests, offline Python 3.11/3.12 CI. [Specification](specifications/ACTOR_PRIVATE_LLM_RESIDENT_DECISIONS_V1.md).
+
+
+- [ ] Persist replay-safe personally experienced economic outcomes (paid market, local extraction, physical recovery), evidence-linked private intentions, and bounded own-history context for LLM work/household/harvest/rest decisions. No global report injection, no fictional income or access, strict Python 3.11/3.12 CI. [Specification](specifications/PRIVATE_RESIDENT_EXPERIENCE_AND_INTENTIONS_V1.md).
