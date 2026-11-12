@@ -84,7 +84,7 @@ class EnterpriseCostReport(ACEModel):
 
 
 class EnterpriseDecision(ACEModel):
-    action: Literal["list", "cancel", "reprice", "buy", "expense", "assess", "no_action"]
+    action: Literal["list", "cancel", "reprice", "buy", "expense", "assess", "pause_production", "resume_production", "no_action"]
     stack_id: str | None = None
     offer_id: str | None = None
     quantity: int | None = Field(default=None, gt=0)
