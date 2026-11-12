@@ -16,8 +16,11 @@ jobs:
         python-version: ["3.11", "3.12"]
     defaults:
       run:
-        shell: '"C:\\Program Files\\Git\\bin\\bash.exe" --noprofile --norc -e -o pipefail {0}'
+        shell: bash
     steps:
+      - name: Add Git for Windows Bash to PATH
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\bin'
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -35,8 +38,11 @@ jobs:
         python-version: ["3.11", "3.12"]
     defaults:
       run:
-        shell: '"C:\\Program Files\\Git\\bin\\bash.exe" --noprofile --norc -e -o pipefail {0}'
+        shell: bash
     steps:
+      - name: Add Git for Windows Bash to PATH
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\bin'
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
