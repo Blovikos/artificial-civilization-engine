@@ -96,6 +96,8 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
     person_by_id={p.character_id:p for p in people}
     outcomes={"work_accepted":0,"work_skipped":0,"orders_completed":0,
               "voluntary_work_declines":0,
+              "work_opportunities_issued":0,
+              "work_refusal_physiology":0,"work_refusal_other":0,
               "disciplinary_warnings":0,"disciplinary_dismissals":0,
               "excused_absences":0,
               "manager_absent":0,"worker_absent":0,"insufficient_treasury":0,
@@ -141,6 +143,7 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
             outcomes["production_unavailable"]+=1
             outcomes["work_skipped"]+=1
             continue
+        outcomes['work_opportunities_issued']+=1
         if individual_work:
             with store._connect() as c:
                 personal=c.execute("""SELECT balance_minor FROM economic_accounts WHERE
@@ -161,6 +164,10 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
                 # No unearned output, and no standing production reservation.
                 orgs.cancel_production(order.order_id,job.manager_id,world.simulation_time)
                 outcomes["voluntary_work_declines"]+=1
+                if req.energy<0.2 or req.hunger>0.9:
+                    outcomes['work_refusal_physiology']+=1
+                else:
+                    outcomes['work_refusal_other']+=1
                 if discipline is not None:
                     attendance=discipline.record_absence(job.contract_id,worker.character_id,
                         day,world.simulation_time)

@@ -40,7 +40,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     initial_fatigue: bool=False, finite_community_food: bool=False,
                     coordinated_labor_market: bool=False,
                     workforce_departure_day: int | None=None,
-                    sequential_care: bool=False):
+                    sequential_care: bool=False,
+                    community_meals_per_location: int=24):
+    if (type(community_meals_per_location) is not int or
+            not 0<=community_meals_per_location<=240 or
+            (not finite_community_food and community_meals_per_location!=24)):
+        raise ValueError('Community food requires finite endowment and 0-240 meals per location.')
     if type(sequential_care) is not bool or (sequential_care and not individual_recovery):
         raise ValueError('Sequential care needs individual recovery.')
     if workforce_departure_day is not None and (
@@ -103,7 +108,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             key=f"{location}-community-food"
             world.objects[key]=WorldObject(object_id=key,
                 name=f"Community food at {location}",location_id=location,
-                properties={"consumable_type":"food","quantity":24,
+                properties={"consumable_type":"food","quantity":community_meals_per_location,
                     "hunger_relief":0.55,"consumption_duration_seconds":1800})
         store.save_world(world)
     recovery=DailyPersonalRecovery(store) if individual_recovery else None
@@ -313,6 +318,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "local_rehires":recruiting.hires if recruiting else 0,
                       "voluntary_departures":voluntary_departures,
                       "voluntary_work_declines":labor["voluntary_work_declines"],
+                      "work_opportunities_issued":labor["work_opportunities_issued"],
+                      "work_refusal_physiology":labor["work_refusal_physiology"],
+                      "work_refusal_other":labor["work_refusal_other"],
+                      "production_unavailable":labor["production_unavailable"],
+                      "insufficient_treasury":labor["insufficient_treasury"],
                       "disciplinary_warnings":labor["disciplinary_warnings"],
                       "disciplinary_dismissals":labor["disciplinary_dismissals"],
                       "excused_absences":labor["excused_absences"],
@@ -333,6 +343,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "sequential_care":sequential_care,
         "initial_fatigue":initial_fatigue,
         "finite_community_food":finite_community_food,
+        "community_meals_per_location":community_meals_per_location,
         "coordinated_labor_market":coordinated_labor_market,
         "workforce_departure_day":workforce_departure_day,
         "opening_public_provisions":public_opening,
@@ -375,6 +386,7 @@ def main():
     parser.add_argument("--sequential-care",action="store_true")
     parser.add_argument("--initial-fatigue",action="store_true")
     parser.add_argument("--finite-community-food",action="store_true")
+    parser.add_argument("--community-meals-per-location",type=int,default=24)
     parser.add_argument("--coordinated-labor-market",action="store_true")
     parser.add_argument("--workforce-departure-day",type=int)
     parser.add_argument("--regeneration-per-day",type=int,default=2)
@@ -388,6 +400,7 @@ def main():
         sequential_care=args.sequential_care,
         initial_fatigue=args.initial_fatigue,
         finite_community_food=args.finite_community_food,
+        community_meals_per_location=args.community_meals_per_location,
         coordinated_labor_market=args.coordinated_labor_market,
         workforce_departure_day=args.workforce_departure_day)
     print(json.dumps({"seed":report["seed"],"days":report["days"],
@@ -406,6 +419,7 @@ def main():
         "personal_public_meals":sum(d["personal_public_meals"] for d in report["daily"]),
         "initial_fatigue":report["initial_fatigue"],
         "finite_community_food":report["finite_community_food"],
+        "community_meals_per_location":report["community_meals_per_location"],
         "coordinated_labor_market":report["coordinated_labor_market"],
         "voluntary_departures":sum(d["voluntary_departures"] for d in report["daily"]),
         "manager_service_payments":sum(x["paid_manager_services"] for x in report["daily"]),
