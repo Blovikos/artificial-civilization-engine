@@ -145,7 +145,7 @@ class RouterAIResidentProvider:
             {"role": "user", "content": json.dumps({
                 "opportunity": kind,
                 "own_observation": request.model_dump(mode="json"),
-                "personal_history": context,
+                **({"personal_history": context} if self._experience_engine is not None else {}),
             }, ensure_ascii=False, sort_keys=True)},
         ]
         try:
