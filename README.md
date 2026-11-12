@@ -379,3 +379,8 @@ Fast regression runs in parallel: Python 3.11 on EPYC (`ace-vps`) and Python 3.1
 ### Matched local price and wage-cash-flow experiment
 
 The opt-in offline `python -m app.experiments.local_price_experiment --output price-study --seed 77 --days 30 --baseline-price-minor 95 --treatment-price-minor 120` compares different **initial asking-price policies** while keeping matched finite resource, money, physiology and voluntary purchase/work rules. Retail authority and purchase validation remain unchanged; neither an apparent revenue gain nor conserved money proves long-term economic sustainability. See [the experimental specification](docs/specifications/LOCAL_PRICE_CASHFLOW_SENSITIVITY_V1.md).
+
+
+### Multi-seed ecological price-robustness matrix
+
+Run `python -m app.experiments.price_regime_matrix --output price-regimes --days 30 --seed 77 --seed 88 --regeneration 0 --regeneration 1` to compare actual paid-food, wage-backed market and liquidity outcomes under two matched price policies across both seeds and independent ecological regimes. The result reports exact treatment-minus-control differences and seed sign counts by regeneration, never claiming equilibrium or self-sufficiency. All world transitions still use authoritative ACE rules. [Study specification](docs/specifications/PRICE_REGIME_ROBUSTNESS_MATRIX_V1.md).
