@@ -1,0 +1,160 @@
+name: Long economic stress experiments
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  economic-stress:
+    runs-on: self-hosted
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      max-parallel: 1
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - name: Add Git for Windows Bash to PATH
+        shell: powershell
+        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\bin'
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install project and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Offline civilization experiment smoke (no API calls)
+        run: python -m app.experiments.civilization --days 2 --residents 6 --enterprises 3 --ticks-per-day 2 --database "${{ runner.temp }}/civilization.sqlite3" --output "${{ runner.temp }}/civilization_report"
+      - name: Integrated economy smoke (real wages and production, no LLM)
+        run: python -m app.experiments.civilization --days 2 --residents 9 --enterprises 3 --ticks-per-day 2 --integrated-economy --database "${{ runner.temp }}/integrated.sqlite3" --output "${{ runner.temp }}/integrated_report"
+      - name: Renewable earned-wage economy (30 virtual days, two seeds, no API)
+        run: |
+          python -m app.experiments.renewable_economy --days 30 --seed 77 --output "${{ runner.temp }}/renewable_seed77"
+          python -m app.experiments.renewable_economy --days 30 --seed 88 --output "${{ runner.temp }}/renewable_seed88"
+      - name: Adaptive 90-day normal / scarcity / drought matrix (no LLM)
+        run: |
+          python -m app.experiments.renewable_economy --adaptive --days 90 --seed 77 --regeneration-per-day 2 --output "${{ runner.temp }}/adaptive_normal"
+          python -m app.experiments.renewable_economy --adaptive --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/adaptive_scarcity"
+          python -m app.experiments.renewable_economy --adaptive --days 90 --seed 77 --regeneration-per-day 0 --output "${{ runner.temp }}/adaptive_drought"
+      - name: Resident-directed 90-day food market under scarcity (no LLM)
+        run: python -m app.experiments.renewable_economy --individual-households --adaptive --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/individual_scarcity"
+      - name: Individual work harvest and food 90-day stress (no LLM)
+        run: |
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/individual_agency_scarcity"
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --days 90 --seed 88 --regeneration-per-day 0 --output "${{ runner.temp }}/individual_agency_drought"
+      - name: 90-day individual attendance-accountability stress (no LLM)
+        run: |
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --enforce-attendance --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/attendance_scarcity"
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --enforce-attendance --days 90 --seed 88 --regeneration-per-day 0 --output "${{ runner.temp }}/attendance_drought"
+      - name: 90-day paired finite-food fatigue crisis / individual care (no LLM)
+        run: |
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --enforce-attendance --initial-fatigue --finite-community-food --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/fatigue_control_scarcity"
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --enforce-attendance --initial-fatigue --finite-community-food --days 90 --seed 88 --regeneration-per-day 0 --output "${{ runner.temp }}/fatigue_control_drought"
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --enforce-attendance --initial-fatigue --finite-community-food --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/recovery_scarcity"
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --enforce-attendance --initial-fatigue --finite-community-food --days 90 --seed 88 --regeneration-per-day 0 --output "${{ runner.temp }}/recovery_drought"
+      - name: Local coordinated management, food and hiring in paired 90-day crises
+        run: |
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --enforce-attendance --initial-fatigue --finite-community-food --coordinated-labor-market --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/coordinated_scarcity"
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --enforce-attendance --initial-fatigue --finite-community-food --coordinated-labor-market --days 90 --seed 88 --regeneration-per-day 0 --output "${{ runner.temp }}/coordinated_drought"
+      - name: Paired 90-day workforce shock recovery, scarcity and drought
+        run: |
+          for scenario in "77 1 scarcity" "88 0 drought"; do
+            set -- $scenario
+            seed="$1"; regen="$2"; label="$3"
+            base="python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --enforce-attendance --initial-fatigue --finite-community-food --coordinated-labor-market --days 90 --seed $seed --regeneration-per-day $regen"
+            $base --output "${{ runner.temp }}/workforce_control_$label"
+            $base --workforce-departure-day 10 --output "${{ runner.temp }}/workforce_departure_$label"
+          done
+      - name: Sequential care 90-day scarcity and drought workforce shocks
+        run: |
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --sequential-care --enforce-attendance --initial-fatigue --finite-community-food --coordinated-labor-market --workforce-departure-day 10 --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/sequential_workforce_scarcity"
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --sequential-care --enforce-attendance --initial-fatigue --finite-community-food --coordinated-labor-market --workforce-departure-day 10 --days 90 --seed 88 --regeneration-per-day 0 --output "${{ runner.temp }}/sequential_workforce_drought"
+      - name: 90-day paired finite pantry dependence, scarcity and drought
+        run: |
+          for scenario in "77 1 scarcity" "88 0 drought"; do
+            set -- $scenario
+            seed="$1"; regen="$2"; label="$3"
+            common="python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --sequential-care --enforce-attendance --initial-fatigue --finite-community-food --coordinated-labor-market --workforce-departure-day 10 --days 90 --seed $seed --regeneration-per-day $regen"
+            $common --community-meals-per-location 0 --output "${{ runner.temp }}/pantry_zero_$label"
+            $common --community-meals-per-location 24 --output "${{ runner.temp }}/pantry_finite_$label"
+          done
+      - name: Paired 90-day zero-public-food morning paid nutrition under shocks
+        run: |
+          for scenario in "77 1 scarcity" "88 0 drought"; do
+            set -- $scenario
+            seed="$1"; regen="$2"; label="$3"
+            base="python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --sequential-care --enforce-attendance --initial-fatigue --finite-community-food --community-meals-per-location 0 --coordinated-labor-market --workforce-departure-day 10 --days 90 --seed $seed --regeneration-per-day $regen"
+            $base --output "${{ runner.temp }}/paid_meal_control_$label"
+            $base --paid-morning-care --output "${{ runner.temp }}/paid_meal_morning_$label"
+          done
+      - name: Paired 90-day zero-public-food timed private nutrition
+        run: |
+          for scenario in "77 1 scarcity" "88 0 drought"; do
+            set -- $scenario
+            seed="$1"; regen="$2"; label="$3"
+            base="python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --sequential-care --enforce-attendance --initial-fatigue --finite-community-food --community-meals-per-location 0 --coordinated-labor-market --workforce-departure-day 10 --days 90 --seed $seed --regeneration-per-day $regen --paid-morning-care"
+            $base --output "${{ runner.temp }}/paid_time_control_$label"
+            $base --paid-food-world-time --paid-food-postmeal-rest --output "${{ runner.temp }}/paid_time_treatment_$label"
+          done
+      - name: Paired 90-day private food reserve planning, no free public pantry
+        run: |
+          for scenario in "77 1 scarcity" "88 0 drought"; do
+            set -- $scenario
+            seed="$1"; regen="$2"; label="$3"
+            base="python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --sequential-care --enforce-attendance --initial-fatigue --finite-community-food --community-meals-per-location 0 --coordinated-labor-market --workforce-departure-day 10 --days 90 --seed $seed --regeneration-per-day $regen --paid-morning-care --paid-food-world-time --paid-food-postmeal-rest"
+            $base --output "${{ runner.temp }}/reserve_control_$label"
+            $base --household-food-reserve-days 2 --output "${{ runner.temp }}/reserve_planned_$label"
+          done
+      - name: Upload smoke metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: civilization-smoke-py${{ matrix.python-version }}
+          path: |
+            ${{ runner.temp }}/civilization_report/
+            ${{ runner.temp }}/integrated_report/
+            ${{ runner.temp }}/renewable_seed77/renewable-report.json
+            ${{ runner.temp }}/renewable_seed88/renewable-report.json
+            ${{ runner.temp }}/adaptive_normal/renewable-report.json
+            ${{ runner.temp }}/adaptive_scarcity/renewable-report.json
+            ${{ runner.temp }}/adaptive_drought/renewable-report.json
+            ${{ runner.temp }}/individual_scarcity/renewable-report.json
+            ${{ runner.temp }}/individual_agency_scarcity/renewable-report.json
+            ${{ runner.temp }}/individual_agency_drought/renewable-report.json
+            ${{ runner.temp }}/attendance_scarcity/renewable-report.json
+            ${{ runner.temp }}/attendance_drought/renewable-report.json
+            ${{ runner.temp }}/fatigue_control_scarcity/renewable-report.json
+            ${{ runner.temp }}/fatigue_control_drought/renewable-report.json
+            ${{ runner.temp }}/recovery_scarcity/renewable-report.json
+            ${{ runner.temp }}/recovery_drought/renewable-report.json
+            ${{ runner.temp }}/coordinated_scarcity/renewable-report.json
+            ${{ runner.temp }}/coordinated_drought/renewable-report.json
+            ${{ runner.temp }}/workforce_control_scarcity/renewable-report.json
+            ${{ runner.temp }}/workforce_departure_scarcity/renewable-report.json
+            ${{ runner.temp }}/workforce_control_drought/renewable-report.json
+            ${{ runner.temp }}/workforce_departure_drought/renewable-report.json
+            ${{ runner.temp }}/sequential_workforce_scarcity/renewable-report.json
+            ${{ runner.temp }}/sequential_workforce_drought/renewable-report.json
+            ${{ runner.temp }}/pantry_zero_scarcity/renewable-report.json
+            ${{ runner.temp }}/pantry_finite_scarcity/renewable-report.json
+            ${{ runner.temp }}/pantry_zero_drought/renewable-report.json
+            ${{ runner.temp }}/pantry_finite_drought/renewable-report.json
+            ${{ runner.temp }}/paid_meal_control_scarcity/renewable-report.json
+            ${{ runner.temp }}/paid_meal_morning_scarcity/renewable-report.json
+            ${{ runner.temp }}/paid_meal_control_drought/renewable-report.json
+            ${{ runner.temp }}/paid_meal_morning_drought/renewable-report.json
+            ${{ runner.temp }}/paid_time_control_scarcity/renewable-report.json
+            ${{ runner.temp }}/paid_time_treatment_scarcity/renewable-report.json
+            ${{ runner.temp }}/paid_time_control_drought/renewable-report.json
+            ${{ runner.temp }}/paid_time_treatment_drought/renewable-report.json
+            ${{ runner.temp }}/reserve_control_scarcity/renewable-report.json
+            ${{ runner.temp }}/reserve_planned_scarcity/renewable-report.json
+            ${{ runner.temp }}/reserve_control_drought/renewable-report.json
+            ${{ runner.temp }}/reserve_planned_drought/renewable-report.json
+          if-no-files-found: ignore
