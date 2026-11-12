@@ -65,3 +65,17 @@ def test_coordinated_30day_has_only_earned_manager_income(tmp_path):
     assert sum(d["paid_manager_services"] for d in result["daily"])<=sum(
         d["work_completed"] for d in result["daily"])
     assert all(b["reconciles"] for b in result["enterprise_cash_bridges"])
+
+
+def test_completed_but_unpaid_manual_labor_cannot_create_manager_income(tmp_path):
+    from datetime import datetime,timezone
+    store,world,manager,worker,outsider,econ,orgs,org,employment,contract,order,wallet=enterprise(tmp_path)
+    personal=econ.create_wallet(world.world_id,manager.character_id,"RUB")
+    orgs.contribute_labor(order.order_id,worker.character_id,100,
+        world.simulation_time,"unpaid-direct-labor")
+    from app.domain.organization import OrganizationProductionStatus
+    assert orgs.get_order(order.order_id).status==OrganizationProductionStatus.COMPLETED
+    with pytest.raises(ManagerServiceError,match="verified paid labor"):
+        VerifiedManagerServicePay(store).pay_completed_order(
+            order.order_id,manager.character_id,world.simulation_time)
+    assert econ.get_account(personal.account_id).balance_minor==0
