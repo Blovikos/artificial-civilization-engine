@@ -223,6 +223,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         # already elapsed day's hunger has been accounted for, but before
         # today's employment offer. Otherwise the same daily hunger tick
         # immediately cancels the nutritional relief before the work choice.
+        paid_food_step_started_at=world.simulation_time
         if paid_morning_care:
             paid_morning_meals=self_directed.run_morning_paid_meals(
                 world.world_id,day,world.simulation_time,
@@ -231,6 +232,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 world=world if paid_food_world_time else None)
         else:
             paid_morning_meals=0
+        paid_food_step_elapsed_seconds=int((world.simulation_time-paid_food_step_started_at).total_seconds())
         paid_postmeal_sleep=0
         if paid_food_postmeal_rest and recovery is not None:
             # Consent and paid food receipt are individually verified by the
@@ -347,6 +349,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "personal_public_meals":care.ate,
                       "paid_morning_meals":paid_morning_meals,
                       "paid_postmeal_sleep_actions":paid_postmeal_sleep,
+                      "paid_food_step_elapsed_seconds":paid_food_step_elapsed_seconds,
                       "rest_refusals":care.declined,
                       "rejected_rest_actions":care.rejected,
                       "rejected_offers":rejected_offers,
