@@ -190,6 +190,13 @@ class OrganizationEngine:
                 o=OrganizationProductionOrder.model_validate_json(old["order_json"])
                 if o.organization_id!=oid or o.recipe!=recipe: raise OrganizationError("Idempotency key reused for a different order.")
                 return o
+            # Block only NEW orders. Existing work, payroll and fulfilment are
+            # unaffected; the replay lookup above still returns old orders.
+            # This runs inside the same BEGIN IMMEDIATE as order creation.
+            from app.simulation.enterprise_production_continuity import ProductionContinuityEngine
+            policy=ProductionContinuityEngine._status(c,org.world_id,oid,at)
+            if not policy.new_orders_allowed:
+                raise OrganizationError("New production blocked by own firm pause, credit default or inactive status.")
             fr=c.execute("SELECT facility_json FROM organization_facilities WHERE facility_id=? AND organization_id=? AND active=1",(facility_id,oid)).fetchone()
             if not fr: raise OrganizationError("Active facility does not exist.")
             f=OrganizationFacility.model_validate_json(fr["facility_json"])
