@@ -9,10 +9,14 @@ on:
 
 jobs:
   paid-food-fast:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     strategy:
+      max-parallel: 1
       matrix:
         python-version: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,10 +29,13 @@ jobs:
   test:
     needs: paid-food-fast
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     strategy:
       matrix:
         python-version: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
