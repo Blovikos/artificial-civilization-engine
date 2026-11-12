@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   economic-stress:
-    runs-on: self-hosted
+    runs-on: [self-hosted, windows, x64, ace-vps]
     timeout-minutes: 240
     defaults:
       run:
