@@ -173,12 +173,27 @@ class OwnCashAdaptiveProvider:
         quote=(max(1,self.initial_price_minor-self.price_step_minor)
                if prev is not None and prev.cash_pressure and stagnant
                else self.initial_price_minor)
+        # Under an evidenced dry spell, adjust even an existing own offer:
+        # the legacy low-liquidity quote could otherwise remain unchanged.
+        if prev is not None and prev.cash_pressure and stagnant and request.facility_ids:
+            ceilings=[int(d["max_unit_price_minor"]) for d in request.local_demand
+                      if d["resource_type"]==self.output_resource_type]
+            if ceilings:
+                price=max(1,min(quote,min(ceilings)))
+                own=[o for o in request.owned_active_offers
+                     if o["resource_type"]==self.output_resource_type
+                     and o["remaining_quantity"]>0]
+                for offer in sorted(own,key=lambda o:o["offer_id"]):
+                    if offer["unit_price_minor"]!=price:
+                        return EnterpriseDecision(action="reprice",
+                            offer_id=offer["offer_id"],unit_price_minor=price,
+                            rationale="Own cash pressure and sale-free close: bounded price cut.")
         baseline=AdaptiveEnterpriseProvider(self.output_resource_type,quote)
         decision=baseline.decide(request)
         if prev is not None and prev.cash_pressure and stagnant and decision.action in ("list","reprice"):
-            ceiling=min((int(d["max_unit_price_minor"]) for d in request.local_demand
-                         if d["resource_type"]==self.output_resource_type),default=quote)
-            price=max(1,min(ceiling,quote))
+            ceilings=[int(d["max_unit_price_minor"]) for d in request.local_demand
+                      if d["resource_type"]==self.output_resource_type]
+            price=max(1,min(quote,min(ceilings))) if ceilings else quote
             decision=decision.model_copy(update={"unit_price_minor":price,
-                "rationale":"Local own-ledger cash pressure: cautiously lower asking quote."})
+                "rationale":"Own cash pressure and sale-free close: bounded local quote."})
         return decision
