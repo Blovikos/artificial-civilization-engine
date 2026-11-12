@@ -196,8 +196,19 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             individual_work=individual_work_and_harvest,discipline=discipline,
             manager_pay=management)
         if recruitment is not None:
+            old_workers={job.worker_id for job in jobs}
             recruiting=recruitment.run_day(world,persons,jobs)
             jobs=recruiting.workplaces
+            for job in jobs:
+                if job.worker_id not in old_workers:
+                    # A newly employed resident can announce local needs
+                    # in their own name. No private funds are publicly leaked.
+                    person=next(p for p in persons if p.character_id==job.worker_id)
+                    household.post_notice(world_id=world.world_id,
+                        buyer_id=person.character_id,
+                        location_id=person.body.location_id,
+                        resource_type=job.recipe.output_resource_type,
+                        max_price_minor=125)
         else:
             recruiting=None
         offers=0
