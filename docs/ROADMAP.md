@@ -236,3 +236,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [ ] Aggregate food-access bottleneck attribution: classify hungry households by paid stock, true local sellable offers and actor-private wallet affordability (without leaking wallet or resident data to providers). Report shortage person-days, final paid trade and last actual production; test 90-day zero-pantry and synthetic partition fixtures in Python 3.11/3.12. [Spec](specifications/ECONOMIC_FOOD_ACCESS_BOTTLENECK_AUDIT_V1.md). CI pending.
 
 - [ ] Matched local retail pricing and wage/cash-flow sensitivity v1: opt-in publicly bounded 95 versus alternative asking price, paired zero-public-food scarcity comparison, private affordability and cash conservation. CI Python 3.11/3.12 pending. [Specification](specifications/LOCAL_PRICE_CASHFLOW_SENSITIVITY_V1.md).
+
+
+- [ ] Cross-seed ecological price robustness: up to eight actual deterministic matched-priced scenarios, zero public food, conserved earned-wage cash, individual hunger and paid purchase metrics, per-regime paired sign counts and strict study output auditing. Python 3.11/3.12 CI pending. [Specification](specifications/PRICE_REGIME_ROBUSTNESS_MATRIX_V1.md).
