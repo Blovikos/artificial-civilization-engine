@@ -112,6 +112,8 @@ class EnterpriseRequest(ACEModel):
     facility_ids: list[str]
     local_demand: list[dict] = Field(default_factory=list)
     owned_active_offers: list[dict] = Field(default_factory=list)
+    # Borrower-owned aggregate contract risk; never lender wallets or world balances.
+    own_debt_exposure: dict = Field(default_factory=dict)
 
 
 class EnterpriseDecisionProvider(Protocol):

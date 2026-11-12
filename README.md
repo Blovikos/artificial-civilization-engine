@@ -404,3 +404,8 @@ Opt-in LLM residents now carry their own evidence-backed economic memories acros
 ### Ledger-backed enterprise cash discipline
 
 The renewable economy supports optional `--adaptive --firm-cash-discipline`: each firm receives a replay-stable **day-close** of its own realized sales, paid wages, other operating net, financing and reconciled treasury. A cautious replaceable policy can lower the firm's asking quote by five minor RUB following cash pressure and a period without actual sales. This is **not net profit or legal bankruptcy**: unknown input costs, outstanding obligations and opening endowments remain explicitly outside the signal. The actual market and payroll still use authoritative ACE transactions; firm observations never expose residents' wallets or another enterprise's treasury. [Specification](docs/specifications/ENTERPRISE_CASH_RESILIENCE_PRICING_V1.md).
+
+
+### Real enterprise defaults and recoverable procurement/credit restrictions
+
+A genuinely defaulted **borrower** is now blocked from taking new company credit or making discretionary company procurement, with checks inside the authoritative lending and purchase transactions. The firm can still sell owned inventory, receive legitimate revenues, pay workers and repay existing debt. Fully repaying every defaulted loan restores operations without creating cash or forgiving obligations. Enterprise decision providers see only aggregate **own** loan exposure, not another company's treasury or residents' wallets. Exact previously committed transactions remain replay-safe; loan default is not legal bankruptcy. See [contractual default and workout specification](docs/specifications/ENTERPRISE_DEFAULT_WORKOUT_CONTROLS_V1.md).

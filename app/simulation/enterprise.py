@@ -273,6 +273,15 @@ class EnterpriseEngine:
                 self._manager(c,buyer_organization_id,buyer_character_id)
                 if purchaser.world_id!=offer.world_id or purchaser.status!=OrganizationStatus.ACTIVE:
                     raise EnterpriseError("Buying organization must be active in this world.")
+                # The loan-default restriction is checked in this very
+                # purchase transaction, after replay lookup and before settlement.
+                # Do not block ongoing own sales, wages, or contracted repayments.
+                from app.simulation.enterprise_debt_exposure import own_debt_exposure
+                if own_debt_exposure(c,offer.world_id,buyer_organization_id,
+                                     occurred_at).discretionary_procurement_frozen:
+                    raise EnterpriseError(
+                        "Defaulted firm cannot place discretionary new procurement.",
+                        code="default_procurement_frozen")
                 facility_row=c.execute(
                     "SELECT location_id FROM organization_facilities WHERE facility_id=? AND organization_id=? AND active=1",
                     (facility_id,buyer_organization_id)).fetchone()
@@ -512,9 +521,15 @@ class EnterpriseEngine:
                     "available_quantity":max(0,stock.quantity-reserved),
                 })
         visible_offers=self.list_offers(org.world_id,location_id)
+        # The manager sees only own borrower obligations, never another firm.
+        from app.simulation.enterprise_debt_exposure import own_debt_exposure
+        with self.store._connect() as c:
+            own_debt=own_debt_exposure(c,org.world_id,organization_id,occurred_at)
         request=EnterpriseRequest(organization_id=organization_id,manager_character_id=manager_character_id,
             location_id=location_id,simulation_time=occurred_at,currency=org.currency,
             treasury_balance_minor=balance,organization_status=org.status.value,
+            own_debt_exposure={key:value for key,value in own_debt.model_dump().items()
+                               if key not in ('world_id','organization_id','currency')},
             resources=visible_stocks,
             local_offers=visible_offers,active_orders=[o.order_id for o in active_orders],
             facility_ids=[row["facility_id"] for row in self._facilities(organization_id,location_id)],

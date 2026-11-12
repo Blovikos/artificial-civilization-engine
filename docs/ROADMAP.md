@@ -251,3 +251,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Audit immutable private daily firm treasury closes against actual wage, local sale, operating and financing ledger entries; introduce bounded conservative quote adjustment on own liquidity warning and sale-free period, with no invented profits, debts or bankruptcy. GitHub Actions Python 3.11/3.12 pending. [Spec](specifications/ENTERPRISE_CASH_RESILIENCE_PRICING_V1.md).
+
+
+- [ ] Recoverable contractual borrower default: only authoritative unpaid defaulted loan status freezes new borrowing and discretionary company procurement, while sales/payroll/contractual repayment remain operational; private exposure, replay-safe transaction enforcement and real-revenue debt cure. No invented bankruptcy. Python 3.11/3.12 CI pending. [Specification](specifications/ENTERPRISE_DEFAULT_WORKOUT_CONTROLS_V1.md).

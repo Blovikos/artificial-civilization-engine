@@ -12,6 +12,7 @@ from app.simulation.enterprise import EnterpriseEngine, EnterpriseError
 from app.simulation.organizations import OrganizationEngine
 from app.simulation.supply_chain import SupplyChainEngine
 from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.enterprise_debt_exposure import own_debt_exposure
 
 
 class FinanceError(ValueError):
@@ -55,6 +56,11 @@ class EnterpriseFinanceEngine:
             row=c.execute("SELECT loan_json FROM enterprise_loans WHERE loan_id=?",(loan_id,)).fetchone()
         return EnterpriseLoan.model_validate_json(row["loan_json"]) if row else None
 
+    def borrower_exposure(self, world_id, organization_id, at):
+        """Only the requesting firm's own committed liabilities, no other treasury."""
+        with self.store._connect() as c:
+            return own_debt_exposure(c,world_id,organization_id,at)
+
     def list_loans(self, world_id, organization_id=None):
         with self.store._connect() as c:
             rows=c.execute("SELECT loan_json FROM enterprise_loans WHERE world_id=? ORDER BY loan_id",
@@ -90,6 +96,8 @@ class EnterpriseFinanceEngine:
                 raise FinanceError("Loan counterparties must share a world and currency.")
             if lender.status!=OrganizationStatus.ACTIVE or borrower.status!=OrganizationStatus.ACTIVE:
                 raise FinanceError("Both organizations must be active.")
+            if own_debt_exposure(c,borrower.world_id,borrower_id,at).credit_frozen:
+                raise FinanceError("Borrower with a defaulted obligation cannot seek fresh credit.")
             world=SupplyChainEngine._world(c,lender.world_id)
             if at!=world.simulation_time:
                 raise FinanceError("Loan must use authoritative virtual time.")
@@ -120,6 +128,8 @@ class EnterpriseFinanceEngine:
             borrower=OrganizationEngine._org(c,loan.borrower_organization_id)
             if lender.status!=OrganizationStatus.ACTIVE or borrower.status!=OrganizationStatus.ACTIVE:
                 raise FinanceError("Credit activation requires active enterprises.")
+            if own_debt_exposure(c,borrower.world_id,borrower.organization_id,at).credit_frozen:
+                raise FinanceError("Borrower with a defaulted obligation cannot activate new credit.")
             self.enterprise._settle(c,loan.world_id,lender.treasury_account_id,
                 borrower.treasury_account_id,loan.principal_minor,
                 "enterprise_loan_disbursement",f"loan-disbursement:{loan.loan_id}",

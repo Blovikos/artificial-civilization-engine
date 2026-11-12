@@ -40,7 +40,7 @@ class RuleBasedEnterpriseProvider:
             owned[resource]=owned.get(resource,0)+s["quantity"]
         budget=max(0,min(request.treasury_balance_minor-policy.reserve_minor,
                          policy.purchase_limit_minor))
-        if request.facility_ids and budget>0:
+        if request.facility_ids and budget>0 and not request.own_debt_exposure.get('discretionary_procurement_frozen',False):
             offers=sorted(
                 (o for o in request.local_offers
                  if o.seller_organization_id!=request.organization_id

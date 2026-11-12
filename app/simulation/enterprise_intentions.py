@@ -27,6 +27,8 @@ def summarize_local_opportunities(request: EnterpriseRequest) -> dict:
                     "local_reference_price_minor":min(matches) if matches else None,
                     "note":"Quantity already excludes active stock reservations; choose a valid positive price."})
         for offer in sorted(request.local_offers,key=lambda x:(x.unit_price_minor,x.offer_id)):
+            if request.own_debt_exposure.get('discretionary_procurement_frozen',False):
+                break
             if len(options)>=8:
                 break
             if offer.seller_organization_id==request.organization_id:
