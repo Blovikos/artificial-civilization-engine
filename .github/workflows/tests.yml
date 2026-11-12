@@ -19,7 +19,7 @@ jobs:
         shell: bash
     steps:
       - name: Add Git for Windows Bash to PATH
-        shell: pwsh
+        shell: powershell
         run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\bin'
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,7 +41,7 @@ jobs:
         shell: bash
     steps:
       - name: Add Git for Windows Bash to PATH
-        shell: pwsh
+        shell: powershell
         run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\bin'
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
