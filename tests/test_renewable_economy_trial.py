@@ -52,3 +52,39 @@ def test_finite_endowment_validation_before_database_creation(tmp_path):
                 community_meals_per_location=invalid)
     with pytest.raises(ValueError,match="Community food"):
         renewable_trial(output=tmp_path/"no-pantry",community_meals_per_location=0)
+
+
+def test_private_paid_morning_meals_require_purchased_food_and_are_replay_safe(tmp_path):
+    from app.simulation.autonomous_households import AutonomousHouseholdScheduler
+    from test_organization_employment import enterprise
+    store,world,manager,worker,_,econ,orgs,org,employment,contract,order,wallet=enterprise(tmp_path)
+    scheduler=AutonomousHouseholdScheduler(store)
+    worker.body.hunger=.9
+    store.save_character(worker)
+    assert scheduler.run_morning_paid_meals(world.world_id,0,world.simulation_time,
+        [worker.character_id])==0
+    assert scheduler.run_morning_paid_meals(world.world_id,0,world.simulation_time,
+        [worker.character_id])==0
+    assert scheduler.households.consumed_by_type(world.world_id)=={}
+    with pytest.raises(ValueError,match='morning meal'):
+        scheduler.run_morning_paid_meals(world.world_id,1,world.simulation_time,
+            [worker.character_id,worker.character_id])
+
+
+def test_zero_public_food_paid_morning_care_trial_keeps_ledger_audits(tmp_path):
+    common=dict(seed=77,days=15,adaptive=True,regeneration_per_day=1,
+        individual_households=True,individual_work_and_harvest=True,
+        individual_recovery=True,sequential_care=True,initial_fatigue=True,
+        finite_community_food=True,community_meals_per_location=0,
+        coordinated_labor_market=True,workforce_departure_day=4)
+    control=renewable_trial(output=tmp_path/'control',**common)
+    assisted=renewable_trial(output=tmp_path/'paid',paid_morning_care=True,**common)
+    for report in (control,assisted):
+        assert report['money_conserved'] and report['funding_during_run_minor']==0
+        assert sum(report['opening_public_provisions'].values())==0
+        assert all(b['reconciles'] for b in report['enterprise_cash_bridges'])
+        assert all(d['paid_morning_meals']<=d['flour_eaten'] for d in report['daily'])
+    assert sum(d['voluntary_departures'] for d in assisted['daily'])==1
+    assert sum(d['local_rehires'] for d in assisted['daily'])==1
+    with pytest.raises(ValueError,match='Paid morning care'):
+        renewable_trial(output=tmp_path/'invalid',paid_morning_care=True)

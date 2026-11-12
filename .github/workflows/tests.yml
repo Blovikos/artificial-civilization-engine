@@ -76,6 +76,15 @@ jobs:
             $common --community-meals-per-location 0 --output "${{ runner.temp }}/pantry_zero_$label"
             $common --community-meals-per-location 24 --output "${{ runner.temp }}/pantry_finite_$label"
           done
+      - name: Paired 90-day zero-public-food morning paid nutrition under shocks
+        run: |
+          for scenario in "77 1 scarcity" "88 0 drought"; do
+            set -- $scenario
+            seed="$1"; regen="$2"; label="$3"
+            base="python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --sequential-care --enforce-attendance --initial-fatigue --finite-community-food --community-meals-per-location 0 --coordinated-labor-market --workforce-departure-day 10 --days 90 --seed $seed --regeneration-per-day $regen"
+            $base --output "${{ runner.temp }}/paid_meal_control_$label"
+            $base --paid-morning-care --output "${{ runner.temp }}/paid_meal_morning_$label"
+          done
       - name: Upload smoke metrics
         if: always()
         uses: actions/upload-artifact@v4
@@ -110,4 +119,8 @@ jobs:
             ${{ runner.temp }}/pantry_finite_scarcity/renewable-report.json
             ${{ runner.temp }}/pantry_zero_drought/renewable-report.json
             ${{ runner.temp }}/pantry_finite_drought/renewable-report.json
+            ${{ runner.temp }}/paid_meal_control_scarcity/renewable-report.json
+            ${{ runner.temp }}/paid_meal_morning_scarcity/renewable-report.json
+            ${{ runner.temp }}/paid_meal_control_drought/renewable-report.json
+            ${{ runner.temp }}/paid_meal_morning_drought/renewable-report.json
           if-no-files-found: ignore

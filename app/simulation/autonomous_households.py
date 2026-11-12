@@ -61,6 +61,9 @@ class AutonomousHouseholdScheduler:
         self.market=EnterpriseEngine(store)
         self.households=HouseholdDemandMarket(store)
         with store._connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS household_morning_paid_meals (
+                world_id TEXT NOT NULL,character_id TEXT NOT NULL,local_day INTEGER NOT NULL,
+                result TEXT NOT NULL,PRIMARY KEY(world_id,character_id,local_day))""")
             c.execute("""CREATE TABLE IF NOT EXISTS household_choice_outcomes (
                 world_id TEXT NOT NULL,character_id TEXT NOT NULL,local_day INTEGER NOT NULL,
                 status TEXT NOT NULL,offer_id TEXT,
@@ -95,9 +98,41 @@ class AutonomousHouseholdScheduler:
             day=day,hunger=actor.body.hunger,wallet_minor=balance,
             owned_paid_flour=owned,offers=[o for o in offers if o.resource_type=="flour"])
 
-    def run_day(self,world_id: str,day: int,at,buyers: list[str]) -> DemandOutcome:
+    def run_morning_paid_meals(self,world_id: str,day: int,at,buyers: list[str]) -> int:
+        """Private, voluntary consumption of already purchased local food.
+
+        This cannot buy, create, gift or move food. Provenance and debit are
+        checked by the existing atomic HouseholdDemandMarket authority.
+        """
+        if type(day) is not int or day<0 or len(buyers)!=len(set(buyers)):
+            raise ValueError('Invalid private morning meal participants.')
+        eaten=0
+        for cid in sorted(buyers):
+            with self.store._connect() as c:
+                done=c.execute('''SELECT 1 FROM household_morning_paid_meals
+                    WHERE world_id=? AND character_id=? AND local_day=?''',
+                    (world_id,cid,day)).fetchone()
+            if done:
+                continue
+            request=self._request(world_id,cid,day)
+            choice=HouseholdChoice.model_validate(self.provider.decide(request))
+            consumed=False
+            if request.owned_paid_flour>0 and choice.action=='eat':
+                consumed=self.households.consume_owned_flour(world_id,cid,day,at)
+                eaten+=int(consumed)
+            with self.store._connect() as c:
+                c.execute('BEGIN IMMEDIATE')
+                c.execute('''INSERT OR IGNORE INTO household_morning_paid_meals
+                    VALUES(?,?,?,?)''',(world_id,cid,day,
+                    'ate' if consumed else 'declined'))
+        return eaten
+
+    def run_day(self,world_id: str,day: int,at,buyers: list[str],*,
+                retain_paid_food: bool=False) -> DemandOutcome:
         if type(day) is not int or day<0 or len(buyers)!=len(set(buyers)):
             raise ValueError("Invalid household decision day or duplicated participants.")
+        if type(retain_paid_food) is not bool:
+            raise ValueError('Paid-food retention must be a boolean.')
         bought=units=spent=unfilled=0
         for cid in sorted(buyers):
             with self.store._connect() as c:
@@ -129,12 +164,14 @@ class AutonomousHouseholdScheduler:
                         # A second, private individual choice after acquiring food.
                         revised=self._request(world_id,cid,day)
                         eat_choice=HouseholdChoice.model_validate(self.provider.decide(revised))
-                        if eat_choice.action=="eat":
+                        if not retain_paid_food and eat_choice.action=="eat":
                             self.households.consume_owned_flour(world_id,cid,day,at)
                     except EnterpriseError:
                         result="rejected"
             elif decision.action=="eat":
-                if self.households.consume_owned_flour(world_id,cid,day,at):
+                if retain_paid_food:
+                    result="saved_for_morning"
+                elif self.households.consume_owned_flour(world_id,cid,day,at):
                     result="ate"
                 else:
                     result="no_food"
