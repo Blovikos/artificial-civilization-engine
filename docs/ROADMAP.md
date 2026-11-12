@@ -248,3 +248,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Persist replay-safe personally experienced economic outcomes (paid market, local extraction, physical recovery), evidence-linked private intentions, and bounded own-history context for LLM work/household/harvest/rest decisions. No global report injection, no fictional income or access, strict Python 3.11/3.12 CI. [Specification](specifications/PRIVATE_RESIDENT_EXPERIENCE_AND_INTENTIONS_V1.md).
+
+
+- [ ] Audit immutable private daily firm treasury closes against actual wage, local sale, operating and financing ledger entries; introduce bounded conservative quote adjustment on own liquidity warning and sale-free period, with no invented profits, debts or bankruptcy. GitHub Actions Python 3.11/3.12 pending. [Spec](specifications/ENTERPRISE_CASH_RESILIENCE_PRICING_V1.md).
