@@ -234,3 +234,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [ ] Actor-private anticipatory food purchasing and protected cash: optional local 1–3-day paid reserve, forward nutrition policy, genuine finite offers and 90-day matched no-public-pantry seed 77/88 comparisons. Python 3.11/3.12 CI pending. [Specification](specifications/PRIVATE_FOOD_RESERVE_PLANNING_V1.md).
 
 - [ ] Aggregate food-access bottleneck attribution: classify hungry households by paid stock, true local sellable offers and actor-private wallet affordability (without leaking wallet or resident data to providers). Report shortage person-days, final paid trade and last actual production; test 90-day zero-pantry and synthetic partition fixtures in Python 3.11/3.12. [Spec](specifications/ECONOMIC_FOOD_ACCESS_BOTTLENECK_AUDIT_V1.md). CI pending.
+
+- [ ] Matched local retail pricing and wage/cash-flow sensitivity v1: opt-in publicly bounded 95 versus alternative asking price, paired zero-public-food scarcity comparison, private affordability and cash conservation. CI Python 3.11/3.12 pending. [Specification](specifications/LOCAL_PRICE_CASHFLOW_SENSITIVITY_V1.md).
