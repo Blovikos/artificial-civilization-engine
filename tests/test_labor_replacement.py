@@ -100,3 +100,46 @@ def test_own_replacement_policy_decline_and_employer_defer_are_allowed(tmp_path)
         world.simulation_time+timedelta(days=4),[outsider.character_id])
     assert outcome.applications==1 and outcome.hired_worker_id is None
     assert employment.get_job(contract.job_id).status==JobStatus.OPEN
+
+
+def test_replacement_obligations_begin_only_after_real_hire(tmp_path):
+    from app.simulation.local_vacancy_response import LocalVacancyResponse
+    from app.experiments.economic_activity import EnterpriseWorkplace
+    store,world,manager,worker,outsider,econ,orgs,org,employment,contract,order,wallet=_dismiss(tmp_path)
+    outsider.skills['milling']=0.8
+    store.save_character(outsider)
+    workplace=EnterpriseWorkplace(org.organization_id,manager.character_id,
+        worker.character_id,order.facility_id,contract.contract_id,order.recipe)
+    world.simulation_time+=timedelta(days=4)
+    store.save_world(world)
+    law=LaborDiscipline(store)
+    outcome=LocalVacancyResponse(store).run_day(world,[manager,worker,outsider],
+        [workplace],discipline=law,day=4,horizon=8)
+    assert outcome.hires==1
+    new=outcome.workplaces[0]
+    assert new.worker_id==outsider.character_id
+    with pytest.raises(LaborError,match='pre-committed'):
+        law.record_absence(new.contract_id,outsider.character_id,4,
+            world.simulation_time+timedelta(days=1))
+    assert law.record_absence(new.contract_id,outsider.character_id,5,
+        world.simulation_time).status=='not_due'
+    later=world.simulation_time+timedelta(days=2)
+    assert law.record_absence(new.contract_id,outsider.character_id,5,later).status=='warning'
+    assert law.record_absence(new.contract_id,outsider.character_id,5,later).status=='warning'
+    assert law.history(new.contract_id)==[(5,'warning')]
+    assert LocalVacancyResponse(store).run_day(world,[manager,worker,outsider],
+        outcome.workplaces,discipline=law,day=4,horizon=8).hires==0
+
+
+def test_declared_workforce_shock_has_conserved_cash_and_real_vacancy(tmp_path):
+    from app.experiments.renewable_economy import renewable_trial
+    common=dict(seed=77,days=12,adaptive=True,regeneration_per_day=1,
+        individual_households=True,individual_work_and_harvest=True,
+        coordinated_labor_market=True,enforce_attendance=True)
+    baseline=renewable_trial(output=tmp_path/'baseline',**common)
+    shocked=renewable_trial(output=tmp_path/'shocked',workforce_departure_day=3,**common)
+    assert baseline['money_conserved'] and shocked['money_conserved']
+    assert sum(d['voluntary_departures'] for d in baseline['daily'])==0
+    assert sum(d['voluntary_departures'] for d in shocked['daily'])==1
+    assert all(b['reconciles'] for b in shocked['enterprise_cash_bridges'])
+    assert shocked['funding_during_run_minor']==0
