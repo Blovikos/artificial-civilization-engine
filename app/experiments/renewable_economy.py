@@ -48,7 +48,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     paid_food_world_time: bool=False,
                     paid_food_postmeal_rest: bool=False,
                     household_food_reserve_days: int=0,
-                    household_protected_cash_minor: int=0):
+                    household_protected_cash_minor: int=0,
+                    adaptive_initial_price_minor: int=95):
+    if (type(adaptive_initial_price_minor) is not int or
+            not 1<=adaptive_initial_price_minor<=125 or
+            (adaptive_initial_price_minor!=95 and not adaptive)):
+        raise ValueError('Experimental retail price must be 1-125 and requires adaptive mode.')
     if (type(household_food_reserve_days) is not int or
             not 0<=household_food_reserve_days<=3 or
             type(household_protected_cash_minor) is not int or
@@ -297,7 +302,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         rejected_offers=0
         for job in jobs:
             if adaptive:
-                provider=AdaptiveEnterpriseProvider(job.recipe.output_resource_type)
+                provider=AdaptiveEnterpriseProvider(job.recipe.output_resource_type,
+                    initial_price_minor=adaptive_initial_price_minor)
                 try:
                     result=market.decide(job.organization_id,job.manager_id,
                         next(p.body.location_id for p in persons if p.character_id==job.manager_id),
@@ -407,6 +413,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     report={
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
+        "adaptive_initial_price_minor":adaptive_initial_price_minor,
         "household_access_summary":access_summary,
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
@@ -456,6 +463,7 @@ def main():
     parser.add_argument("--seed",type=int,default=77)
     parser.add_argument("--days",type=int,default=30)
     parser.add_argument("--adaptive",action="store_true")
+    parser.add_argument("--adaptive-initial-price-minor",type=int,default=95)
     parser.add_argument("--individual-households",action="store_true")
     parser.add_argument("--individual-work-and-harvest",action="store_true")
     parser.add_argument("--enforce-attendance",action="store_true")
@@ -475,6 +483,7 @@ def main():
     args=parser.parse_args()
     report=renewable_trial(output=args.output,seed=args.seed,days=args.days,
         adaptive=args.adaptive,regeneration_per_day=args.regeneration_per_day,
+        adaptive_initial_price_minor=args.adaptive_initial_price_minor,
         individual_households=args.individual_households,
         individual_work_and_harvest=args.individual_work_and_harvest,
         enforce_attendance=args.enforce_attendance,
@@ -498,6 +507,7 @@ def main():
         "skipped_extraction":sum(d["skipped_extraction"] for d in report["daily"]),
         "regeneration_per_day":report["regeneration_per_day"],
         "adaptive":report["adaptive"],
+        "adaptive_initial_price_minor":report["adaptive_initial_price_minor"],
         "individual_work_and_harvest":report["individual_work_and_harvest"],
         "individual_households":report["individual_households"],
         "individual_recovery":report["individual_recovery"],
