@@ -399,3 +399,8 @@ The renewable economy accepts an opt-in single shared-budget `resident_provider`
 ### Longitudinal, actor-owned economic experience
 
 Opt-in LLM residents now carry their own evidence-backed economic memories across virtual days. After authoritative local purchases, extraction and recovery journals commit, ACE records only verifiable first-hand outcomes with replay-stable IDs and maintains a durable, memory-linked private intention (food access, physical recovery or local extraction). Subsequent work, household, harvest and care prompts can consult at most four prior experiences **belonging to that exact actor**; no other wallets, global event log or raw observer report is injected. Memory changes no money, stock, hunger, authority or provider costs; deterministic fallback and offline CI are preserved. [Specification](docs/specifications/PRIVATE_RESIDENT_EXPERIENCE_AND_INTENTIONS_V1.md).
+
+
+### Ledger-backed enterprise cash discipline
+
+The renewable economy supports optional `--adaptive --firm-cash-discipline`: each firm receives a replay-stable **day-close** of its own realized sales, paid wages, other operating net, financing and reconciled treasury. A cautious replaceable policy can lower the firm's asking quote by five minor RUB following cash pressure and a period without actual sales. This is **not net profit or legal bankruptcy**: unknown input costs, outstanding obligations and opening endowments remain explicitly outside the signal. The actual market and payroll still use authoritative ACE transactions; firm observations never expose residents' wallets or another enterprise's treasury. [Specification](docs/specifications/ENTERPRISE_CASH_RESILIENCE_PRICING_V1.md).
