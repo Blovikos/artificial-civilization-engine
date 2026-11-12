@@ -100,9 +100,9 @@ def test_demo_execution_outputs_real_newlines(tmp_path):
         cwd=tmp_path, capture_output=True, text=True,
         check=True, timeout=30,
     ).stdout
-    assert output.startswith("\\n=== Artificial Civilization Engine ===\\n")
-    assert "\\\\n=== Artificial Civilization Engine" not in output
-    assert "\\nRun completed. This is a deterministic mechanics demo" in output
+    assert output.startswith("\n=== Artificial Civilization Engine ===\n")
+    assert "\\\n=== Artificial Civilization Engine" not in output
+    assert "\nRun completed. This is a deterministic mechanics demo" in output
 
 
 def test_observer_is_self_contained_and_uses_safe_local_file_reader():
