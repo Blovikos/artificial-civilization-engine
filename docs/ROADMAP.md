@@ -230,3 +230,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [x] Integrate Gemini's standalone reporting tools from `test/newmsrobs`: fixed console newlines, recursive summary of arbitrary report counts with distinct last activity/economic days, offline HTML observer, verified synthetic 22-file CSV regression. Python 3.11/3.12 Actions #43142629823 successful. Actual original ZIP was not used as a fixture. [Guide](REPORTING_TOOLS.md).
 
 - [ ] Transactional paid-food world time and post-meal voluntary sleep: same committed inventory, bodily physiology and global clock; true rollback and replay tests, paired 90-day zero-public-food 77/88 trials. Fast Python 3.11/3.12 unit gate precedes full matrix. [Specification](specifications/TRANSACTIONAL_PAID_FOOD_WORLD_TIME_V1.md). Pending CI.
+
+- [ ] Actor-private anticipatory food purchasing and protected cash: optional local 1–3-day paid reserve, forward nutrition policy, genuine finite offers and 90-day matched no-public-pantry seed 77/88 comparisons. Python 3.11/3.12 CI pending. [Specification](specifications/PRIVATE_FOOD_RESERVE_PLANNING_V1.md).

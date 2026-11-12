@@ -19,7 +19,8 @@ from app.simulation.enterprise import EnterpriseEngine
 from app.simulation.household_market import HouseholdDemandMarket
 from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
-from app.simulation.autonomous_households import AutonomousHouseholdScheduler
+from app.simulation.autonomous_households import (AutonomousHouseholdScheduler,
+    FoodReservePlanningProvider)
 from app.simulation.individual_economic_agency import IndividualHarvestScheduler
 from app.simulation.labor_discipline import LaborDiscipline
 from app.simulation.daily_personal_recovery import DailyPersonalRecovery
@@ -44,7 +45,17 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     community_meals_per_location: int=24,
                     paid_morning_care: bool=False,
                     paid_food_world_time: bool=False,
-                    paid_food_postmeal_rest: bool=False):
+                    paid_food_postmeal_rest: bool=False,
+                    household_food_reserve_days: int=0,
+                    household_protected_cash_minor: int=0):
+    if (type(household_food_reserve_days) is not int or
+            not 0<=household_food_reserve_days<=3 or
+            type(household_protected_cash_minor) is not int or
+            household_protected_cash_minor<0 or
+            (household_food_reserve_days>0 and not (
+                individual_households and paid_morning_care and paid_food_world_time)) or
+            (household_food_reserve_days==0 and household_protected_cash_minor!=0)):
+        raise ValueError("Food reserve planning needs paid timed morning care, 0-3 reserve days and valid cash.")
     if (type(paid_food_world_time) is not bool or
             type(paid_food_postmeal_rest) is not bool or
             (paid_food_world_time and not paid_morning_care) or
@@ -148,7 +159,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 location_id=next(p.body.location_id for p in people
                     if p.character_id==job.manager_id),
                 resource_type="flour",max_price_minor=125)
-    self_directed=AutonomousHouseholdScheduler(store) if individual_households else None
+    planning_provider=(FoodReservePlanningProvider(
+        reserve_days=household_food_reserve_days,
+        minimum_cash_minor=household_protected_cash_minor)
+        if household_food_reserve_days else None)
+    self_directed=AutonomousHouseholdScheduler(store,provider=planning_provider) if individual_households else None
     natural=RenewableResourceEngine(store)
     own_harvest=IndividualHarvestScheduler(store) if individual_work_and_harvest else None
     sources=[]
@@ -343,7 +358,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 +snap["production_delta_by_type"].get(key,0)-consumed.get(key,0))
             if material.get(key,0)!=expected:
                 raise AssertionError(f"Physical conservation failed for {key}")
+        food_reserve_units=(sum(self_directed._request(
+            world.world_id,cid,day).owned_paid_flour for cid in sorted({
+                person for job in jobs for person in (job.manager_id,job.worker_id)}))
+            if household_food_reserve_days else 0)
         daily.append({"day":day+1,"renewed":regenerated,"harvested":harvested,
+                      "food_reserve_units":food_reserve_units,
                       "skipped_extraction":skipped_extraction,
                       "personal_sleep_actions":care.slept,
                       "personal_public_meals":care.ate,
@@ -386,6 +406,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "paid_morning_care":paid_morning_care,
         "paid_food_world_time":paid_food_world_time,
         "paid_food_postmeal_rest":paid_food_postmeal_rest,
+        "household_food_reserve_days":household_food_reserve_days,
+        "household_protected_cash_minor":household_protected_cash_minor,
         "initial_fatigue":initial_fatigue,
         "finite_community_food":finite_community_food,
         "community_meals_per_location":community_meals_per_location,
@@ -432,6 +454,8 @@ def main():
     parser.add_argument("--paid-morning-care",action="store_true")
     parser.add_argument("--paid-food-world-time",action="store_true")
     parser.add_argument("--paid-food-postmeal-rest",action="store_true")
+    parser.add_argument("--household-food-reserve-days",type=int,default=0)
+    parser.add_argument("--household-protected-cash-minor",type=int,default=0)
     parser.add_argument("--initial-fatigue",action="store_true")
     parser.add_argument("--finite-community-food",action="store_true")
     parser.add_argument("--community-meals-per-location",type=int,default=24)
@@ -449,6 +473,8 @@ def main():
         paid_morning_care=args.paid_morning_care,
         paid_food_world_time=args.paid_food_world_time,
         paid_food_postmeal_rest=args.paid_food_postmeal_rest,
+        household_food_reserve_days=args.household_food_reserve_days,
+        household_protected_cash_minor=args.household_protected_cash_minor,
         initial_fatigue=args.initial_fatigue,
         finite_community_food=args.finite_community_food,
         community_meals_per_location=args.community_meals_per_location,
@@ -469,6 +495,9 @@ def main():
         "paid_morning_care":report["paid_morning_care"],
         "paid_food_world_time":report["paid_food_world_time"],
         "paid_food_postmeal_rest":report["paid_food_postmeal_rest"],
+        "household_food_reserve_days":report["household_food_reserve_days"],
+        "household_protected_cash_minor":report["household_protected_cash_minor"],
+        "food_reserve_units":report["daily"][-1]["food_reserve_units"],
         "paid_postmeal_sleep_actions":sum(d["paid_postmeal_sleep_actions"] for d in report["daily"]),
         "personal_sleep_actions":sum(d["personal_sleep_actions"] for d in report["daily"]),
         "personal_public_meals":sum(d["personal_public_meals"] for d in report["daily"]),

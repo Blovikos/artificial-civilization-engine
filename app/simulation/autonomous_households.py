@@ -26,6 +26,7 @@ class HouseholdRequest(BaseModel):
     hunger: float = Field(ge=0,le=1)
     wallet_minor: int = Field(ge=0)
     owned_paid_flour: int = Field(ge=0)
+    opportunity: Literal["purchase", "meal"] = "purchase"
     offers: list[EnterpriseOffer]
 
 
@@ -57,6 +58,46 @@ class NeedsBasedHouseholdProvider:
         return HouseholdChoice(action="no_action",reason="No affordable local food.")
 
 
+class FoodReservePlanningProvider:
+    """Actor-private forward food reserve with a strictly bounded cash budget.
+
+    Only the individual's hunger, carried verified food, current local offers and
+    own wallet enter the decision. No guaranteed earnings or remote stock.
+    There is at most one real market purchase per local daily opportunity.
+    """
+
+    def __init__(self, reserve_days: int = 2, minimum_cash_minor: int = 0):
+        if type(reserve_days) is not int or not 1 <= reserve_days <= 3:
+            raise ValueError("Food reserve days must be an integer from 1 to 3.")
+        if type(minimum_cash_minor) is not int or minimum_cash_minor < 0:
+            raise ValueError("Protected household cash must be nonnegative.")
+        self.reserve_days = reserve_days
+        self.minimum_cash_minor = minimum_cash_minor
+
+    def decide(self, request: HouseholdRequest) -> HouseholdChoice:
+        # Real meals are always a separate private decision. A shopping
+        # opportunity may never silently consume retained paid stock.
+        if request.opportunity == "meal":
+            if request.hunger >= 0.4 and request.owned_paid_flour:
+                return HouseholdChoice(action="eat", reason="Consume own paid provision.")
+            return HouseholdChoice(action="no_action", reason="No current meal needed.")
+
+        if request.owned_paid_flour >= self.reserve_days:
+            return HouseholdChoice(action="no_action", reason="Personal food reserve is full.")
+        offers=sorted((
+            offer for offer in request.offers
+            if offer.resource_type=="flour" and offer.unit=="units"
+            and offer.location_id==request.location_id
+            and offer.remaining_quantity>0
+            and offer.unit_price_minor+self.minimum_cash_minor<=request.wallet_minor
+        ),key=lambda offer:(offer.unit_price_minor,offer.offer_id))
+        if not offers:
+            return HouseholdChoice(action="no_action",
+                reason="No affordable local food after protecting own money.")
+        return HouseholdChoice(action="buy",offer_id=offers[0].offer_id,
+            reason="Build a finite food reserve for future bodily needs.")
+
+
 class AutonomousHouseholdScheduler:
     def __init__(self,store: SQLiteStore,provider: HouseholdProvider | None=None):
         self.store=store
@@ -73,7 +114,7 @@ class AutonomousHouseholdScheduler:
                 status TEXT NOT NULL,offer_id TEXT,
                 PRIMARY KEY(world_id,character_id,local_day))""")
 
-    def _request(self,world_id,character_id,day):
+    def _request(self,world_id,character_id,day,*,opportunity="purchase"):
         with self.store._connect() as c:
             row=c.execute("""SELECT state_json FROM character_snapshots
                 WHERE world_id=? AND character_id=?""",(world_id,character_id)).fetchone()
@@ -100,7 +141,7 @@ class AutonomousHouseholdScheduler:
         offers=self.market.list_offers(world_id,actor.body.location_id,active_only=True)
         return HouseholdRequest(character_id=character_id,location_id=actor.body.location_id,
             day=day,hunger=actor.body.hunger,wallet_minor=balance,
-            owned_paid_flour=owned,offers=[o for o in offers if o.resource_type=="flour"])
+            owned_paid_flour=owned,opportunity=opportunity,offers=[o for o in offers if o.resource_type=="flour"])
 
     def run_morning_paid_meals(self,world_id: str,day: int,at,buyers: list[str],*,
                                world: WorldState | None=None) -> int:
@@ -121,7 +162,7 @@ class AutonomousHouseholdScheduler:
                     (world_id,cid,day)).fetchone()
             if done:
                 continue
-            request=self._request(world_id,cid,day)
+            request=self._request(world_id,cid,day,opportunity="meal")
             choice=HouseholdChoice.model_validate(self.provider.decide(request))
             consumed=False
             if request.owned_paid_flour>0 and choice.action=='eat':
@@ -197,7 +238,7 @@ class AutonomousHouseholdScheduler:
                         spent+=purchase.amount_minor
                         result="bought"
                         # A second, private individual choice after acquiring food.
-                        revised=self._request(world_id,cid,day)
+                        revised=self._request(world_id,cid,day,opportunity="meal")
                         eat_choice=HouseholdChoice.model_validate(self.provider.decide(revised))
                         if not retain_paid_food and eat_choice.action=="eat":
                             self.households.consume_owned_flour(world_id,cid,day,at)
