@@ -24,7 +24,7 @@ def _distressed_firm(tmp_path):
     # an actual outstanding prior offer to reject after a default.
     second=f["finance"].offer(buyer.organization_id,"buyer",
         seller.organization_id,100,150,150,86400,1,
-        f["now"]+timedelta(hours=1),f["now"]+timedelta(days=1),
+        f["now"]+timedelta(days=2),f["now"]+timedelta(days=3),
         f["now"],"loan-second-offer")
     f["finance"].accept(loan.loan_id,"seller",f["now"])
     primary_offer=market.post_offer(seller.organization_id,"seller",
