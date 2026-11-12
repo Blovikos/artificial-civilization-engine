@@ -375,3 +375,7 @@ Enterprise managers receive their **own local available/unreserved stock** and t
 ### Two Windows CI runners
 
 Fast regression runs in parallel: Python 3.11 on EPYC (`ace-vps`) and Python 3.12 on `dedik` (`ace-heavy`). The full offline Python 3.11/3.12 suite and manual long economy stress use the dedicated High-CPU runner via `ace-heavy`. Both preserve serial 4-worker pytest execution on a 4-vCPU runner and never use generic `self-hosted` targeting. See [dual-runner setup and troubleshooting](docs/DUAL_RUNNER_CI.md). An idle Ryzen fast-test overflow is not currently automatically scheduled; labels are eligibility, not priority.
+
+### Matched local price and wage-cash-flow experiment
+
+The opt-in offline `python -m app.experiments.local_price_experiment --output price-study --seed 77 --days 30 --baseline-price-minor 95 --treatment-price-minor 120` compares different **initial asking-price policies** while keeping matched finite resource, money, physiology and voluntary purchase/work rules. Retail authority and purchase validation remain unchanged; neither an apparent revenue gain nor conserved money proves long-term economic sustainability. See [the experimental specification](docs/specifications/LOCAL_PRICE_CASHFLOW_SENSITIVITY_V1.md).
