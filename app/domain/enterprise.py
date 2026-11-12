@@ -94,6 +94,7 @@ class EnterpriseDecision(ACEModel):
     expense_amount_minor: int | None = Field(default=None, gt=0)
     expense_reason: str | None = Field(default=None, max_length=240)
     reserve_target_minor: int | None = Field(default=None, ge=0)
+    production_policy_reason: str | None = Field(default=None,max_length=240)
     rationale: str = Field(default="", max_length=1000)
 
 
