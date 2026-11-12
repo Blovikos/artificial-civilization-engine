@@ -9,7 +9,7 @@ on:
 
 jobs:
   paid-food-fast:
-    runs-on: self-hosted
+    runs-on: [self-hosted, windows, x64, ace-vps]
     strategy:
       max-parallel: 1
       matrix:
@@ -34,7 +34,7 @@ jobs:
   test:
     needs: paid-food-fast
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: self-hosted
+    runs-on: [self-hosted, windows, x64, ace-vps]
     strategy:
       max-parallel: 1
       matrix:
