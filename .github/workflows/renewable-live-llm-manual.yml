@@ -1,0 +1,69 @@
+name: ACE live actor-local enterprise economy (manual paid calls)
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Authorized RouterAI enterprise decision model"
+        required: true
+        type: choice
+        default: "qwen/qwen3-30b-a3b-instruct-2507"
+        options:
+          - "qwen/qwen3-30b-a3b-instruct-2507"
+          - "google/gemma-4-31b-it"
+          - "deepseek/deepseek-v3.2"
+      max_calls:
+        description: "Maximum paid requests; 1 to 6"
+        required: true
+        type: choice
+        default: "6"
+        options: ["1", "2", "3", "4", "5", "6"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ace-manual-live-renewable-firm
+  cancel-in-progress: false
+
+jobs:
+  paid-local-economic-decisions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install only explicit LLM runtime dependencies
+        run: python -m pip install -e ".[dev,llm]"
+      - name: Require owner-configured RouterAI secret before any paid call
+        shell: bash
+        env:
+          ROUTERAI_API_KEY: ${{ secrets.ROUTERAI_API_KEY }}
+        run: |
+          if [[ -z "$ROUTERAI_API_KEY" ]]; then
+            echo "::error::ROUTERAI_API_KEY is not configured. No paid calls made."
+            exit 1
+          fi
+      - name: Run real paid-proposal firm decisions under household scarcity
+        env:
+          ROUTERAI_API_KEY: ${{ secrets.ROUTERAI_API_KEY }}
+        run: |
+          python -m app.experiments.renewable_economy \
+            --days 3 --seed 77 --regeneration-per-day 1 \
+            --adaptive --individual-households --individual-work-and-harvest \
+            --individual-recovery --sequential-care --paid-morning-care \
+            --paid-food-world-time --initial-fatigue --finite-community-food \
+            --community-meals-per-location 0 --coordinated-labor-market \
+            --enterprise-provider routerai --llm-model "${{ inputs.model }}" \
+            --llm-max-calls "${{ inputs.max_calls }}" \
+            --output "${{ runner.temp }}/ace-llm-renewable"
+      - name: Publish sanitized economy report only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ace-live-economy-${{ github.run_id }}
+          path: ${{ runner.temp }}/ace-llm-renewable/renewable-report.json
+          if-no-files-found: warn
+          retention-days: 14
