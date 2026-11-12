@@ -101,7 +101,7 @@ def test_demo_execution_outputs_real_newlines(tmp_path):
         check=True, timeout=30,
     ).stdout
     assert output.startswith("\n=== Artificial Civilization Engine ===\n")
-    assert "\\\n=== Artificial Civilization Engine" not in output
+    assert "\\n=== Artificial Civilization Engine" not in output
     assert "\nRun completed. This is a deterministic mechanics demo" in output
 
 
