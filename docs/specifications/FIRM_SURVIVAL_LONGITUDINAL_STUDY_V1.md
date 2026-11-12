@@ -76,3 +76,9 @@ self-starting economies. A 30-day result is not proof of universal sustainabilit
 or that treatment is beneficial under other seeds, climate or agent providers.
 The research does not inject debt defaults or guarantee actual pause/restart
 events: an event count of zero is an observable outcome, not a failed workflow.
+
+## First verified 30-day cohort (2026-11-12)
+
+The [offline 30-day Actions run #43197281623](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43197281623) completed successfully for seed 77, regeneration 1 and zero public food. Both baseline and recovery arms produced identical observed metrics: **5 paid orders, 475 minor RUB in paid revenue, 5 paid meals, 6 completed work units, 169 severe-hunger person-days, 175 person-days hungry without paid food, 85 of 90 firm-days without a new sale, 6 firm-days with negative operating cash, zero cash-pressure days, and zero voluntary production pause/resume events**. Combined closing firm treasury balances were 7,255 minor RUB in both arms. All money and enterprise cash bridges reconciled. The full observer and raw reports are archived in that workflow artifact.
+
+**Interpretation:** the opted-in crisis policy was *not activated* in this cohort. Equal measured outcomes are not evidence that the strategy would have no effect under genuine repeated cash pressure. The observed shortage of transactions and continuing hunger despite existing firm treasury funds motivates a subsequent wage/food purchasing-power and supply-circulation diagnosis. The experiment does not establish net profitability or a universal cause of hunger.
