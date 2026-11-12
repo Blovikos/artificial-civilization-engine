@@ -51,7 +51,10 @@ def test_paired_cases_use_identical_real_actor_local_observations(tmp_path):
         assert set(d)=={"organization_id","manager_character_id","location_id",
                         "simulation_time","currency","treasury_balance_minor",
                         "organization_status","resources","local_offers",
-                        "active_orders","facility_ids","local_demand","owned_active_offers"}
+                        "active_orders","facility_ids","local_demand","owned_active_offers",
+                        "own_debt_exposure"}
+        assert "lender_treasury_balance_minor" not in json.dumps(d["own_debt_exposure"])
+        assert d["own_debt_exposure"].get("total_unpaid_minor",0)>=0
         assert "private_memories" not in json.dumps(d)
     assert (tmp_path/"paired"/"comparison.json").exists()
     serialized=(tmp_path/"paired"/"comparison.json").read_text()
