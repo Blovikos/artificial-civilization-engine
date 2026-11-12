@@ -141,3 +141,32 @@ def test_paired_short_zero_pantry_trial_preserves_real_time_and_money(tmp_path):
     assert all(d["paid_postmeal_sleep_actions"]>=0 for d in trial["daily"])
     with pytest.raises(ValueError,match="Timed paid food"):
         renewable_trial(output=tmp_path/"invalid",paid_food_world_time=True)
+
+
+def test_recover_committed_timed_meal_after_lost_checkpoint(tmp_path):
+    store,world,now,econ,wallet,market,offer,scheduler=_purchased_food(tmp_path)
+    before=world.simulation_time
+    assert scheduler.run_morning_paid_meals(world.world_id,1,now,
+        ["customer"],world=world)==1
+    assert scheduler._request(world.world_id,"customer",1).owned_paid_flour==0
+    with store._connect() as c:
+        c.execute("""DELETE FROM household_morning_paid_meals
+            WHERE world_id=? AND character_id=? AND local_day=?""",
+            (world.world_id,"customer",1))
+
+    class MustNotDecide:
+        def decide(self,request):
+            raise AssertionError("Committed meal must not be decided twice")
+
+    restarted=AutonomousHouseholdScheduler(store,MustNotDecide())
+    assert restarted.run_morning_paid_meals(world.world_id,1,now,
+        ["customer"],world=world)==0
+    with store._connect() as c:
+        receipt=c.execute("""SELECT result FROM household_morning_paid_meals
+            WHERE world_id=? AND character_id=? AND local_day=?""",
+            (world.world_id,"customer",1)).fetchone()
+    assert receipt["result"]=="ate"
+    assert restarted.households.consumed_by_type(world.world_id)=={"flour:units":1}
+    assert world.simulation_time==before+timedelta(seconds=1800)
+    assert restarted.run_morning_paid_meals(world.world_id,1,now,
+        ["customer"],world=world)==0

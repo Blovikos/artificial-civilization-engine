@@ -145,11 +145,7 @@ class AutonomousHouseholdScheduler:
 
     def run_morning_paid_meals(self,world_id: str,day: int,at,buyers: list[str],*,
                                world: WorldState | None=None) -> int:
-        """Private, voluntary consumption of already purchased local food.
-
-        This cannot buy, create, gift or move food. Provenance and debit are
-        checked by the existing atomic HouseholdDemandMarket authority.
-        """
+        """Voluntary paid food, with causal action replay and durable checkpoints."""
         if type(day) is not int or day<0 or len(buyers)!=len(set(buyers)):
             raise ValueError('Invalid private morning meal participants.')
         if world is not None and world.world_id!=world_id:
@@ -162,6 +158,22 @@ class AutonomousHouseholdScheduler:
                     (world_id,cid,day)).fetchone()
             if done:
                 continue
+            # A crash may occur after the authoritative paid meal commits but
+            # before its separate observational checkpoint is written. Recover
+            # from the immutable action result *before* evaluating current stock
+            # or the provider (both may have changed following consumption).
+            action_id=(str(uuid5(NAMESPACE_URL,
+                f'ace:paid-food:{world_id}:{cid}:{day}')) if world is not None
+                else None)
+            prior=self.store.get_action_result(action_id) if action_id else None
+            if prior is not None:
+                status='ate' if prior.accepted else 'declined'
+                with self.store._connect() as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    c.execute('''INSERT OR IGNORE INTO household_morning_paid_meals
+                        VALUES(?,?,?,?)''',(world_id,cid,day,status))
+                continue
+
             request=self._request(world_id,cid,day,opportunity="meal")
             choice=HouseholdChoice.model_validate(self.provider.decide(request))
             consumed=False
@@ -175,26 +187,13 @@ class AutonomousHouseholdScheduler:
                             FROM character_snapshots WHERE world_id=? ORDER BY character_id''',
                             (world_id,)).fetchall()]
                     everyone=[self.store.load_character(person_id) for person_id in ids]
-                    action_id=str(uuid5(NAMESPACE_URL,
-                        f'ace:paid-food:{world_id}:{cid}:{day}'))
-                    previously_committed=self.store.get_action_result(action_id)
-                    if previously_committed is not None:
-                        consumed=False
-                        # An earlier successful action must never count as a
-                        # second newly eaten meal during a checkpoint replay.
-                        continue_result='ate' if previously_committed.accepted else 'rejected'
-                    else:
-                        continue_result=None
-                    if previously_committed is None:
-                        result=self.engine.step(world,actor,proposal=ActionProposal(
+                    result=self.engine.step(world,actor,proposal=ActionProposal(
                         action_id=action_id,
                         world_id=world_id,actor_character_id=cid,
                         action_type='eat_owned_flour',parameters={'local_day':day},
                         rationale='Individually chose verified owned paid food.',
                         proposed_at=world.simulation_time),world_characters=everyone)
-                        consumed=bool(result.result.accepted)
-                    elif continue_result=='ate':
-                        consumed=False
+                    consumed=bool(result.result.accepted)
                 eaten+=int(consumed)
             with self.store._connect() as c:
                 c.execute('BEGIN IMMEDIATE')
