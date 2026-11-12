@@ -17,6 +17,7 @@ from app.experiments.fortnight_market import _material_inventory
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.enterprise import EnterpriseEngine
 from app.simulation.household_market import HouseholdDemandMarket
+from app.simulation.economic_bottleneck_audit import classify_food_access, summarize_access_days
 from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
 from app.simulation.autonomous_households import (AutonomousHouseholdScheduler,
@@ -362,8 +363,15 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             world.world_id,cid,day).owned_paid_flour for cid in sorted({
                 person for job in jobs for person in (job.manager_id,job.worker_id)}))
             if household_food_reserve_days else 0)
+        access=(classify_food_access([
+            self_directed._request(world.world_id,cid,day)
+            for cid in sorted({person for job in jobs
+                for person in (job.manager_id,job.worker_id)})],
+            protected_cash_minor=household_protected_cash_minor)
+            if self_directed is not None else classify_food_access([]))
         daily.append({"day":day+1,"renewed":regenerated,"harvested":harvested,
                       "food_reserve_units":food_reserve_units,
+                      "household_access":access,
                       "skipped_extraction":skipped_extraction,
                       "personal_sleep_actions":care.slept,
                       "personal_public_meals":care.ate,
@@ -392,12 +400,14 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "fulfilled_revenue_minor":bought.spent_minor,
                       "unfulfilled_household_orders":bought.unfulfilled,
                       "new_offers":offers,"need_updates":needs})
+    access_summary=summarize_access_days(daily)
     final=audit(store,world.world_id)
     source_audits=[natural.audit_source(sid) for _,sid in sources]
     balances=[enterprise_cash_bridge(market,job.organization_id) for job in jobs]
     report={
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
+        "household_access_summary":access_summary,
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
         "enforce_attendance":enforce_attendance,
