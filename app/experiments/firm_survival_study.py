@@ -73,13 +73,18 @@ def summarize_survival(report: dict) -> dict:
         raise AssertionError("Baseline scenario unexpectedly changed firm policy.")
     seen=set()
     pauses=resumes=0
+    latest_policy={}
     for change in actions:
         key=(change["day"],change["organization_id"])
         if key in seen or change["organization_id"] not in by_firm:
             raise AssertionError("Invalid duplicate or foreign manager action.")
         if not 1<=change["day"]<=days:
             raise AssertionError("Manager action outside study horizon.")
+        previous=latest_policy.get(change["organization_id"])
+        if previous is not None and change["day"]<=previous["day"]:
+            raise AssertionError("Firm policy history is not chronologically ordered.")
         seen.add(key)
+        latest_policy[change["organization_id"]]=change
         pauses+=int(change["manager_paused"])
         resumes+=int(not change["manager_paused"])
     if (not report["money_conserved"]
@@ -107,14 +112,8 @@ def summarize_survival(report: dict) -> dict:
         "firm_sales_drought_days":zero_sales_days,
         "manager_pause_events":pauses,
         "manager_resume_events":resumes,
-        "end_manager_paused_firms":len({
-            a["organization_id"] for a in actions if a["manager_paused"]
-        }-{
-            a["organization_id"] for a in actions
-            if not a["manager_paused"] and
-               not any(b["organization_id"]==a["organization_id"] and
-                       b["day"]>a["day"] and b["manager_paused"] for b in actions)
-        }) if actions else 0,
+        "end_manager_paused_firms":sum(
+            int(a["manager_paused"]) for a in latest_policy.values()),
         "end_cash_pressure_firms":sum(c["cash_pressure"] for c in by_firm.values()),
         "closing_firm_treasury_minor":sum(c["treasury_minor"] for c in by_firm.values()),
         "firms":len(by_firm),"days":days,
