@@ -239,3 +239,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Cross-seed ecological price robustness: up to eight actual deterministic matched-priced scenarios, zero public food, conserved earned-wage cash, individual hunger and paid purchase metrics, per-regime paired sign counts and strict study output auditing. Python 3.11/3.12 CI pending. [Specification](specifications/PRICE_REGIME_ROBUSTNESS_MATRIX_V1.md).
+
+
+- [ ] Replaceable actor-local LLM enterprise proposals inside the authoritative renewable multi-day economy; manual 1–6 paid call RouterAI scarcity smoke, no paid CI, and independent parallel EPYC fast / dedik full GitHub Actions. Real households and work decisions remain non-LLM for now. CI Python 3.11/3.12 pending. [Spec](specifications/LLM_RENEWABLE_ENTERPRISE_INTEGRATION_V1.md).

@@ -384,3 +384,8 @@ The opt-in offline `python -m app.experiments.local_price_experiment --output pr
 ### Multi-seed ecological price-robustness matrix
 
 Run `python -m app.experiments.price_regime_matrix --output price-regimes --days 30 --seed 77 --seed 88 --regeneration 0 --regeneration 1` to compare actual paid-food, wage-backed market and liquidity outcomes under two matched price policies across both seeds and independent ecological regimes. The result reports exact treatment-minus-control differences and seed sign counts by regeneration, never claiming equilibrium or self-sufficiency. All world transitions still use authoritative ACE rules. [Study specification](docs/specifications/PRICE_REGIME_ROBUSTNESS_MATRIX_V1.md).
+
+
+### Opt-in actor-local LLM enterprise decisions in renewable economy
+
+The 2–90-day physical renewable scenario now accepts a replaceable `enterprise_provider` through the existing authoritative `EnterpriseEngine` boundary. Deterministic enterprise policy stays the default for reproducible offline CI; the **manually invoked** [live RouterAI economic workflow](.github/workflows/renewable-live-llm-manual.yml) allows 1–6 budgeted real firm proposals in a three-day scarcity market, with no free food, no private buyer wallets exposed, no unaudited financial transfers and no automatic paid calls on a PR or push. Full and fast CI now run **concurrently across EPYC and dedik**, each covering Python 3.11/3.12. [Specification](docs/specifications/LLM_RENEWABLE_ENTERPRISE_INTEGRATION_V1.md) and [CI routing](docs/DUAL_RUNNER_CI.md). This does not yet replace deterministic household or labor decisions with LLM cognition.

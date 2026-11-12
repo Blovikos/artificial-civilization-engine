@@ -9,18 +9,13 @@ on:
 
 jobs:
   paid-food-fast:
-    # Two explicitly pinned VPS runners; never route to an unlabelled laptop.
-    # Python 3.11 -> EPYC, Python 3.12 -> dedik, in parallel.
-    # Heavy pytest is gated on BOTH fast jobs so dedik is available afterwards.
-    runs-on: [self-hosted, windows, x64, "${{ matrix.runner_label }}"]
+    # EPYC owns all fast jobs, independently of the full test matrix.
+    # Two Python versions are serial on the EPYC VPS so each gets its own 4 workers.
+    runs-on: [self-hosted, windows, x64, ace-vps]
     strategy:
-      max-parallel: 2
+      max-parallel: 1
       matrix:
-        include:
-          - python-version: "3.11"
-            runner_label: ace-vps
-          - python-version: "3.12"
-            runner_label: ace-heavy
+        python-version: ["3.11", "3.12"]
     defaults:
       run:
         shell: bash
@@ -39,9 +34,9 @@ jobs:
       - name: Focused paid-food and existing household tests
         run: python -m pytest -q -n 4 --dist loadfile --durations=15 tests/test_economic_bottleneck_audit.py tests/test_paid_food_world_time.py tests/test_autonomous_household_economy.py tests/test_daily_personal_recovery.py tests/test_household_food_reserve_planning.py
   test:
-    needs: paid-food-fast
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    # Dedicated High-CPU runner (dedik); never schedule heavy jobs on the laptop.
+    # Independent of fast: dedik runs the full matrix concurrently with EPYC's fast jobs.
+    # One runner cannot run two jobs at once; both per-runner matrices stay serial.
     runs-on: [self-hosted, windows, x64, ace-heavy]
     strategy:
       max-parallel: 1
