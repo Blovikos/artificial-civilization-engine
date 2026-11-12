@@ -62,7 +62,7 @@ def test_report_authority_and_unknown_new_fields(tmp_path):
 
 def test_recursive_twenty_two_reports_print_one_table_and_csv(tmp_path, capsys):
     for idx in range(22):
-        _report(tmp_path / "smoke" / f"case-{idx:02}" / "run", [
+        _report(tmp_path / "smoke" / f"case-{idx:02}", [
             {"day": 1, "work_completed": 1,
              "personal_sleep_actions": 1},
         ], seed=idx)
@@ -97,7 +97,7 @@ def test_demo_uses_real_line_breaks():
 def test_observer_is_self_contained_and_uses_safe_local_file_reader():
     html = (Path(__file__).parents[1] / "tools" / "observer.html").read_text(encoding="utf-8")
     assert "new FileReader()" in html
-    assert "<canvas" in html
+    assert 'document.createElement("canvas")' in html
     assert "last_active_day" in html
     assert "work_completed" in html
     assert "unfulfilled_household_orders" in html
