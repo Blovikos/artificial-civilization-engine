@@ -34,6 +34,12 @@ _FOCUS = {
 class ResidentExperienceEngine:
     def __init__(self, store: SQLiteStore):
         self.store = store
+        with store._connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS resident_private_intentions (
+                world_id TEXT NOT NULL, character_id TEXT NOT NULL,
+                focus TEXT NOT NULL, evidence_memory_id TEXT NOT NULL,
+                updated_day INTEGER NOT NULL,
+                PRIMARY KEY(world_id, character_id))""")
 
     def record_day(self, world_id: str, day: int, at: datetime,
                    actor_ids: list[str]) -> int:
@@ -56,6 +62,7 @@ class ResidentExperienceEngine:
                 ).fetchone()
                 if row is None:
                     raise ValueError("Resident experience requires a real world actor.")
+                candidates = []
                 streams = [
                     ("household_choice_outcomes", "status", "character_id", "household"),
                     ("daily_recovery_decisions", "decision", "actor_id", "recovery"),
@@ -104,6 +111,27 @@ class ResidentExperienceEngine:
                             (memory.memory_id, cid, at.isoformat(), memory.model_dump_json()),
                         )
                         inserted += cursor.rowcount
+                        if cursor.rowcount:
+                            focus = next((t for t in ("food", "recovery", "harvest")
+                                          if t in tags), None)
+                            if focus:
+                                candidates.append((focus, memory.memory_id))
+                if candidates:
+                    # Personal guidance is carried across days until new
+                    # first-hand evidence changes the individual's focus.
+                    focus, evidence_id = min(
+                        candidates, key=lambda x: (
+                            ("food", "recovery", "harvest").index(x[0]), x[1]))
+                    c.execute(
+                        """INSERT INTO resident_private_intentions
+                           (world_id,character_id,focus,evidence_memory_id,updated_day)
+                           VALUES (?,?,?,?,?)
+                           ON CONFLICT(world_id,character_id) DO UPDATE SET
+                           focus=excluded.focus,
+                           evidence_memory_id=excluded.evidence_memory_id,
+                           updated_day=excluded.updated_day""",
+                        (world_id,cid,focus,evidence_id,day),
+                    )
         return inserted
 
     def private_context(self, world_id: str, actor_id: str, *,
@@ -118,6 +146,11 @@ class ResidentExperienceEngine:
             ).fetchone()
             if actor is None:
                 raise ValueError("A personal intention requires a known world actor.")
+            intention = c.execute(
+                "SELECT focus FROM resident_private_intentions "
+                "WHERE world_id=? AND character_id=?",
+                (world_id, actor_id),
+            ).fetchone()
             rows = c.execute(
                 "SELECT memory_json FROM character_memories WHERE character_id=? "
                 "ORDER BY occurred_at DESC,memory_id DESC LIMIT 48",
@@ -130,11 +163,7 @@ class ResidentExperienceEngine:
         ][:limit]
         # Persisted experiences *inform* an optional future intention. They do
         # not prove intentions were achieved or permit out-of-view actions.
-        most_recent = memories[0] if memories else None
-        category = next((
-            tag for tag in ("food", "recovery", "harvest")
-            if most_recent is not None and tag in most_recent.tags
-        ), None)
+        category = intention["focus"] if intention else None
         return {
             "recent_experiences": [
                 {"content": m.content, "occurred_at": m.occurred_at.isoformat(),
