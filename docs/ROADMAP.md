@@ -214,3 +214,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [ ] GUI / observer client **after the core actor loop matures**: read-only map, inhabitants, private/public visibility boundaries, real-time events, company financial and ecological charts, and replayable offline experiments; actions later via permissioned API. Keep simulation headless and independent of rendering/provider.
 
 - [ ] Close the next economic coordination gap: manager-earned personal income, visibility-bounded new job discovery after vacancy reopening, actor-specific work/food/care plans and unified causal action time; verify recovery against matched finite-resource crisis controls.
+
+- [ ] Close verified management service compensation (real company treasury and completed production only), lawful local voluntary replacement responses and manager personal paid food consumption in 30/90-day controlled stress experiments; no guaranteed recovery (pending CI). [Spec](specifications/LOCAL_COORDINATED_MANAGEMENT_AND_REHIRING_V1.md).

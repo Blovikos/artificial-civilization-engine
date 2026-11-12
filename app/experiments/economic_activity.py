@@ -84,7 +84,8 @@ def seed_workplaces(store: SQLiteStore, world: WorldState,
 def work_opportunities(store: SQLiteStore, world: WorldState,
                        people: list[CharacterState], workplaces: list[EnterpriseWorkplace],
                        *, day: int, individual_work: bool=False,
-                       work_provider=None, discipline: LaborDiscipline | None=None) -> dict[str,int]:
+                       work_provider=None, discipline: LaborDiscipline | None=None,
+                       manager_pay=None) -> dict[str,int]:
     """Select bounded opportunities from observed local worker and owned inventory.
 
     This is an explicit, deterministic scenario policy. It cannot force absent
@@ -98,7 +99,8 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
               "disciplinary_warnings":0,"disciplinary_dismissals":0,
               "excused_absences":0,
               "manager_absent":0,"worker_absent":0,"insufficient_treasury":0,
-              "production_unavailable":0,"work_rejected":0}
+              "production_unavailable":0,"work_rejected":0,
+              "paid_manager_services":0,"unpaid_manager_services":0}
     for job in workplaces:
         contract=engine.employment_engine.get_contract(job.contract_id)
         if contract is None or contract.status!=EmploymentStatus.ACTIVE:
@@ -182,6 +184,16 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
             outcomes["work_accepted"]+=1
             if orgs.get_order(order.order_id).status==OrganizationProductionStatus.COMPLETED:
                 outcomes["orders_completed"]+=1
+                if manager_pay is not None:
+                    from app.simulation.economy import EconomicError
+                    try:
+                        manager_pay.pay_completed_order(order.order_id,job.manager_id,
+                            world.simulation_time)
+                        outcomes["paid_manager_services"]+=1
+                    except EconomicError as exc:
+                        if "Insufficient funds" not in str(exc):
+                            raise
+                        outcomes["unpaid_manager_services"]+=1
         else:
             orgs.cancel_production(order.order_id,job.manager_id,world.simulation_time)
             outcomes["work_rejected"]+=1

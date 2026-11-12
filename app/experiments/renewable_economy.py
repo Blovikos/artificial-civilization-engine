@@ -23,6 +23,9 @@ from app.simulation.autonomous_households import AutonomousHouseholdScheduler
 from app.simulation.individual_economic_agency import IndividualHarvestScheduler
 from app.simulation.labor_discipline import LaborDiscipline
 from app.simulation.daily_personal_recovery import DailyPersonalRecovery
+from app.simulation.manager_service_pay import VerifiedManagerServicePay
+from app.simulation.local_vacancy_response import LocalVacancyResponse
+from app.simulation.economy import EconomicEngine
 from app.simulation.local_adaptive_economy import (
     AdaptiveEnterpriseProvider, LocalSourceView, choose_local_harvest,
 )
@@ -33,7 +36,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     individual_households: bool=False,
                     individual_work_and_harvest: bool=False,
                     enforce_attendance: bool=False, individual_recovery: bool=False,
-                    initial_fatigue: bool=False, finite_community_food: bool=False):
+                    initial_fatigue: bool=False, finite_community_food: bool=False,
+                    coordinated_labor_market: bool=False):
+    if type(coordinated_labor_market) is not bool or (
+        coordinated_labor_market and not individual_work_and_harvest):
+        raise ValueError("Coordinated manager income and vacancies require individual work.")
     if type(initial_fatigue) is not bool or type(finite_community_food) is not bool:
         raise ValueError("Physical stress and community food options must be boolean.")
     if type(individual_recovery) is not bool or (
@@ -60,6 +67,18 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         ExperimentConfig(seed=seed,residents=12,enterprises=3,days=days,
                          ticks_per_day=12),store)
     jobs=seed_workplaces(store,world,people,organizations)
+    management=VerifiedManagerServicePay(store) if coordinated_labor_market else None
+    recruitment=LocalVacancyResponse(store) if coordinated_labor_market else None
+    if coordinated_labor_market:
+        economy=EconomicEngine(store)
+        # Wallets contain zero funds at creation. There is no scripted income.
+        with store._connect() as c:
+            existing={row["owner_id"] for row in c.execute("""SELECT owner_id
+                FROM economic_accounts WHERE world_id=? AND account_type='character'
+                AND currency='RUB'""",(world.world_id,))}
+        for person in people:
+            if person.character_id not in existing:
+                economy.create_wallet(world.world_id,person.character_id,"RUB")
     if initial_fatigue:
         # Explicit exogenous physical initial condition, equal in the paired
         # control/response trials. There is no energy grant during the run.
@@ -96,6 +115,14 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             location_id=next(p.body.location_id for p in people
                              if p.character_id==job.worker_id),
             resource_type=job.recipe.output_resource_type,max_price_minor=125)
+    if coordinated_labor_market:
+        # Managers also become independent consumers, but only from their own
+        # real wallet income. Their demand notices expose no private balances.
+        for job in jobs:
+            household.post_notice(world_id=world.world_id,buyer_id=job.manager_id,
+                location_id=next(p.body.location_id for p in people
+                    if p.character_id==job.manager_id),
+                resource_type="flour",max_price_minor=125)
     self_directed=AutonomousHouseholdScheduler(store) if individual_households else None
     natural=RenewableResourceEngine(store)
     own_harvest=IndividualHarvestScheduler(store) if individual_work_and_harvest else None
@@ -166,7 +193,24 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             already_elapsed_seconds=already_elapsed)
         persons=[store.load_character(f"resident-{i:03d}") for i in range(12)]
         labor=work_opportunities(store,world,persons,jobs,day=day,
-            individual_work=individual_work_and_harvest,discipline=discipline)
+            individual_work=individual_work_and_harvest,discipline=discipline,
+            manager_pay=management)
+        if recruitment is not None:
+            old_workers={job.worker_id for job in jobs}
+            recruiting=recruitment.run_day(world,persons,jobs)
+            jobs=recruiting.workplaces
+            for job in jobs:
+                if job.worker_id not in old_workers:
+                    # A newly employed resident can announce local needs
+                    # in their own name. No private funds are publicly leaked.
+                    person=next(p for p in persons if p.character_id==job.worker_id)
+                    household.post_notice(world_id=world.world_id,
+                        buyer_id=person.character_id,
+                        location_id=person.body.location_id,
+                        resource_type=job.recipe.output_resource_type,
+                        max_price_minor=125)
+        else:
+            recruiting=None
         offers=0
         rejected_offers=0
         for job in jobs:
@@ -202,7 +246,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         if self_directed is not None:
             eaten_before=household.consumed_by_type(world.world_id).get("flour:units",0)
             bought=self_directed.run_day(world.world_id,day,world.simulation_time,
-                [job.worker_id for job in jobs])
+                sorted({job.worker_id for job in jobs} |
+                    ({job.manager_id for job in jobs} if coordinated_labor_market else set())))
             eaten=household.consumed_by_type(world.world_id).get("flour:units",0)-eaten_before
         else:
             bought=household.fill_day(world.world_id,day,world.simulation_time)
@@ -240,6 +285,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "rejected_rest_actions":care.rejected,
                       "rejected_offers":rejected_offers,
                       "work_completed":labor["orders_completed"],
+                      "paid_manager_services":labor["paid_manager_services"],
+                      "unpaid_manager_services":labor["unpaid_manager_services"],
+                      "local_vacancy_applications":recruiting.applications if recruiting else 0,
+                      "local_rehires":recruiting.hires if recruiting else 0,
                       "voluntary_work_declines":labor["voluntary_work_declines"],
                       "disciplinary_warnings":labor["disciplinary_warnings"],
                       "disciplinary_dismissals":labor["disciplinary_dismissals"],
@@ -260,6 +309,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "individual_recovery":individual_recovery,
         "initial_fatigue":initial_fatigue,
         "finite_community_food":finite_community_food,
+        "coordinated_labor_market":coordinated_labor_market,
         "opening_public_provisions":public_opening,
         "closing_public_provisions":final["public_provisions_remaining"],
         "regeneration_per_day":regeneration_per_day,
@@ -299,6 +349,7 @@ def main():
     parser.add_argument("--individual-recovery",action="store_true")
     parser.add_argument("--initial-fatigue",action="store_true")
     parser.add_argument("--finite-community-food",action="store_true")
+    parser.add_argument("--coordinated-labor-market",action="store_true")
     parser.add_argument("--regeneration-per-day",type=int,default=2)
     args=parser.parse_args()
     report=renewable_trial(output=args.output,seed=args.seed,days=args.days,
@@ -308,7 +359,8 @@ def main():
         enforce_attendance=args.enforce_attendance,
         individual_recovery=args.individual_recovery,
         initial_fatigue=args.initial_fatigue,
-        finite_community_food=args.finite_community_food)
+        finite_community_food=args.finite_community_food,
+        coordinated_labor_market=args.coordinated_labor_market)
     print(json.dumps({"seed":report["seed"],"days":report["days"],
         "paid_orders":sum(d["paid_orders"] for d in report["daily"]),
         "work_completed":sum(d["work_completed"] for d in report["daily"]),
@@ -324,6 +376,9 @@ def main():
         "personal_public_meals":sum(d["personal_public_meals"] for d in report["daily"]),
         "initial_fatigue":report["initial_fatigue"],
         "finite_community_food":report["finite_community_food"],
+        "coordinated_labor_market":report["coordinated_labor_market"],
+        "manager_service_payments":sum(x["paid_manager_services"] for x in report["daily"]),
+        "local_rehires":sum(x["local_rehires"] for x in report["daily"]),
         "voluntary_work_declines":sum(d["voluntary_work_declines"] for d in report["daily"]),
         "disciplinary_warnings":sum(d["disciplinary_warnings"] for d in report["daily"]),
         "disciplinary_dismissals":sum(d["disciplinary_dismissals"] for d in report["daily"]),
