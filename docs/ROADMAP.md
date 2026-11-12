@@ -215,4 +215,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 - [ ] Close the next economic coordination gap: manager-earned personal income, visibility-bounded new job discovery after vacancy reopening, actor-specific work/food/care plans and unified causal action time; verify recovery against matched finite-resource crisis controls.
 
-- [ ] Close verified management service compensation (real company treasury and completed production only), lawful local voluntary replacement responses and manager personal paid food consumption in 30/90-day controlled stress experiments; no guaranteed recovery (pending CI). [Spec](specifications/LOCAL_COORDINATED_MANAGEMENT_AND_REHIRING_V1.md).
+- [x] Completed-order, real-payroll-backed management service income and local voluntary vacancy responses; 30-day integration and matched 90-day scarcity/drought CI Python 3.11/3.12 successful (PR #35, Actions #43125695737). No improved 90-day production; 0 rehires when 0 layoffs. [Report](experiments/ANALYSIS_COORDINATED_MANAGER_INCOME_90DAY_V1.md). [Spec](specifications/LOCAL_COORDINATED_MANAGEMENT_AND_REHIRING_V1.md).
+
+- [ ] Make workforce shocks and rehabilitation causally observable: equally seeded worker departures or injuries, actor-visible vacancies, individual applications/recovery, newly issued attendance obligations and paired multi-seed resumption tests without forced hires or extra money.
