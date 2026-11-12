@@ -49,7 +49,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     paid_food_postmeal_rest: bool=False,
                     household_food_reserve_days: int=0,
                     household_protected_cash_minor: int=0,
-                    adaptive_initial_price_minor: int=95):
+                    adaptive_initial_price_minor: int=95,
+                    enterprise_provider=None):
+    if enterprise_provider is not None and not adaptive:
+        raise ValueError('External enterprise decision provider requires adaptive mode.')
+    if enterprise_provider is not None and not callable(getattr(enterprise_provider, 'decide', None)):
+        raise ValueError('Enterprise provider must implement decide(request).')
     if (type(adaptive_initial_price_minor) is not int or
             not 1<=adaptive_initial_price_minor<=125 or
             (adaptive_initial_price_minor!=95 and not adaptive)):
@@ -302,8 +307,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         rejected_offers=0
         for job in jobs:
             if adaptive:
-                provider=AdaptiveEnterpriseProvider(job.recipe.output_resource_type,
-                    initial_price_minor=adaptive_initial_price_minor)
+                provider=(enterprise_provider if enterprise_provider is not None else
+                    AdaptiveEnterpriseProvider(job.recipe.output_resource_type,
+                        initial_price_minor=adaptive_initial_price_minor))
                 try:
                     result=market.decide(job.organization_id,job.manager_id,
                         next(p.body.location_id for p in persons if p.character_id==job.manager_id),
@@ -414,6 +420,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
         "adaptive_initial_price_minor":adaptive_initial_price_minor,
+        "enterprise_provider_mode":"injected" if enterprise_provider is not None else "deterministic",
+        "enterprise_provider_calls":int(getattr(enterprise_provider,"calls",0) or 0),
+        "enterprise_provider_tokens":int(getattr(enterprise_provider,"total_tokens",0) or 0),
         "household_access_summary":access_summary,
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
@@ -449,7 +458,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             "Harvesting transfers public regenerative deposits without an attributed wage; harvested stock has unknown economic cost.",
             "Household purchases and daily needs are deterministic scenario policies, not freely planned individual cognition.",
             "The experiment has initial company capital and endowments; no claim of zero-capital or profitable sustainability.",
-            "Work uses ordinary validated contracts and simulation actions. No LLM or API calls.",
+            "Work uses ordinary validated contracts and simulation actions. Enterprise decisions may optionally use a bounded replaceable proposal provider; deterministic mode never calls an API.",
         ],
     }
     (output/"renewable-report.json").write_text(
@@ -463,6 +472,9 @@ def main():
     parser.add_argument("--seed",type=int,default=77)
     parser.add_argument("--days",type=int,default=30)
     parser.add_argument("--adaptive",action="store_true")
+    parser.add_argument("--enterprise-provider",choices=("deterministic","routerai"),default="deterministic")
+    parser.add_argument("--llm-model",default="qwen/qwen3-30b-a3b-instruct-2507")
+    parser.add_argument("--llm-max-calls",type=int,default=6)
     parser.add_argument("--adaptive-initial-price-minor",type=int,default=95)
     parser.add_argument("--individual-households",action="store_true")
     parser.add_argument("--individual-work-and-harvest",action="store_true")
@@ -481,9 +493,21 @@ def main():
     parser.add_argument("--workforce-departure-day",type=int)
     parser.add_argument("--regeneration-per-day",type=int,default=2)
     args=parser.parse_args()
+    external_provider=None
+    if args.enterprise_provider=="routerai":
+        if not args.adaptive:
+            parser.error("--enterprise-provider routerai requires --adaptive")
+        if not 1<=args.llm_max_calls<=30:
+            parser.error("--llm-max-calls must be between 1 and 30")
+        from app.simulation.openrouter_provider import RouterAIEnterpriseProvider
+        external_provider=RouterAIEnterpriseProvider(model=args.llm_model,
+            max_calls=args.llm_max_calls,max_total_tokens=20000,
+            max_output_tokens=768,max_format_retries=0,
+            enable_reasoning=False,preserve_reasoning=False)
     report=renewable_trial(output=args.output,seed=args.seed,days=args.days,
         adaptive=args.adaptive,regeneration_per_day=args.regeneration_per_day,
         adaptive_initial_price_minor=args.adaptive_initial_price_minor,
+        enterprise_provider=external_provider,
         individual_households=args.individual_households,
         individual_work_and_harvest=args.individual_work_and_harvest,
         enforce_attendance=args.enforce_attendance,
@@ -507,6 +531,9 @@ def main():
         "skipped_extraction":sum(d["skipped_extraction"] for d in report["daily"]),
         "regeneration_per_day":report["regeneration_per_day"],
         "adaptive":report["adaptive"],
+        "enterprise_provider_mode":report["enterprise_provider_mode"],
+        "enterprise_provider_calls":report["enterprise_provider_calls"],
+        "enterprise_provider_tokens":report["enterprise_provider_tokens"],
         "adaptive_initial_price_minor":report["adaptive_initial_price_minor"],
         "individual_work_and_harvest":report["individual_work_and_harvest"],
         "individual_households":report["individual_households"],
