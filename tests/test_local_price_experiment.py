@@ -25,6 +25,11 @@ def test_pair_prices_keep_same_initial_conditions_and_cash(tmp_path):
         assert raw["household_access_summary"]["person_days_severe_hunger"]>=0
         assert all(bridge["reconciles"] for bridge in raw["enterprise_cash_bridges"])
         assert len(raw["daily"])==12
+    baseline_raw=json.loads((tmp_path/"paired"/"baseline"/"renewable-report.json").read_text(encoding="utf-8"))
+    treatment_raw=json.loads((tmp_path/"paired"/"treatment"/"renewable-report.json").read_text(encoding="utf-8"))
+    assert baseline_raw["opening_world_cash_minor"]==treatment_raw["opening_world_cash_minor"]
+    assert baseline_raw["opening_materials"]==treatment_raw["opening_materials"]
+    assert baseline_raw["opening_public_provisions"]==treatment_raw["opening_public_provisions"]
     assert (tmp_path/"paired"/"price-comparison.json").is_file()
     assert result["differences"]["paid_orders"]==(
         result["treatment"]["paid_orders"]-result["baseline"]["paid_orders"])
