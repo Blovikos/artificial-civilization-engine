@@ -73,9 +73,12 @@ class DailyPersonalRecovery:
                 decision TEXT NOT NULL,action_id TEXT,
                 PRIMARY KEY(world_id,actor_id,local_day))""")
 
-    def run_day(self,world: WorldState,day: int,actors: list[str]) -> RecoveryDay:
+    def run_day(self,world: WorldState,day: int,actors: list[str],*,
+                sequential_care: bool=False) -> RecoveryDay:
         if type(day) is not int or day<0 or len(actors)!=len(set(actors)):
             raise ValueError("Recovery day and actor IDs must be unique and valid.")
+        if type(sequential_care) is not bool:
+            raise ValueError('Sequential care must be a boolean.')
         slept=ate=declined=rejected=0
         for actor_id in sorted(actors):
             action_id=str(uuid5(NAMESPACE_URL,
@@ -89,6 +92,10 @@ class DailyPersonalRecovery:
             if prior or committed:
                 # If a step committed before this observer journal was written,
                 # the action_results entry still forbids repeating physical rest.
+                # A documented completed meal can still lead to its own
+                # independent rest action on a replayed day.
+                if sequential_care and prior and prior['decision']=='ate':
+                    slept+=self._rest_after_meal(world,day,actor_id)
                 continue
             actor=self.store.load_character(actor_id)
             if actor is None or actor.world_id!=world.world_id:
@@ -138,4 +145,60 @@ class DailyPersonalRecovery:
                 c.execute("""INSERT OR IGNORE INTO daily_recovery_decisions
                     VALUES(?,?,?,?,?)""",(world.world_id,actor_id,day,outcome,
                     action_id if decision.action!="no_action" else None))
+            if sequential_care and outcome=='ate':
+                slept+=self._rest_after_meal(world,day,actor_id)
         return RecoveryDay(slept=slept,ate=ate,declined=declined,rejected=rejected)
+
+    def _rest_after_meal(self,world: WorldState,day: int,actor_id: str) -> int:
+        """Only after a verified meal: individually propose an additional rest.
+
+        A separate stable action ID makes physical duration and energy replay-safe
+        even if the auxiliary journal is lost. Nothing auto-restores energy.
+        """
+        with self.store._connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS daily_recovery_followups(
+                world_id TEXT NOT NULL,actor_id TEXT NOT NULL,local_day INTEGER NOT NULL,
+                status TEXT NOT NULL,PRIMARY KEY(world_id,actor_id,local_day))""")
+            first=c.execute("""SELECT decision FROM daily_recovery_decisions
+                WHERE world_id=? AND actor_id=? AND local_day=?""",
+                (world.world_id,actor_id,day)).fetchone()
+            if first is None or first["decision"]!="ate":
+                return 0
+            existing=c.execute("""SELECT 1 FROM daily_recovery_followups
+                WHERE world_id=? AND actor_id=? AND local_day=?""",
+                (world.world_id,actor_id,day)).fetchone()
+            action_id=str(uuid5(NAMESPACE_URL,
+                f"ace:recovery:postmeal:{world.world_id}:{actor_id}:{day}"))
+            committed=c.execute("SELECT 1 FROM action_results WHERE action_id=?",
+                (action_id,)).fetchone()
+        if existing or committed:
+            return 0
+        actor=self.store.load_character(actor_id)
+        if actor is None or actor.world_id!=world.world_id:
+            raise ValueError("Post-meal care needs a persisted actor in this world.")
+        request=RecoveryRequest(actor_id=actor_id,location_id=actor.body.location_id,
+            energy=actor.body.energy,hunger=actor.body.hunger,health=actor.body.health,
+            local_day=day,visible_public_food_ids=[])
+        # Once eaten, this second independent choice offers rest only. Another
+        # meal is never permitted in the same two-action care opportunity.
+        decision=RecoveryChoice.model_validate(self.provider.decide(request))
+        status="declined"
+        accepted=0
+        if decision.action=="sleep":
+            with self.store._connect() as c:
+                ids=[row["character_id"] for row in c.execute("""SELECT character_id
+                    FROM character_snapshots WHERE world_id=? ORDER BY character_id""",
+                    (world.world_id,)).fetchall()]
+            everyone=[self.store.load_character(cid) for cid in ids]
+            result=self.engine.step(world,actor,proposal=ActionProposal(
+                action_id=action_id,world_id=world.world_id,actor_character_id=actor_id,
+                action_type="sleep",parameters={},
+                rationale="After eating, independently chose actual time-consuming rest.",
+                proposed_at=world.simulation_time),world_characters=everyone)
+            status="slept" if result.result.accepted else "rejected"
+            accepted=int(result.result.accepted)
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("""INSERT OR IGNORE INTO daily_recovery_followups
+                VALUES(?,?,?,?)""",(world.world_id,actor_id,day,status))
+        return accepted

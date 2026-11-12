@@ -39,7 +39,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     enforce_attendance: bool=False, individual_recovery: bool=False,
                     initial_fatigue: bool=False, finite_community_food: bool=False,
                     coordinated_labor_market: bool=False,
-                    workforce_departure_day: int | None=None):
+                    workforce_departure_day: int | None=None,
+                    sequential_care: bool=False):
+    if type(sequential_care) is not bool or (sequential_care and not individual_recovery):
+        raise ValueError('Sequential care needs individual recovery.')
     if workforce_departure_day is not None and (
             type(workforce_departure_day) is not int or
             not 1<=workforce_departure_day<days-1 or not coordinated_labor_market):
@@ -157,7 +160,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         care_started_at=world.simulation_time
         if recovery is not None:
             care=recovery.run_day(world,day,
-                [p for job in jobs for p in (job.manager_id,job.worker_id)])
+                [p for job in jobs for p in (job.manager_id,job.worker_id)],
+                sequential_care=sequential_care)
         else:
             from app.simulation.daily_personal_recovery import RecoveryDay
             care=RecoveryDay(slept=0,ate=0,declined=0,rejected=0)
@@ -326,6 +330,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "individual_work_and_harvest":individual_work_and_harvest,
         "enforce_attendance":enforce_attendance,
         "individual_recovery":individual_recovery,
+        "sequential_care":sequential_care,
         "initial_fatigue":initial_fatigue,
         "finite_community_food":finite_community_food,
         "coordinated_labor_market":coordinated_labor_market,
@@ -367,6 +372,7 @@ def main():
     parser.add_argument("--individual-work-and-harvest",action="store_true")
     parser.add_argument("--enforce-attendance",action="store_true")
     parser.add_argument("--individual-recovery",action="store_true")
+    parser.add_argument("--sequential-care",action="store_true")
     parser.add_argument("--initial-fatigue",action="store_true")
     parser.add_argument("--finite-community-food",action="store_true")
     parser.add_argument("--coordinated-labor-market",action="store_true")
@@ -379,6 +385,7 @@ def main():
         individual_work_and_harvest=args.individual_work_and_harvest,
         enforce_attendance=args.enforce_attendance,
         individual_recovery=args.individual_recovery,
+        sequential_care=args.sequential_care,
         initial_fatigue=args.initial_fatigue,
         finite_community_food=args.finite_community_food,
         coordinated_labor_market=args.coordinated_labor_market,
@@ -394,6 +401,7 @@ def main():
         "individual_work_and_harvest":report["individual_work_and_harvest"],
         "individual_households":report["individual_households"],
         "individual_recovery":report["individual_recovery"],
+        "sequential_care":report["sequential_care"],
         "personal_sleep_actions":sum(d["personal_sleep_actions"] for d in report["daily"]),
         "personal_public_meals":sum(d["personal_public_meals"] for d in report["daily"]),
         "initial_fatigue":report["initial_fatigue"],

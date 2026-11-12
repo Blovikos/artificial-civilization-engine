@@ -63,6 +63,10 @@ jobs:
             $base --output "${{ runner.temp }}/workforce_control_$label"
             $base --workforce-departure-day 10 --output "${{ runner.temp }}/workforce_departure_$label"
           done
+      - name: Sequential care 90-day scarcity and drought workforce shocks
+        run: |
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --sequential-care --enforce-attendance --initial-fatigue --finite-community-food --coordinated-labor-market --workforce-departure-day 10 --days 90 --seed 77 --regeneration-per-day 1 --output "${{ runner.temp }}/sequential_workforce_scarcity"
+          python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --sequential-care --enforce-attendance --initial-fatigue --finite-community-food --coordinated-labor-market --workforce-departure-day 10 --days 90 --seed 88 --regeneration-per-day 0 --output "${{ runner.temp }}/sequential_workforce_drought"
       - name: Upload smoke metrics
         if: always()
         uses: actions/upload-artifact@v4
@@ -91,4 +95,6 @@ jobs:
             ${{ runner.temp }}/workforce_departure_scarcity/renewable-report.json
             ${{ runner.temp }}/workforce_control_drought/renewable-report.json
             ${{ runner.temp }}/workforce_departure_drought/renewable-report.json
+            ${{ runner.temp }}/sequential_workforce_scarcity/renewable-report.json
+            ${{ runner.temp }}/sequential_workforce_drought/renewable-report.json
           if-no-files-found: ignore
