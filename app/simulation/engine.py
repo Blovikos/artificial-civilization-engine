@@ -503,6 +503,7 @@ class ActionExecution:
     body_effects: dict[str, float] | None = None
     work_session: dict | None = None
     work_break: dict | None = None
+    owned_food: dict | None = None
 
 
 class ActionExecutor:
@@ -516,6 +517,7 @@ class ActionExecutor:
         world_characters: list[CharacterState] | None = None,
         employment_engine=None,
         shift_engine=None,
+        inventory_store: SQLiteStore | None = None,
     ) -> ActionExecution:
         if proposal.world_id != world.world_id:
             return ActionExecution(ActionResult(
@@ -617,6 +619,55 @@ class ActionExecutor:
                 accepted=True,
                 reason="Character waits; no world position changed.",
             ), duration_seconds=world.tick_duration_seconds)
+
+        if proposal.action_type == "eat_owned_flour":
+            from app.simulation.household_market import paid_flour_stack_for_owner
+            day=proposal.parameters.get("local_day")
+            if type(day) is not int or day<0 or inventory_store is None:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id,accepted=False,
+                    reason="A valid local day and real inventory authority are required.",
+                    failure_code="invalid_paid_food_request"))
+            if character.body.hunger<0.4:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id,accepted=False,
+                    reason="Character is not hungry enough to eat.",
+                    failure_code="not_hungry"))
+            with inventory_store._connect() as c:
+                consumed_exists=c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+                    AND name='household_food_consumption'""").fetchone()
+                prior=consumed_exists and c.execute("""SELECT 1 FROM household_food_consumption
+                    WHERE world_id=? AND buyer_character_id=? AND local_day=?""",
+                    (world.world_id,character.character_id,day)).fetchone()
+                stack=paid_flour_stack_for_owner(c,world.world_id,
+                    character.character_id,character.body.location_id)
+            if prior or stack is None:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id,accepted=False,
+                    reason="No unconsumed locally owned flour with purchase provenance.",
+                    failure_code="paid_food_unavailable"))
+            duration=world.properties.get("paid_food_duration_seconds",1800)
+            if type(duration) is not int or not 1<=duration<=86400:
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id,accepted=False,
+                    reason="Paid food consumption duration must be 1..86400 seconds.",
+                    failure_code="invalid_duration"))
+            completed=world.simulation_time+timedelta(seconds=duration)
+            event=WorldEvent(world_id=world.world_id,event_type=EventType.ACTION_EXECUTED,
+                actor_character_id=character.character_id,occurred_at=completed,
+                location_id=character.body.location_id,
+                payload={"action_id":proposal.action_id,"action_type":"eat_owned_flour",
+                         "stack_id":stack.stack_id,"local_day":day,
+                         "quantity":1,"duration_seconds":duration})
+            return ActionExecution(
+                result=ActionResult(action_id=proposal.action_id,accepted=True,
+                    reason="Consumed privately purchased food.",
+                    resulting_event_ids=[event.event_id],completed_at=completed),
+                event=event,duration_seconds=duration,
+                body_effects={"hunger_relief":0.55},
+                owned_food={"world_id":world.world_id,"actor_id":character.character_id,
+                    "location_id":character.body.location_id,"local_day":day,
+                    "stack_id":stack.stack_id,"consumed_at":completed})
 
         if proposal.action_type in {"eat", "drink"}:
             object_id = proposal.parameters.get("object_id")
@@ -1089,6 +1140,7 @@ class SimulationEngine:
             world_characters=world_characters or [character],
             employment_engine=self.employment_engine,
             shift_engine=self.shift_engine,
+            inventory_store=self.store,
         )
         result = execution.result
         duration_seconds = execution.duration_seconds or working_world.tick_duration_seconds
@@ -1383,6 +1435,7 @@ class SimulationEngine:
             scheduler_next_character_id=scheduler_next_character_id,
             work_session=execution.work_session if result.accepted else None,
             work_break=execution.work_break if result.accepted else None,
+            owned_food=execution.owned_food if result.accepted else None,
         )
 
         # Publish the committed state to the caller's objects only after commit.
