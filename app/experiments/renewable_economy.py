@@ -21,6 +21,8 @@ from app.simulation.economic_bottleneck_audit import classify_food_access, summa
 from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
 from app.simulation.firm_cash_resilience import FirmCashHistory, OwnCashAdaptiveProvider
+from app.simulation.own_firm_recovery import OwnFirmRecoveryProvider
+from app.simulation.enterprise_production_continuity import ProductionContinuity
 from app.simulation.resident_experience import ResidentExperienceEngine
 from app.simulation.autonomous_households import (AutonomousHouseholdScheduler,
     FoodReservePlanningProvider)
@@ -54,7 +56,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     adaptive_initial_price_minor: int=95,
                     enterprise_provider=None,
                     resident_provider=None,
-                    firm_cash_discipline: bool=False):
+                    firm_cash_discipline: bool=False,
+                    firm_crisis_management: bool=False):
+    if (type(firm_crisis_management) is not bool or
+            (firm_crisis_management and not firm_cash_discipline)):
+        raise ValueError("Autonomous crisis policy requires opt-in firm cash discipline.")
     if type(firm_cash_discipline) is not bool or (firm_cash_discipline and
             (not adaptive or enterprise_provider is not None)):
         raise ValueError("Firm cash discipline needs adaptive mode and the built-in enterprise strategy.")
@@ -203,6 +209,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     market=EnterpriseEngine(store)
     firm_history=FirmCashHistory(store) if firm_cash_discipline else None
     firm_closes=[]
+    crisis_actions=[]
     opened=audit(store,world.world_id)
     public_opening=dict(opened["public_provisions_remaining"])
     public_previous=dict(public_opening)
@@ -329,6 +336,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         for job in jobs:
             if adaptive:
                 provider=(enterprise_provider if enterprise_provider is not None else
+                    OwnFirmRecoveryProvider(firm_history,world.world_id,
+                        job.recipe.output_resource_type,adaptive_initial_price_minor)
+                    if firm_crisis_management else
                     OwnCashAdaptiveProvider(firm_history,world.world_id,
                         job.recipe.output_resource_type,adaptive_initial_price_minor)
                     if firm_history is not None else
@@ -338,7 +348,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     result=market.decide(job.organization_id,job.manager_id,
                         next(p.body.location_id for p in persons if p.character_id==job.manager_id),
                         world.simulation_time,provider,f"adaptive:{day}:{job.organization_id}")
-                    if result is not None:
+                    if isinstance(result,ProductionContinuity):
+                        crisis_actions.append({"day":day+1,
+                            "organization_id":job.organization_id,
+                            "manager_paused":result.manager_paused,
+                            "revision":result.revision})
+                    elif result is not None:
                         offers+=1
                 except ValueError:
                     rejected_offers+=1
@@ -454,6 +469,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "seed":seed,"days":days,"adaptive":adaptive,
         "adaptive_initial_price_minor":adaptive_initial_price_minor,
         "firm_cash_discipline":firm_cash_discipline,
+        "firm_crisis_management":firm_crisis_management,
+        "firm_crisis_actions":crisis_actions,
         "firm_cash_history":firm_closes,
         "enterprise_provider_mode":"injected" if enterprise_provider is not None else "deterministic",
         "enterprise_provider_calls":int(getattr(enterprise_provider,"calls",0) or 0),
@@ -520,6 +537,7 @@ def main():
     parser.add_argument("--llm-max-calls",type=int,default=6)
     parser.add_argument("--adaptive-initial-price-minor",type=int,default=95)
     parser.add_argument("--firm-cash-discipline",action="store_true")
+    parser.add_argument("--firm-crisis-management",action="store_true")
     parser.add_argument("--individual-households",action="store_true")
     parser.add_argument("--individual-work-and-harvest",action="store_true")
     parser.add_argument("--enforce-attendance",action="store_true")
@@ -562,6 +580,7 @@ def main():
         adaptive=args.adaptive,regeneration_per_day=args.regeneration_per_day,
         adaptive_initial_price_minor=args.adaptive_initial_price_minor,
         firm_cash_discipline=args.firm_cash_discipline,
+        firm_crisis_management=args.firm_crisis_management,
         enterprise_provider=external_provider,
         resident_provider=personal_provider,
         individual_households=args.individual_households,
@@ -596,6 +615,8 @@ def main():
         "resident_provider_fallbacks":report["resident_provider_fallbacks"],
         "adaptive_initial_price_minor":report["adaptive_initial_price_minor"],
         "firm_cash_discipline":report["firm_cash_discipline"],
+        "firm_crisis_management":report["firm_crisis_management"],
+        "firm_crisis_actions":len(report["firm_crisis_actions"]),
         "individual_work_and_harvest":report["individual_work_and_harvest"],
         "individual_households":report["individual_households"],
         "individual_recovery":report["individual_recovery"],

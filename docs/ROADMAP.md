@@ -257,3 +257,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Enterprise operational continuity: authoritative loan default prevents only *new* production orders; managers can persist voluntary pause/resume with replay-safe decisions; existing contracts, payroll, inventory and old orders remain authoritative; real sale/debt cure restores ability to operate. CI Python 3.11/3.12 pending. [Specification](specifications/ENTERPRISE_PRODUCTION_CONTINUITY_V1.md).
+
+
+- [ ] Private three-close firm recovery strategy: opt-in conservative voluntary production pause on repeated real operating cash deficits, restart only on verified sales/cash recovery, continued owned-stock sales and strict default enforcement; no fictitious profit, free money, layoffs or legal bankruptcy. Python 3.11/3.12 GitHub Actions pending. [Specification](specifications/OWN_FIRM_RECOVERY_STRATEGY_V1.md).

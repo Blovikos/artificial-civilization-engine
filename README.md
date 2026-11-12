@@ -414,3 +414,8 @@ A genuinely defaulted **borrower** is now blocked from taking new company credit
 ### Firm production restraint and real-cash recovery
 
 In ACE, an actually defaulted unpaid enterprise loan now prevents **new production orders** in addition to new borrowing and discretionary company purchases. Managers (deterministic or replaceable LLM) can voluntarily pause or resume new production through typed, idempotent, authorized decisions. The policy is persisted and enforced in the authoritative order-creation transaction. Existing production orders, wages, held inventory, sales and existing debt do **not** disappear; actual debt repayment can restore capacity, but a voluntary pause still requires manager action to lift. No automatic bankruptcy, layoffs, credit creation or debt forgiveness. See [production continuity specification](docs/specifications/ENTERPRISE_PRODUCTION_CONTINUITY_V1.md).
+
+
+### Autonomous own-cash crisis strategy (opt-in)
+
+With `--adaptive --firm-cash-discipline --firm-crisis-management`, an enterprise can react to **two actual negative operating cash-flow periods** and a cash-pressure warning by proposing a voluntary pause on new production. It continues offering owned stock and adjusting local asking prices; after recent real sale receipts, two nonnegative cash-flow periods and relief of pressure, it can propose reopening. All manager actions use the existing authorized and replay-safe production controller; actual credit defaults independently prohibit new orders. No profits, debt repayments or consumer demand are invented. The stage remains model-provider-independent; no paid model calls are made by the default policy. See [recovery strategy specification](docs/specifications/OWN_FIRM_RECOVERY_STRATEGY_V1.md).
