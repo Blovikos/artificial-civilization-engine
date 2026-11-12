@@ -96,7 +96,7 @@ def test_model_proposals_are_typed_and_never_share_other_actor_prompt_history():
     assert "resident-001" not in transport.sent[1][1]["content"]
 
 
-@pytest.mark.parametrize("proposal,request,expected_type", [
+@pytest.mark.parametrize("proposal,observation,expected_type", [
     ('{"action":"buy","offer_id":"hallucinated"}', _household(), HouseholdChoice),
     ('{"action":"eat"}', _household(), HouseholdChoice),
     ('{"quantity":9}', _harvest(), HarvestChoice),
@@ -106,18 +106,18 @@ def test_model_proposals_are_typed_and_never_share_other_actor_prompt_history():
     ('not-json', _work(), WorkChoice),
 ])
 def test_untrusted_resident_model_proposals_fall_back_to_existing_safe_policy(
-    proposal, request, expected_type,
+    proposal, observation, expected_type,
 ):
     transport=_ScriptedTransport([proposal])
     policy=RouterAIResidentProvider(transport=transport)
-    result=policy.decide(request)
+    result=policy.decide(observation)
     assert isinstance(result,expected_type)
     assert result=={
         HouseholdRequest:NeedsBasedHouseholdProvider,
         HarvestOpportunity:NeedsAwareHarvestProvider,
         WorkOpportunity:NeedsAwareWorkProvider,
         RecoveryRequest:FatigueRecoveryProvider,
-    }[type(request)]().decide(request)
+    }[type(observation)]().decide(observation)
     assert sum(policy.fallbacks.values())==1
     assert not policy.accepted
 
