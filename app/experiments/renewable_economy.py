@@ -167,13 +167,6 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             world.simulation_time=scheduled
             store.save_world(world)
         consumed_at_day_start=household.consumed_by_type(world.world_id).get('flour:units',0)
-        if paid_morning_care:
-            paid_morning_meals=self_directed.run_morning_paid_meals(
-                world.world_id,day,world.simulation_time,
-                sorted({job.worker_id for job in jobs} |
-                    {job.manager_id for job in jobs}))
-        else:
-            paid_morning_meals=0
         care_started_at=world.simulation_time
         if recovery is not None:
             care=recovery.run_day(world,day,
@@ -219,6 +212,17 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 skipped_extraction+=1
         needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time,
             already_elapsed_seconds=already_elapsed)
+        # Eat individually purchased, locally retained food only after the
+        # already elapsed day's hunger has been accounted for, but before
+        # today's employment offer. Otherwise the same daily hunger tick
+        # immediately cancels the nutritional relief before the work choice.
+        if paid_morning_care:
+            paid_morning_meals=self_directed.run_morning_paid_meals(
+                world.world_id,day,world.simulation_time,
+                sorted({job.worker_id for job in jobs} |
+                    {job.manager_id for job in jobs}))
+        else:
+            paid_morning_meals=0
         if day==workforce_departure_day:
             # Paired exogenous departure, never an invented decision by a resident.
             # The authoritative service releases the public job and preserves wages.
