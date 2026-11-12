@@ -106,6 +106,8 @@ def test_replacement_obligations_begin_only_after_real_hire(tmp_path):
     from app.simulation.local_vacancy_response import LocalVacancyResponse
     from app.experiments.economic_activity import EnterpriseWorkplace
     store,world,manager,worker,outsider,econ,orgs,org,employment,contract,order,wallet=_dismiss(tmp_path)
+    outsider.skills['milling']=0.8
+    store.save_character(outsider)
     workplace=EnterpriseWorkplace(org.organization_id,manager.character_id,
         worker.character_id,order.facility_id,contract.contract_id,order.recipe)
     world.simulation_time+=timedelta(days=4)
