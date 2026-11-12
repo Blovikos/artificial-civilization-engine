@@ -11,7 +11,7 @@
 ## Actual scheduling policy
 
 `.github/workflows/tests.yml`:
-- `paid-food-fast` -> `[self-hosted, windows, x64, ace-vps]` (EPYC).
+- `paid-food-fast` uses an explicit two-entry Python matrix with dynamic runner label: Python 3.11 -> `[self-hosted, windows, x64, ace-vps]` (EPYC), Python 3.12 -> `[self-hosted, windows, x64, ace-heavy]` (dedik), with `max-parallel: 2`.
 - `test` -> `[self-hosted, windows, x64, ace-heavy]` (dedik), after fast checks pass.
 - Each Python 3.11/3.12 matrix has `max-parallel: 1` so a single 4-vCPU dedicated runner is never overloaded by both versions of the full `pytest -n 4` job at once.
 
@@ -23,8 +23,8 @@ The old generic `runs-on: self-hosted` is removed from these Windows jobs to avo
 
 ## Idle capacity and priority
 
-Ryzen is **eligible** for fast tests via its `ace-fast` label, but the automatic fast workflow intentionally uses the stricter existing `ace-vps` label. This prevents a fast job from occupying dedik when a heavy job arrives. GitHub's built-in self-hosted scheduler cannot express an atomic rule 'route fast to Ryzen only when there are no queued heavy jobs', nor can it preempt an already running fast job. Implementing that requires a separate dispatch/queue controller with robust locking and cancellation policy; do not advertise idle-Ryzen fast spillover as implemented.
+Both VPS machines now perform one fast Python-version test each, in parallel, using exact existing server labels. Within a single workflow, the full suite is gated on the completion of both fast jobs, so the fast job on dedik finishes before that workflow's heavy job starts. GitHub's built-in self-hosted scheduler cannot enforce strict **cross-workflow** heavy priority: fast jobs from another PR may still occupy dedik when new heavy work arrives, and GitHub cannot preempt an already running fast job. The `ace-fast` label on dedik is present but not used for dynamic free-capacity scheduling; do not claim idle-only fast spillover is implemented.
 
 ## Verification
 
-After branch PR is opened, inspect the GitHub Actions job details. Fast jobs should show runner `VDSWIN2K22`, full tests runner `dedik`. Require successful Python 3.11 and 3.12 for both jobs before merging. If any job is queued despite an online runner, inspect that runner's effective labels and service state; never change back to a generic `self-hosted` target to make the queue move.
+After branch PR is opened, inspect the GitHub Actions job details. Fast 3.11 should show runner `VDSWIN2K22`, fast 3.12 should show `dedik`; full tests should also show `dedik`. Require successful Python 3.11 and 3.12 for both jobs before merging. If any job is queued despite an online runner, inspect that runner's effective labels and service state; never change back to a generic `self-hosted` target to make the queue move.
