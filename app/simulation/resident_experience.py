@@ -79,6 +79,9 @@ class ResidentExperienceEngine:
                         # Never confuse a recovery "ate" with a purchase: use
                         # distinct causal source keys even if text is identical.
                         content, tags = _OUTCOMES[status]
+                        if kind == "recovery" and status == "ate":
+                            content = "Consumed verified locally visible public food."
+                            tags = ("recovery", "meal", "success")
                         if kind == "harvest" and status != "harvested":
                             continue
                         if kind == "household" and status not in (
