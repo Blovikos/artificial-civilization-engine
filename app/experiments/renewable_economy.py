@@ -20,6 +20,7 @@ from app.simulation.household_market import HouseholdDemandMarket
 from app.simulation.economic_bottleneck_audit import classify_food_access, summarize_access_days
 from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
+from app.simulation.resident_experience import ResidentExperienceEngine
 from app.simulation.autonomous_households import (AutonomousHouseholdScheduler,
     FoodReservePlanningProvider)
 from app.simulation.individual_economic_agency import IndividualHarvestScheduler
@@ -201,6 +202,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     initial_material=_material_inventory(store,world.world_id)
     start=world.simulation_time
     daily=[]
+    experience=(ResidentExperienceEngine(store) if resident_provider is not None else None)
+    if experience is not None and callable(getattr(resident_provider, "attach_experience", None)):
+        resident_provider.attach_experience(experience,world.world_id)
+    recorded_experiences=0
     for day in range(days):
         voluntary_departures=0
         scheduled=start+timedelta(days=day)
@@ -390,6 +395,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 for person in (job.manager_id,job.worker_id)})],
             protected_cash_minor=household_protected_cash_minor)
             if self_directed is not None else classify_food_access([]))
+        if experience is not None:
+            recorded_experiences+=experience.record_day(
+                world.world_id,day,world.simulation_time,
+                sorted({cid for job in jobs for cid in (job.worker_id,job.manager_id)}))
         daily.append({"day":day+1,"renewed":regenerated,"harvested":harvested,
                       "food_reserve_units":food_reserve_units,
                       "household_access":access,
@@ -433,6 +442,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "enterprise_provider_calls":int(getattr(enterprise_provider,"calls",0) or 0),
         "enterprise_provider_tokens":int(getattr(enterprise_provider,"total_tokens",0) or 0),
         "resident_provider_mode":"injected" if resident_provider is not None else "deterministic",
+        "resident_experiences_recorded":recorded_experiences,
         "resident_provider_calls":int(getattr(resident_provider,"calls",0) or 0),
         "resident_provider_tokens":int(getattr(resident_provider,"total_tokens",0) or 0),
         "resident_provider_accepted":dict(getattr(resident_provider,"accepted",{})),

@@ -97,6 +97,16 @@ class RouterAIResidentProvider:
         self.transport = transport
         self.fallbacks: Counter[str] = Counter()
         self.accepted: Counter[str] = Counter()
+        self._experience_engine = None
+        self._experience_world_id = None
+
+    def attach_experience(self, engine, world_id: str) -> None:
+        """Bind a specific simulation's private observations, not a global log."""
+        if not world_id or not callable(getattr(engine, "private_context", None)):
+            raise ValueError("Invalid resident experience source.")
+        self._experience_engine = engine
+        self._experience_world_id = world_id
+
 
     @property
     def calls(self) -> int:
@@ -114,7 +124,14 @@ class RouterAIResidentProvider:
             raise TypeError("Unsupported resident decision request.")
 
         # Only the request supplied by the existing resident-owned scheduler.
-        # No model memory from any other actor is included.
+        # A bounded prior *personal* outcome may inform an intention; the world
+        # report and other residents' histories never enter this request.
+        actor_id = (request.character_id if isinstance(request, HouseholdRequest)
+                    else request.actor_id)
+        context = (self._experience_engine.private_context(
+            self._experience_world_id, actor_id)
+            if self._experience_engine is not None else
+            {"recent_experiences": [], "personal_intention": None})
         messages = [
             {"role": "system", "content": (
                 "You are the individual resident who owns the supplied observation, "
@@ -128,6 +145,7 @@ class RouterAIResidentProvider:
             {"role": "user", "content": json.dumps({
                 "opportunity": kind,
                 "own_observation": request.model_dump(mode="json"),
+                **({"personal_history": context} if self._experience_engine is not None else {}),
             }, ensure_ascii=False, sort_keys=True)},
         ]
         try:
