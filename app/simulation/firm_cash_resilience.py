@@ -154,17 +154,20 @@ class OwnCashAdaptiveProvider:
                           (request.organization_id,self.world_id)).fetchone()
             if row is None:
                 raise ValueError("Firm provider world does not match request.")
-        prev=self.history.prior(self.world_id,request.organization_id,
-                                request.simulation_time.toordinal())
-        # The scheduler's virtual day index need not equal Gregorian ordinal:
-        # choose latest prior persisted close instead (all closes happen after
-        # model decisions in the simulation cycle).
+        # Query only this firm's last two completed daily closes, never a
+        # different firm's ledger or today's uncommitted trading outcome.
         with self.history.store._connect() as c:
-            row=c.execute("""SELECT close_json FROM firm_cash_daily_closes
-                WHERE world_id=? AND organization_id=? ORDER BY local_day DESC LIMIT 1""",
-                (self.world_id,request.organization_id)).fetchone()
-        prev=FirmCashClose.model_validate_json(row["close_json"]) if row else None
-        stagnant=(prev is not None and prev.sales_minor==0)
+            rows=c.execute("""SELECT close_json FROM firm_cash_daily_closes
+                WHERE world_id=? AND organization_id=?
+                ORDER BY local_day DESC LIMIT 2""",
+                (self.world_id,request.organization_id)).fetchall()
+        closes=[FirmCashClose.model_validate_json(row["close_json"]) for row in rows]
+        prev=closes[0] if closes else None
+        previous_sales=(closes[1].sales_minor if len(closes)>1 else 0)
+        recent_sales=(prev.sales_minor-previous_sales if prev else 0)
+        if recent_sales<0:
+            raise ValueError("Cumulative firm sales cannot decrease.")
+        stagnant=(prev is not None and recent_sales==0)
         # Only reduce the *asking* quote; do not assert positive margins or
         # guarantee that discounts will clear the market.
         quote=(max(1,self.initial_price_minor-self.price_step_minor)
