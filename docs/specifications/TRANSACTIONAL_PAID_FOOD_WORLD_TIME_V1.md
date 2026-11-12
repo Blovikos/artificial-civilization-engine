@@ -21,3 +21,17 @@ This version does not remove initial enterprise funding or create a long-term gu
 ## CI policy
 
 The workflow has a small, dedicated Python 3.11/3.12 `paid-food-fast` gate for new transactional unit tests and existing household/care regressions. Draft PRs run only fast checks. After marking a PR ready, its original full long-running 90-day matrix runs once; merging also validates the resulting `main`. Avoid repeatedly triggering the full economic simulation for minor test or documentation corrections.
+
+
+## Crash recovery of observational morning receipts
+
+The authoritative `eat_owned_flour` action result is the source of truth for a
+timed paid meal. A process can stop after its stock debit, physiology, world
+clock, and action result commit but before the separately stored
+`household_morning_paid_meals` receipt. On replay, the scheduler first looks
+up the deterministic action ID; if committed, it recreates the observational
+receipt from the accepted/rejected result without making a new private decision
+or requiring food that has already been consumed. The replay returns zero new
+meals and does not advance world time again. A regression deliberately removes
+the receipt after a successful meal and uses a provider that must never be called
+to validate this recovery path.
