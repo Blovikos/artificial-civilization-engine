@@ -71,8 +71,11 @@ def test_own_stressed_cash_without_recent_sales_reduces_only_own_quote(tmp_path)
     history=FirmCashHistory(store)
     # A synthetic immutable prior close is sufficient for a narrow policy
     # unit check; no money is written or modified by this fixture.
+    # The latest close carries forward cumulative real sales, rather than
+    # fabricating a decrease to zero. No NEW sales means the totals match.
+    previous=history.prior(world_id,org,100)
     staged=FirmCashClose(world_id=world_id,organization_id=org,day=100,
-        treasury_minor=20,sales_minor=0,payroll_minor=200,
+        treasury_minor=20,sales_minor=previous.sales_minor,payroll_minor=200,
         other_operating_net_minor=0,operating_net_minor=-200,
         financing_net_minor=220,unclassified_net_minor=0,total_net_minor=20,
         changes_since_previous_minor=20,cash_reconciles=True,cash_pressure=True)
