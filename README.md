@@ -409,3 +409,8 @@ The renewable economy supports optional `--adaptive --firm-cash-discipline`: eac
 ### Real enterprise defaults and recoverable procurement/credit restrictions
 
 A genuinely defaulted **borrower** is now blocked from taking new company credit or making discretionary company procurement, with checks inside the authoritative lending and purchase transactions. The firm can still sell owned inventory, receive legitimate revenues, pay workers and repay existing debt. Fully repaying every defaulted loan restores operations without creating cash or forgiving obligations. Enterprise decision providers see only aggregate **own** loan exposure, not another company's treasury or residents' wallets. Exact previously committed transactions remain replay-safe; loan default is not legal bankruptcy. See [contractual default and workout specification](docs/specifications/ENTERPRISE_DEFAULT_WORKOUT_CONTROLS_V1.md).
+
+
+### Firm production restraint and real-cash recovery
+
+In ACE, an actually defaulted unpaid enterprise loan now prevents **new production orders** in addition to new borrowing and discretionary company purchases. Managers (deterministic or replaceable LLM) can voluntarily pause or resume new production through typed, idempotent, authorized decisions. The policy is persisted and enforced in the authoritative order-creation transaction. Existing production orders, wages, held inventory, sales and existing debt do **not** disappear; actual debt repayment can restore capacity, but a voluntary pause still requires manager action to lift. No automatic bankruptcy, layoffs, credit creation or debt forgiveness. See [production continuity specification](docs/specifications/ENTERPRISE_PRODUCTION_CONTINUITY_V1.md).

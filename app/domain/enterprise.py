@@ -84,7 +84,7 @@ class EnterpriseCostReport(ACEModel):
 
 
 class EnterpriseDecision(ACEModel):
-    action: Literal["list", "cancel", "reprice", "buy", "expense", "assess", "no_action"]
+    action: Literal["list", "cancel", "reprice", "buy", "expense", "assess", "pause_production", "resume_production", "no_action"]
     stack_id: str | None = None
     offer_id: str | None = None
     quantity: int | None = Field(default=None, gt=0)
@@ -94,6 +94,7 @@ class EnterpriseDecision(ACEModel):
     expense_amount_minor: int | None = Field(default=None, gt=0)
     expense_reason: str | None = Field(default=None, max_length=240)
     reserve_target_minor: int | None = Field(default=None, ge=0)
+    production_policy_reason: str | None = Field(default=None,max_length=240)
     rationale: str = Field(default="", max_length=1000)
 
 
@@ -114,6 +115,7 @@ class EnterpriseRequest(ACEModel):
     owned_active_offers: list[dict] = Field(default_factory=list)
     # Borrower-owned aggregate contract risk; never lender wallets or world balances.
     own_debt_exposure: dict = Field(default_factory=dict)
+    own_production_continuity: dict = Field(default_factory=dict)
 
 
 class EnterpriseDecisionProvider(Protocol):

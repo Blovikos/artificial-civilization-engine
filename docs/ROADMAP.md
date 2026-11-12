@@ -254,3 +254,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Recoverable contractual borrower default: only authoritative unpaid defaulted loan status freezes new borrowing and discretionary company procurement, while sales/payroll/contractual repayment remain operational; private exposure, replay-safe transaction enforcement and real-revenue debt cure. No invented bankruptcy. Python 3.11/3.12 CI pending. [Specification](specifications/ENTERPRISE_DEFAULT_WORKOUT_CONTROLS_V1.md).
+
+
+- [ ] Enterprise operational continuity: authoritative loan default prevents only *new* production orders; managers can persist voluntary pause/resume with replay-safe decisions; existing contracts, payroll, inventory and old orders remain authoritative; real sale/debt cure restores ability to operate. CI Python 3.11/3.12 pending. [Specification](specifications/ENTERPRISE_PRODUCTION_CONTINUITY_V1.md).

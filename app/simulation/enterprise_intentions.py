@@ -12,7 +12,15 @@ def summarize_local_opportunities(request: EnterpriseRequest) -> dict:
     if request.organization_status!="active":
         return {"possible_actions":[],"reason":"organization_inactive"}
     options=[]
+    continuity=request.own_production_continuity
     if request.facility_ids:
+        if continuity.get("manager_paused",False):
+            options.append({"action":"resume_production",
+                "new_orders_allowed_after_resume":not continuity.get("blocked_by_default",False),
+                "note":"Resume the firm's own production policy. Real default restrictions remain enforced."})
+        else:
+            options.append({"action":"pause_production",
+                "note":"Voluntarily stop initiating NEW production orders; existing ones continue."})
         for stock in sorted(request.resources,key=lambda x:str(x.get("stack_id","")))[:4]:
             quantity=stock.get("available_quantity",stock.get("quantity"))
             if (type(quantity) is int and quantity>0 and
