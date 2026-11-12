@@ -17,3 +17,4 @@ The runner must have Git for Windows Bash under `C:\Program Files\Git\bin`, Wind
 Four xdist processes are an initial setting for an 8-core/16-thread Ryzen 7 5800U with 16 GiB memory. Confirm SQLite/temp-file isolation and compare wall-clock time against the previous serial CI; some tests can fail or slow down in parallel. If that happens, revert the xdist command to serial, investigate the shared resource, and re-enable parallelism only after isolation is proven. Full experiments are kept sequential within each Python version and their artifacts retain independent scenario directories.
 
 A self-hosted runner executes repository code with the runner user's privileges. Avoid running untrusted PR code or exposing paid-provider secrets. Keep laptop OS updates, limited runner permissions, and separate manual provider workflows.
+
