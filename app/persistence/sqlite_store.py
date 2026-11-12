@@ -319,6 +319,7 @@ class SQLiteStore:
         scheduler_next_character_id: str | None = None,
         work_session: dict | None = None,
         work_break: dict | None = None,
+        owned_food: dict | None = None,
     ) -> None:
         """Atomically persist one completed step, including optional work and payroll."""
         if world.world_id != character.world_id:
@@ -346,6 +347,46 @@ class SQLiteStore:
             self._upsert_character(connection, character)
             for additional in additional_characters:
                 self._upsert_character(connection, additional)
+
+            if owned_food is not None:
+                # One atomic transaction spans all body clocks, world time,
+                # provenance-verified food debit, observation and action ledger.
+                from app.simulation.household_market import paid_flour_stack_for_owner
+                from app.domain.inventory import ResourceStack
+                if (not action_result.accepted or
+                    owned_food["world_id"]!=world.world_id or
+                    owned_food["actor_id"]!=character.character_id or
+                    owned_food["location_id"]!=character.body.location_id):
+                    raise ValueError("Paid-food transaction identity mismatch.")
+                day=owned_food["local_day"]
+                if type(day) is not int or day<0:
+                    raise ValueError("Invalid paid meal day.")
+                connection.execute("""CREATE TABLE IF NOT EXISTS household_food_consumption(
+                    world_id TEXT NOT NULL,buyer_character_id TEXT NOT NULL,
+                    local_day INTEGER NOT NULL,resource_type TEXT NOT NULL,
+                    quantity INTEGER NOT NULL CHECK(quantity=1),
+                    PRIMARY KEY(world_id,buyer_character_id,local_day))""")
+                if connection.execute("""SELECT 1 FROM household_food_consumption
+                    WHERE world_id=? AND buyer_character_id=? AND local_day=?""",
+                    (world.world_id,character.character_id,day)).fetchone():
+                    raise ValueError("Paid flour already consumed that day.")
+                stack=paid_flour_stack_for_owner(connection,world.world_id,
+                    character.character_id,character.body.location_id)
+                if stack is None or stack.stack_id!=owned_food["stack_id"]:
+                    raise ValueError("Paid flour unavailable or changed before commit.")
+                if stack.quantity==1:
+                    connection.execute("DELETE FROM resource_stacks WHERE stack_id=?",
+                        (stack.stack_id,))
+                else:
+                    updated=stack.model_copy(update={
+                        "quantity":stack.quantity-1,
+                        "updated_at":owned_food["consumed_at"]})
+                    connection.execute("""UPDATE resource_stacks
+                        SET quantity=?,stack_json=? WHERE stack_id=?""",
+                        (updated.quantity,updated.model_dump_json(),stack.stack_id))
+                connection.execute("""INSERT INTO household_food_consumption
+                    VALUES(?,?,?,?,?)""",
+                    (world.world_id,character.character_id,day,"flour",1))
 
             # Work accounting, wage transfer, ledger, and the world step share
             # this transaction; a payroll failure rolls the entire action back.

@@ -5,9 +5,26 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 jobs:
+  paid-food-fast:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install tests
+        run: python -m pip install -e ".[dev]"
+      - name: Focused paid-food and existing household tests
+        run: python -m pytest -q tests/test_paid_food_world_time.py tests/test_autonomous_household_economy.py tests/test_daily_personal_recovery.py
   test:
+    needs: paid-food-fast
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -85,6 +102,15 @@ jobs:
             $base --output "${{ runner.temp }}/paid_meal_control_$label"
             $base --paid-morning-care --output "${{ runner.temp }}/paid_meal_morning_$label"
           done
+      - name: Paired 90-day zero-public-food timed private nutrition
+        run: |
+          for scenario in "77 1 scarcity" "88 0 drought"; do
+            set -- $scenario
+            seed="$1"; regen="$2"; label="$3"
+            base="python -m app.experiments.renewable_economy --adaptive --individual-households --individual-work-and-harvest --individual-recovery --sequential-care --enforce-attendance --initial-fatigue --finite-community-food --community-meals-per-location 0 --coordinated-labor-market --workforce-departure-day 10 --days 90 --seed $seed --regeneration-per-day $regen --paid-morning-care"
+            $base --output "${{ runner.temp }}/paid_time_control_$label"
+            $base --paid-food-world-time --paid-food-postmeal-rest --output "${{ runner.temp }}/paid_time_treatment_$label"
+          done
       - name: Upload smoke metrics
         if: always()
         uses: actions/upload-artifact@v4
@@ -123,4 +149,8 @@ jobs:
             ${{ runner.temp }}/paid_meal_morning_scarcity/renewable-report.json
             ${{ runner.temp }}/paid_meal_control_drought/renewable-report.json
             ${{ runner.temp }}/paid_meal_morning_drought/renewable-report.json
+            ${{ runner.temp }}/paid_time_control_scarcity/renewable-report.json
+            ${{ runner.temp }}/paid_time_treatment_scarcity/renewable-report.json
+            ${{ runner.temp }}/paid_time_control_drought/renewable-report.json
+            ${{ runner.temp }}/paid_time_treatment_drought/renewable-report.json
           if-no-files-found: ignore

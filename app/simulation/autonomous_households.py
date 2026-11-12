@@ -4,6 +4,9 @@ The policy is replaceable. It cannot read other wallets, private cognition or
 distant prices. Authoritative market/consumption services execute every choice.
 """
 from __future__ import annotations
+from uuid import uuid5, NAMESPACE_URL
+from app.domain.models import ActionProposal, WorldState
+from app.simulation.engine import SimulationEngine
 from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -60,6 +63,7 @@ class AutonomousHouseholdScheduler:
         self.provider=provider or NeedsBasedHouseholdProvider()
         self.market=EnterpriseEngine(store)
         self.households=HouseholdDemandMarket(store)
+        self.engine=SimulationEngine(store)
         with store._connect() as c:
             c.execute("""CREATE TABLE IF NOT EXISTS household_morning_paid_meals (
                 world_id TEXT NOT NULL,character_id TEXT NOT NULL,local_day INTEGER NOT NULL,
@@ -98,7 +102,8 @@ class AutonomousHouseholdScheduler:
             day=day,hunger=actor.body.hunger,wallet_minor=balance,
             owned_paid_flour=owned,offers=[o for o in offers if o.resource_type=="flour"])
 
-    def run_morning_paid_meals(self,world_id: str,day: int,at,buyers: list[str]) -> int:
+    def run_morning_paid_meals(self,world_id: str,day: int,at,buyers: list[str],*,
+                               world: WorldState | None=None) -> int:
         """Private, voluntary consumption of already purchased local food.
 
         This cannot buy, create, gift or move food. Provenance and debit are
@@ -106,6 +111,8 @@ class AutonomousHouseholdScheduler:
         """
         if type(day) is not int or day<0 or len(buyers)!=len(set(buyers)):
             raise ValueError('Invalid private morning meal participants.')
+        if world is not None and world.world_id!=world_id:
+            raise ValueError('Timed food world mismatch.')
         eaten=0
         for cid in sorted(buyers):
             with self.store._connect() as c:
@@ -118,7 +125,35 @@ class AutonomousHouseholdScheduler:
             choice=HouseholdChoice.model_validate(self.provider.decide(request))
             consumed=False
             if request.owned_paid_flour>0 and choice.action=='eat':
-                consumed=self.households.consume_owned_flour(world_id,cid,day,at)
+                if world is None:
+                    consumed=self.households.consume_owned_flour(world_id,cid,day,at)
+                else:
+                    actor=self.store.load_character(cid)
+                    with self.store._connect() as c:
+                        ids=[row['character_id'] for row in c.execute('''SELECT character_id
+                            FROM character_snapshots WHERE world_id=? ORDER BY character_id''',
+                            (world_id,)).fetchall()]
+                    everyone=[self.store.load_character(person_id) for person_id in ids]
+                    action_id=str(uuid5(NAMESPACE_URL,
+                        f'ace:paid-food:{world_id}:{cid}:{day}'))
+                    previously_committed=self.store.get_action_result(action_id)
+                    if previously_committed is not None:
+                        consumed=False
+                        # An earlier successful action must never count as a
+                        # second newly eaten meal during a checkpoint replay.
+                        continue_result='ate' if previously_committed.accepted else 'rejected'
+                    else:
+                        continue_result=None
+                    if previously_committed is None:
+                        result=self.engine.step(world,actor,proposal=ActionProposal(
+                        action_id=action_id,
+                        world_id=world_id,actor_character_id=cid,
+                        action_type='eat_owned_flour',parameters={'local_day':day},
+                        rationale='Individually chose verified owned paid food.',
+                        proposed_at=world.simulation_time),world_characters=everyone)
+                        consumed=bool(result.result.accepted)
+                    elif continue_result=='ate':
+                        consumed=False
                 eaten+=int(consumed)
             with self.store._connect() as c:
                 c.execute('BEGIN IMMEDIATE')

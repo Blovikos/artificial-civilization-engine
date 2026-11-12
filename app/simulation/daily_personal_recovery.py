@@ -202,3 +202,60 @@ class DailyPersonalRecovery:
             c.execute("""INSERT OR IGNORE INTO daily_recovery_followups
                 VALUES(?,?,?,?)""",(world.world_id,actor_id,day,status))
         return accepted
+
+    def rest_after_paid_meal(self,world: WorldState,day: int,actor_id: str) -> int:
+        """A separate voluntary rest decision after a verified private paid meal.
+
+        This cannot be called to fabricate a meal: authoritative consumed-food
+        ledger evidence is required, and the sleep action is replay-safe.
+        """
+        if type(day) is not int or day<0:
+            raise ValueError("Invalid paid nutrition rest day.")
+        action_id=str(uuid5(NAMESPACE_URL,
+            f"ace:recovery:paid-postmeal:{world.world_id}:{actor_id}:{day}"))
+        with self.store._connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS daily_paid_recovery_followups(
+                world_id TEXT NOT NULL,actor_id TEXT NOT NULL,local_day INTEGER NOT NULL,
+                status TEXT NOT NULL,PRIMARY KEY(world_id,actor_id,local_day))""")
+            food_table=c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+                AND name='household_food_consumption'""").fetchone()
+            meal=food_table and c.execute("""SELECT 1 FROM household_food_consumption
+                WHERE world_id=? AND buyer_character_id=? AND local_day=?
+                AND resource_type='flour'""",
+                (world.world_id,actor_id,day)).fetchone()
+            if not meal:
+                return 0
+            existing=c.execute("""SELECT 1 FROM daily_paid_recovery_followups
+                WHERE world_id=? AND actor_id=? AND local_day=?""",
+                (world.world_id,actor_id,day)).fetchone()
+            committed=c.execute("SELECT 1 FROM action_results WHERE action_id=?",
+                (action_id,)).fetchone()
+        if existing or committed:
+            return 0
+        actor=self.store.load_character(actor_id)
+        if actor is None or actor.world_id!=world.world_id:
+            raise ValueError("Paid food recovery actor must exist in the world.")
+        req=RecoveryRequest(actor_id=actor_id,location_id=actor.body.location_id,
+            energy=actor.body.energy,hunger=actor.body.hunger,health=actor.body.health,
+            local_day=day,visible_public_food_ids=[])
+        choice=RecoveryChoice.model_validate(self.provider.decide(req))
+        accepted=0
+        status="declined"
+        if choice.action=="sleep":
+            with self.store._connect() as c:
+                ids=[row["character_id"] for row in c.execute("""SELECT character_id
+                    FROM character_snapshots WHERE world_id=? ORDER BY character_id""",
+                    (world.world_id,)).fetchall()]
+            participants=[self.store.load_character(cid) for cid in ids]
+            result=self.engine.step(world,actor,proposal=ActionProposal(
+                action_id=action_id,world_id=world.world_id,
+                actor_character_id=actor_id,action_type="sleep",parameters={},
+                rationale="Individually chose real rest after own purchased food.",
+                proposed_at=world.simulation_time),world_characters=participants)
+            accepted=int(result.result.accepted)
+            status="slept" if accepted else "rejected"
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("""INSERT OR IGNORE INTO daily_paid_recovery_followups
+                VALUES(?,?,?,?)""",(world.world_id,actor_id,day,status))
+        return accepted

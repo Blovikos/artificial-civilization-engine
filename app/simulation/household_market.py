@@ -16,6 +16,28 @@ from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.enterprise import EnterpriseEngine, EnterpriseError
 
 
+def paid_flour_stack_for_owner(connection, world_id: str, buyer_id: str, location_id: str) -> ResourceStack | None:
+    """Look up real paid, local, carried flour; shared by immediate and timed eating."""
+    if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='enterprise_purchases'").fetchone():
+        return None
+    if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='resource_stacks'").fetchone():
+        return None
+    from app.domain.enterprise import EnterprisePurchase
+    paid_ids={
+        purchase.received_stack_id for row in connection.execute(
+            "SELECT purchase_json FROM enterprise_purchases WHERE world_id=?", (world_id,))
+        if (purchase:=EnterprisePurchase.model_validate_json(row['purchase_json'])).buyer_character_id==buyer_id
+        and purchase.buyer_organization_id is None
+    }
+    for row in connection.execute("""SELECT stack_json FROM resource_stacks
+        WHERE world_id=? AND owner_character_id=? AND location_id=?
+        AND resource_type='flour' ORDER BY stack_id""",(world_id,buyer_id,location_id)):
+        stack=ResourceStack.model_validate_json(row['stack_json'])
+        if stack.stack_id in paid_ids and stack.quantity>=1 and stack.unit=='units' and stack.is_carried:
+            return stack
+    return None
+
+
 @dataclass(frozen=True)
 class DemandOutcome:
     fulfilled: int = 0
@@ -28,6 +50,11 @@ class HouseholdDemandMarket:
     def __init__(self, store: SQLiteStore):
         self.store=store
         with store._connect() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS household_food_consumption(
+                world_id TEXT NOT NULL,buyer_character_id TEXT NOT NULL,
+                local_day INTEGER NOT NULL,resource_type TEXT NOT NULL,
+                quantity INTEGER NOT NULL CHECK(quantity=1),
+                PRIMARY KEY(world_id,buyer_character_id,local_day))""")
             c.execute("""CREATE TABLE IF NOT EXISTS household_demand_notices(
                 notice_id TEXT PRIMARY KEY,
                 world_id TEXT NOT NULL,
@@ -126,28 +153,8 @@ class HouseholdDemandMarket:
             actor=CharacterState.model_validate_json(row["state_json"])
             if actor.body.hunger<0.40:
                 return False
-            stocks=c.execute("""SELECT stack_id,stack_json FROM resource_stacks
-                WHERE world_id=? AND owner_character_id=? AND location_id=?
-                AND resource_type='flour' ORDER BY stack_id""",
-                (world_id,buyer_id,actor.body.location_id)).fetchall()
-            # Purchased provenance is authoritative, not inferred from ownership.
-            # Scenario-endowed, borrowed or manually granted flour must not
-            # satisfy the paid-food experiment's consumption accounting.
-            purchases=c.execute("""SELECT purchase_json FROM enterprise_purchases
-                WHERE world_id=?""",(world_id,)).fetchall() if c.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='enterprise_purchases'"
-                ).fetchone() else []
-            from app.domain.enterprise import EnterprisePurchase
-            paid_stack_ids={
-                purchase.received_stack_id for row in purchases
-                if (purchase:=EnterprisePurchase.model_validate_json(row["purchase_json"])).buyer_character_id==buyer_id
-                and purchase.buyer_organization_id is None
-            }
-            for item in stocks:
-                stack=ResourceStack.model_validate_json(item["stack_json"])
-                if (stack.quantity<1 or stack.unit!="units" or not stack.is_carried
-                        or stack.stack_id not in paid_stack_ids):
-                    continue
+            stack=paid_flour_stack_for_owner(c,world_id,buyer_id,actor.body.location_id)
+            if stack is not None:
                 if stack.quantity==1:
                     c.execute("DELETE FROM resource_stacks WHERE stack_id=?",(stack.stack_id,))
                 else:

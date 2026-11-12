@@ -42,7 +42,14 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     workforce_departure_day: int | None=None,
                     sequential_care: bool=False,
                     community_meals_per_location: int=24,
-                    paid_morning_care: bool=False):
+                    paid_morning_care: bool=False,
+                    paid_food_world_time: bool=False,
+                    paid_food_postmeal_rest: bool=False):
+    if (type(paid_food_world_time) is not bool or
+            type(paid_food_postmeal_rest) is not bool or
+            (paid_food_world_time and not paid_morning_care) or
+            (paid_food_postmeal_rest and not paid_food_world_time)):
+        raise ValueError('Timed paid food and post-meal rest require paid morning care.')
     if type(paid_morning_care) is not bool or (paid_morning_care and not (
             individual_households and individual_recovery and sequential_care)):
         raise ValueError('Paid morning care needs households and sequential personal recovery.')
@@ -216,13 +223,29 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         # already elapsed day's hunger has been accounted for, but before
         # today's employment offer. Otherwise the same daily hunger tick
         # immediately cancels the nutritional relief before the work choice.
+        paid_food_step_started_at=world.simulation_time
         if paid_morning_care:
             paid_morning_meals=self_directed.run_morning_paid_meals(
                 world.world_id,day,world.simulation_time,
                 sorted({job.worker_id for job in jobs} |
-                    {job.manager_id for job in jobs}))
+                    {job.manager_id for job in jobs}),
+                world=world if paid_food_world_time else None)
         else:
             paid_morning_meals=0
+        paid_food_step_elapsed_seconds=int((world.simulation_time-paid_food_step_started_at).total_seconds())
+        paid_postmeal_sleep=0
+        if paid_food_postmeal_rest and recovery is not None:
+            # Consent and paid food receipt are individually verified by the
+            # recovery authority; this loop creates no sleep outcome directly.
+            with store._connect() as c:
+                actual_eaters=[row['buyer_character_id'] for row in c.execute(
+                    """SELECT buyer_character_id FROM household_food_consumption
+                       WHERE world_id=? AND local_day=? AND resource_type='flour'
+                       ORDER BY buyer_character_id""",
+                    (world.world_id,day)).fetchall()]
+            for eater in actual_eaters:
+                paid_postmeal_sleep+=recovery.rest_after_paid_meal(
+                    world,day,eater)
         if day==workforce_departure_day:
             # Paired exogenous departure, never an invented decision by a resident.
             # The authoritative service releases the public job and preserves wages.
@@ -325,6 +348,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "personal_sleep_actions":care.slept,
                       "personal_public_meals":care.ate,
                       "paid_morning_meals":paid_morning_meals,
+                      "paid_postmeal_sleep_actions":paid_postmeal_sleep,
+                      "paid_food_step_elapsed_seconds":paid_food_step_elapsed_seconds,
                       "rest_refusals":care.declined,
                       "rejected_rest_actions":care.rejected,
                       "rejected_offers":rejected_offers,
@@ -359,6 +384,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "individual_recovery":individual_recovery,
         "sequential_care":sequential_care,
         "paid_morning_care":paid_morning_care,
+        "paid_food_world_time":paid_food_world_time,
+        "paid_food_postmeal_rest":paid_food_postmeal_rest,
         "initial_fatigue":initial_fatigue,
         "finite_community_food":finite_community_food,
         "community_meals_per_location":community_meals_per_location,
@@ -403,6 +430,8 @@ def main():
     parser.add_argument("--individual-recovery",action="store_true")
     parser.add_argument("--sequential-care",action="store_true")
     parser.add_argument("--paid-morning-care",action="store_true")
+    parser.add_argument("--paid-food-world-time",action="store_true")
+    parser.add_argument("--paid-food-postmeal-rest",action="store_true")
     parser.add_argument("--initial-fatigue",action="store_true")
     parser.add_argument("--finite-community-food",action="store_true")
     parser.add_argument("--community-meals-per-location",type=int,default=24)
@@ -418,6 +447,8 @@ def main():
         individual_recovery=args.individual_recovery,
         sequential_care=args.sequential_care,
         paid_morning_care=args.paid_morning_care,
+        paid_food_world_time=args.paid_food_world_time,
+        paid_food_postmeal_rest=args.paid_food_postmeal_rest,
         initial_fatigue=args.initial_fatigue,
         finite_community_food=args.finite_community_food,
         community_meals_per_location=args.community_meals_per_location,
@@ -436,6 +467,9 @@ def main():
         "individual_recovery":report["individual_recovery"],
         "sequential_care":report["sequential_care"],
         "paid_morning_care":report["paid_morning_care"],
+        "paid_food_world_time":report["paid_food_world_time"],
+        "paid_food_postmeal_rest":report["paid_food_postmeal_rest"],
+        "paid_postmeal_sleep_actions":sum(d["paid_postmeal_sleep_actions"] for d in report["daily"]),
         "personal_sleep_actions":sum(d["personal_sleep_actions"] for d in report["daily"]),
         "personal_public_meals":sum(d["personal_public_meals"] for d in report["daily"]),
         "initial_fatigue":report["initial_fatigue"],
