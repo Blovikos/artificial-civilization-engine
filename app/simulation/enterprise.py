@@ -273,6 +273,15 @@ class EnterpriseEngine:
                 self._manager(c,buyer_organization_id,buyer_character_id)
                 if purchaser.world_id!=offer.world_id or purchaser.status!=OrganizationStatus.ACTIVE:
                     raise EnterpriseError("Buying organization must be active in this world.")
+                # The loan-default restriction is checked in this very
+                # purchase transaction, after replay lookup and before settlement.
+                # Do not block ongoing own sales, wages, or contracted repayments.
+                from app.simulation.enterprise_debt_exposure import own_debt_exposure
+                if own_debt_exposure(c,offer.world_id,buyer_organization_id,
+                                     occurred_at).discretionary_procurement_frozen:
+                    raise EnterpriseError(
+                        "Defaulted firm cannot place discretionary new procurement.",
+                        code="default_procurement_frozen")
                 facility_row=c.execute(
                     "SELECT location_id FROM organization_facilities WHERE facility_id=? AND organization_id=? AND active=1",
                     (facility_id,buyer_organization_id)).fetchone()
