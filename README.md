@@ -370,3 +370,8 @@ The [wage-funded demand study](docs/experiments/ROUTERAI_FORTNIGHT_WAGE_DEMAND.m
 ### Reserve-aware offers and paid household food
 
 Enterprise managers receive their **own local available/unreserved stock** and the IDs of their own active listings, and may cancel/reprice those offers through the same transactional authority as normal listings and purchases. In the wage-funded scenario, a resident who has **actually purchased flour** can eat one personally carried unit when hungry. ACE atomically decrements owned food and bodily hunger, records a causal event and deduplicates repeat attempts. Conservation audits now account for real consumption as distinct from stocked goods. See [reserve-aware commerce specification](docs/specifications/RESERVE_AWARE_COMMERCE_AND_OWNED_FOOD_V1.md). This does not yet establish sustainable food production or net accounting profits.
+
+
+### Two Windows CI runners
+
+The fast regression job is pinned to the existing EPYC VPS via `ace-vps`. The full offline Python 3.11/3.12 suite and manual long economy stress are pinned to the dedicated High-CPU runner via `ace-heavy`. Both preserve serial 4-worker pytest execution on a 4-vCPU runner and never use generic `self-hosted` targeting. See [dual-runner setup and troubleshooting](docs/DUAL_RUNNER_CI.md). An idle Ryzen fast-test overflow is not currently automatically scheduled; labels are eligibility, not priority.
