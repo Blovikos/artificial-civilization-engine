@@ -9,12 +9,18 @@ on:
 
 jobs:
   paid-food-fast:
-    # EPYC VPS: verified by the successful ace-vps CI workflow on VDSWIN2K22.
-    runs-on: [self-hosted, windows, x64, ace-vps]
+    # Two explicitly pinned VPS runners; never route to an unlabelled laptop.
+    # Python 3.11 -> EPYC, Python 3.12 -> dedik, in parallel.
+    # Heavy pytest is gated on BOTH fast jobs so dedik is available afterwards.
+    runs-on: [self-hosted, windows, x64, "${{ matrix.runner_label }}"]
     strategy:
-      max-parallel: 1
+      max-parallel: 2
       matrix:
-        python-version: ["3.11", "3.12"]
+        include:
+          - python-version: "3.11"
+            runner_label: ace-vps
+          - python-version: "3.12"
+            runner_label: ace-heavy
     defaults:
       run:
         shell: bash

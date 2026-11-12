@@ -374,4 +374,4 @@ Enterprise managers receive their **own local available/unreserved stock** and t
 
 ### Two Windows CI runners
 
-The fast regression job is pinned to the existing EPYC VPS via `ace-vps`. The full offline Python 3.11/3.12 suite and manual long economy stress are pinned to the dedicated High-CPU runner via `ace-heavy`. Both preserve serial 4-worker pytest execution on a 4-vCPU runner and never use generic `self-hosted` targeting. See [dual-runner setup and troubleshooting](docs/DUAL_RUNNER_CI.md). An idle Ryzen fast-test overflow is not currently automatically scheduled; labels are eligibility, not priority.
+Fast regression runs in parallel: Python 3.11 on EPYC (`ace-vps`) and Python 3.12 on `dedik` (`ace-heavy`). The full offline Python 3.11/3.12 suite and manual long economy stress use the dedicated High-CPU runner via `ace-heavy`. Both preserve serial 4-worker pytest execution on a 4-vCPU runner and never use generic `self-hosted` targeting. See [dual-runner setup and troubleshooting](docs/DUAL_RUNNER_CI.md). An idle Ryzen fast-test overflow is not currently automatically scheduled; labels are eligibility, not priority.
