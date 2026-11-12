@@ -41,7 +41,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     coordinated_labor_market: bool=False,
                     workforce_departure_day: int | None=None,
                     sequential_care: bool=False,
-                    community_meals_per_location: int=24):
+                    community_meals_per_location: int=24,
+                    paid_morning_care: bool=False):
+    if type(paid_morning_care) is not bool or (paid_morning_care and not (
+            individual_households and individual_recovery and sequential_care)):
+        raise ValueError('Paid morning care needs households and sequential personal recovery.')
     if (type(community_meals_per_location) is not int or
             not 0<=community_meals_per_location<=240 or
             (not finite_community_food and community_meals_per_location!=24)):
@@ -162,6 +166,14 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         if world.simulation_time<scheduled:
             world.simulation_time=scheduled
             store.save_world(world)
+        consumed_at_day_start=household.consumed_by_type(world.world_id).get('flour:units',0)
+        if paid_morning_care:
+            paid_morning_meals=self_directed.run_morning_paid_meals(
+                world.world_id,day,world.simulation_time,
+                sorted({job.worker_id for job in jobs} |
+                    {job.manager_id for job in jobs}))
+        else:
+            paid_morning_meals=0
         care_started_at=world.simulation_time
         if recovery is not None:
             care=recovery.run_day(world,day,
@@ -271,11 +283,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                         # is visible, never converted into a successful sale.
                         pass
         if self_directed is not None:
-            eaten_before=household.consumed_by_type(world.world_id).get("flour:units",0)
             bought=self_directed.run_day(world.world_id,day,world.simulation_time,
                 sorted({job.worker_id for job in jobs} |
-                    ({job.manager_id for job in jobs} if coordinated_labor_market else set())))
-            eaten=household.consumed_by_type(world.world_id).get("flour:units",0)-eaten_before
+                    ({job.manager_id for job in jobs} if coordinated_labor_market else set())),
+                retain_paid_food=paid_morning_care)
+            eaten=household.consumed_by_type(world.world_id).get("flour:units",0)-consumed_at_day_start
         else:
             bought=household.fill_day(world.world_id,day,world.simulation_time)
             eaten=sum(household.consume_owned_flour(world.world_id,job.worker_id,day,
@@ -308,6 +320,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "skipped_extraction":skipped_extraction,
                       "personal_sleep_actions":care.slept,
                       "personal_public_meals":care.ate,
+                      "paid_morning_meals":paid_morning_meals,
                       "rest_refusals":care.declined,
                       "rejected_rest_actions":care.rejected,
                       "rejected_offers":rejected_offers,
@@ -341,6 +354,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "enforce_attendance":enforce_attendance,
         "individual_recovery":individual_recovery,
         "sequential_care":sequential_care,
+        "paid_morning_care":paid_morning_care,
         "initial_fatigue":initial_fatigue,
         "finite_community_food":finite_community_food,
         "community_meals_per_location":community_meals_per_location,
@@ -384,6 +398,7 @@ def main():
     parser.add_argument("--enforce-attendance",action="store_true")
     parser.add_argument("--individual-recovery",action="store_true")
     parser.add_argument("--sequential-care",action="store_true")
+    parser.add_argument("--paid-morning-care",action="store_true")
     parser.add_argument("--initial-fatigue",action="store_true")
     parser.add_argument("--finite-community-food",action="store_true")
     parser.add_argument("--community-meals-per-location",type=int,default=24)
@@ -398,6 +413,7 @@ def main():
         enforce_attendance=args.enforce_attendance,
         individual_recovery=args.individual_recovery,
         sequential_care=args.sequential_care,
+        paid_morning_care=args.paid_morning_care,
         initial_fatigue=args.initial_fatigue,
         finite_community_food=args.finite_community_food,
         community_meals_per_location=args.community_meals_per_location,
@@ -415,6 +431,7 @@ def main():
         "individual_households":report["individual_households"],
         "individual_recovery":report["individual_recovery"],
         "sequential_care":report["sequential_care"],
+        "paid_morning_care":report["paid_morning_care"],
         "personal_sleep_actions":sum(d["personal_sleep_actions"] for d in report["daily"]),
         "personal_public_meals":sum(d["personal_public_meals"] for d in report["daily"]),
         "initial_fatigue":report["initial_fatigue"],
