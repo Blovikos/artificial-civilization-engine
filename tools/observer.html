@@ -228,6 +228,7 @@
               <th class="num">regen/day</th>
               <th>money_conserved</th>
               <th class="num">last_econ_day</th>
+              <th class="num">last_active_day</th>
               <th class="num">work_completed</th>
               <th class="num">paid_orders</th>
               <th class="num">unfulfilled</th>
@@ -517,6 +518,7 @@
             { text: fmt(rep.regeneration_per_day), num: true },
             { text: fmt(rep.money_conserved), num: false },
             { text: fmt(rep.last_economic_activity_day), num: true },
+            { text: fmt(rep.last_active_day), num: true },
             { text: fmt(rep.sums.work_completed), num: true },
             { text: fmt(rep.sums.paid_orders), num: true },
             { text: fmt(rep.sums.unfulfilled_household_orders), num: true },
