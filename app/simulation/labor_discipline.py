@@ -28,8 +28,11 @@ class LaborDiscipline:
             c.execute("""CREATE TABLE IF NOT EXISTS labor_attendance_obligations(
                 world_id TEXT NOT NULL,contract_id TEXT NOT NULL,
                 local_day INTEGER NOT NULL,employer_id TEXT NOT NULL,
-                issued_at TEXT NOT NULL,
+                issued_at TEXT NOT NULL, due_date TEXT,
                 PRIMARY KEY(world_id,contract_id,local_day))""")
+            columns={r['name'] for r in c.execute('PRAGMA table_info(labor_attendance_obligations)')}
+            if 'due_date' not in columns:
+                c.execute('ALTER TABLE labor_attendance_obligations ADD COLUMN due_date TEXT')
             c.execute("""CREATE TABLE IF NOT EXISTS labor_attendance_decisions(
                 world_id TEXT NOT NULL,contract_id TEXT NOT NULL,
                 local_day INTEGER NOT NULL,status TEXT NOT NULL,
@@ -44,9 +47,11 @@ class LaborDiscipline:
             raise LaborError("Employment contract does not exist.")
         return EmploymentContract.model_validate_json(row["contract_json"])
 
-    def schedule(self,contract_id,employer_id,days,issued_at: datetime):
+    def schedule(self,contract_id,employer_id,days,issued_at: datetime,*,day_origin: int=0):
         """Employer commits shift obligations in advance, never after a refusal."""
-        if not days or any(type(d) is not int or d<0 for d in days) or len(days)!=len(set(days)):
+        if type(day_origin) is not int or day_origin<0:
+            raise LaborError('Invalid calendar origin.')
+        if not days or any(type(d) is not int or d<day_origin for d in days) or len(days)!=len(set(days)):
             raise LaborError("Shift calendar requires distinct nonnegative days.")
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
@@ -67,9 +72,11 @@ class LaborDiscipline:
             if issued_at!=clock:
                 raise LaborError("Work calendar must be issued at the authoritative world time.")
             for day in days:
+                due=(issued_at+timedelta(days=day-day_origin)).date().isoformat()
                 c.execute("""INSERT OR IGNORE INTO labor_attendance_obligations
-                    VALUES(?,?,?,?,?)""",(contract.world_id,contract_id,day,employer_id,
-                                             issued_at.isoformat()))
+                    (world_id,contract_id,local_day,employer_id,issued_at,due_date)
+                    VALUES(?,?,?,?,?,?)""",(contract.world_id,contract_id,day,employer_id,
+                                             issued_at.isoformat(),due))
             return len(days)
 
     def record_absence(self,contract_id,worker_id,day,at: datetime,*, employer_available: bool=True):
@@ -96,14 +103,15 @@ class LaborDiscipline:
                 return AttendanceResult(old["status"],count,contract.status==EmploymentStatus.TERMINATED)
             if contract.status!=EmploymentStatus.ACTIVE:
                 raise LaborError("Cannot penalize an inactive contract.")
-            obligation=c.execute("""SELECT issued_at FROM labor_attendance_obligations
+            obligation=c.execute("""SELECT issued_at,due_date FROM labor_attendance_obligations
                 WHERE world_id=? AND contract_id=? AND local_day=?""",
                 (contract.world_id,contract_id,day)).fetchone()
             if obligation is None:
                 raise LaborError("No pre-committed duty exists on this day.")
             worker=EmploymentEngine._character(c,contract.world_id,worker_id)
             opening=datetime.fromisoformat(obligation["issued_at"])
-            scheduled_date=(opening+timedelta(days=day)).date()
+            scheduled_date=(datetime.fromisoformat(obligation['due_date']).date()
+                if obligation['due_date'] else (opening+timedelta(days=day)).date())
             # Actual paid work supersedes any attempted accusation of a
             # no-show. It is illegal to discipline an already present worker.
             attended=False

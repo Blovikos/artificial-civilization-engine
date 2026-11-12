@@ -10,6 +10,7 @@ from app.domain.models import WorldState, CharacterState
 from app.domain.labor import JobStatus, EmploymentStatus
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.local_reemployment import LocalReemployment
+from app.simulation.labor_discipline import LaborDiscipline
 from app.simulation.employment import EmploymentEngine
 from app.simulation.economy import EconomicEngine
 from app.experiments.economic_activity import EnterpriseWorkplace
@@ -29,9 +30,14 @@ class LocalVacancyResponse:
         self.employment=EmploymentEngine(store,EconomicEngine(store))
 
     def run_day(self,world: WorldState,people: list[CharacterState],
-                workplaces: list[EnterpriseWorkplace]) -> VacancyDay:
+                workplaces: list[EnterpriseWorkplace],*,
+                discipline: LaborDiscipline | None=None,
+                day: int | None=None, horizon: int | None=None) -> VacancyDay:
         if any(p.world_id!=world.world_id for p in people):
             raise ValueError("World population must be from this world.")
+        if discipline is not None and (day is None or horizon is None or
+                type(day) is not int or type(horizon) is not int or not 0<=day<horizon):
+            raise ValueError('Replacement scheduling requires current day and horizon.')
         managers={w.manager_id for w in workplaces}
         results=[]
         applications=hires=0
@@ -54,6 +60,9 @@ class LocalVacancyResponse:
                 job.job_id,world.simulation_time,candidate_ids)
             applications+=outcome.applications
             if outcome.contract_id:
+                if discipline is not None and day+1<horizon:
+                    discipline.schedule(outcome.contract_id,workplace.manager_id,
+                        list(range(day+1,horizon)),world.simulation_time,day_origin=day)
                 hires+=1
                 results.append(EnterpriseWorkplace(workplace.organization_id,
                     workplace.manager_id,outcome.hired_worker_id,
