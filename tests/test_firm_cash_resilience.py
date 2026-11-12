@@ -93,6 +93,15 @@ def test_own_stressed_cash_without_recent_sales_reduces_only_own_quote(tmp_path)
     assert action.unit_price_minor==90
     assert action.stack_id=="owned-stock"
     assert not action.action=="buy"
+    # A preexisting firm's offer must be repriced too, even if the legacy
+    # liquidity policy would leave its old 110-minor quote unchanged.
+    active=request.model_copy(update={"owned_active_offers":[{
+        "offer_id":"our-offer","resource_type":"flour",
+        "remaining_quantity":2,"unit_price_minor":110}]})
+    reprice=provider.decide(active)
+    assert reprice.action=="reprice"
+    assert reprice.offer_id=="our-offer"
+    assert reprice.unit_price_minor==90
     with pytest.raises(ValueError,match="world"):
         OwnCashAdaptiveProvider(history,"other-world","flour",95).decide(request)
     # The observer-only policy must never alter any ledger account.
