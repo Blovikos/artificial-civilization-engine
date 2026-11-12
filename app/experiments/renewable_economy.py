@@ -22,6 +22,7 @@ from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
 from app.simulation.firm_cash_resilience import FirmCashHistory, OwnCashAdaptiveProvider
 from app.simulation.own_firm_recovery import OwnFirmRecoveryProvider
+from app.experiments.circulation_diagnostics import food_purchase_reachability, summarize_circulation
 from app.simulation.enterprise_production_continuity import ProductionContinuity
 from app.simulation.resident_experience import ResidentExperienceEngine
 from app.simulation.autonomous_households import (AutonomousHouseholdScheduler,
@@ -376,6 +377,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                         # Existing offers can reserve an entire stack. A failure
                         # is visible, never converted into a successful sale.
                         pass
+        purchase_reachability=(food_purchase_reachability([
+            self_directed._request(world.world_id,cid,day)
+            for cid in sorted({job.worker_id for job in jobs} |
+                ({job.manager_id for job in jobs} if coordinated_labor_market else set()))])
+            if self_directed is not None else None)
         if self_directed is not None:
             bought=self_directed.run_day(world.world_id,day,world.simulation_time,
                 sorted({job.worker_id for job in jobs} |
@@ -430,6 +436,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             firm_closes.append({"day":day+1,
                 "firms":[close.model_dump(mode="json") for close in closes]})
         daily.append({"day":day+1,"renewed":regenerated,"harvested":harvested,
+                      "purchase_reachability":purchase_reachability,
                       "food_reserve_units":food_reserve_units,
                       "household_access":access,
                       "skipped_extraction":skipped_extraction,
@@ -482,6 +489,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "resident_provider_accepted":dict(getattr(resident_provider,"accepted",{})),
         "resident_provider_fallbacks":dict(getattr(resident_provider,"fallbacks",{})),
         "household_access_summary":access_summary,
+        "wage_food_circulation":(summarize_circulation(daily)
+            if individual_households else None),
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
         "enforce_attendance":enforce_attendance,
