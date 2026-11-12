@@ -263,3 +263,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Real longitudinal enterprise survival science: matched 30–90-day authoritative baseline/recovery policies, firm-by-firm immutable cash-close validation, actual paid-food and hunger outcomes, pause/restart audits, no synthetic credit or free pantry, dedicated offline 30-day PR research artifact and manual 60/90-day horizons. Python 3.11/3.12 full/fast CI and study pending. [Specification](specifications/FIRM_SURVIVAL_LONGITUDINAL_STUDY_V1.md).
+
+
+- [ ] Trace earned-wage circulation and food-access bottlenecks in actual 30–90-day actor-local markets: mutually exclusive no-listing/unaffordable/affordable/owned-food/not-hungry states, labor physiology and production barriers, conserved cash and zero free food, dedicated offline drought/scarcity report. Python 3.11/3.12 and research CI pending. [Specification](specifications/WAGE_FOOD_CIRCULATION_DIAGNOSTIC_V1.md).
