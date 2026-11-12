@@ -11,7 +11,7 @@
 | Drought, seed 88 | 0 | 3 | 2 | 252 | 0 | 1 | 1 | yes |
 | Drought, seed 88 | 72 | 20 | 14 | 410 | 72 | 1 | 1 | yes |
 
-These figures are confirmed in the completed Python 3.12 matrix; Python 3.11 and final main CI are separate release gates. Unit tests also cover exact zero and small nine-meal endowments, nonnegative food stocks, money/material audit, and typed invalid scenario arguments.
+These figures are confirmed in the completed Python 3.11 and 3.12 PR matrix. Post-merge main CI remains a separate gate. Unit tests also cover exact zero and small nine-meal endowments, nonnegative food stocks, money/material audit, and typed invalid scenario arguments.
 
 ## Interpretation and next research step
 
