@@ -242,3 +242,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Replaceable actor-local LLM enterprise proposals inside the authoritative renewable multi-day economy; manual 1–6 paid call RouterAI scarcity smoke, no paid CI, and independent parallel EPYC fast / dedik full GitHub Actions. Real households and work decisions remain non-LLM for now. CI Python 3.11/3.12 pending. [Spec](specifications/LLM_RENEWABLE_ENTERPRISE_INTEGRATION_V1.md).
+
+
+- [ ] Actor-private LLM resident decisions in real local wage work, renewable harvesting, paid food market and physical recovery; shared request budget, no cross-resident prompt history, typed proposals and deterministic private fallback. Manually authorized max 6 enterprise + 6 resident paid model requests, offline Python 3.11/3.12 CI. [Specification](specifications/ACTOR_PRIVATE_LLM_RESIDENT_DECISIONS_V1.md).

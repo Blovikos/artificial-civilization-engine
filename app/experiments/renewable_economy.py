@@ -50,7 +50,14 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     household_food_reserve_days: int=0,
                     household_protected_cash_minor: int=0,
                     adaptive_initial_price_minor: int=95,
-                    enterprise_provider=None):
+                    enterprise_provider=None,
+                    resident_provider=None):
+    if resident_provider is not None and not (
+            individual_work_and_harvest and individual_households and individual_recovery
+            and household_food_reserve_days == 0):
+        raise ValueError('Resident provider requires individual work, households and recovery without scripted reserve planning.')
+    if resident_provider is not None and not callable(getattr(resident_provider, 'decide', None)):
+        raise ValueError('Resident provider must implement decide(request).')
     if enterprise_provider is not None and not adaptive:
         raise ValueError('External enterprise decision provider requires adaptive mode.')
     if enterprise_provider is not None and not callable(getattr(enterprise_provider, 'decide', None)):
@@ -144,7 +151,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 properties={"consumable_type":"food","quantity":community_meals_per_location,
                     "hunger_relief":0.55,"consumption_duration_seconds":1800})
         store.save_world(world)
-    recovery=DailyPersonalRecovery(store) if individual_recovery else None
+    recovery=DailyPersonalRecovery(store,provider=resident_provider) if individual_recovery else None
     if recovery is not None:
         # Scenario parameter: a two-hour nap gives 0.25 energy only through
         # real SimulationEngine.sleep, advancing everybody's physical clock.
@@ -174,9 +181,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         reserve_days=household_food_reserve_days,
         minimum_cash_minor=household_protected_cash_minor)
         if household_food_reserve_days else None)
-    self_directed=AutonomousHouseholdScheduler(store,provider=planning_provider) if individual_households else None
+    self_directed=AutonomousHouseholdScheduler(store,
+        provider=resident_provider if resident_provider is not None else planning_provider) if individual_households else None
     natural=RenewableResourceEngine(store)
-    own_harvest=IndividualHarvestScheduler(store) if individual_work_and_harvest else None
+    own_harvest=IndividualHarvestScheduler(store,provider=resident_provider) if individual_work_and_harvest else None
     sources=[]
     with store._connect() as c:
         for job in jobs:
@@ -284,7 +292,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 voluntary_departures=1
         persons=[store.load_character(f"resident-{i:03d}") for i in range(12)]
         labor=work_opportunities(store,world,persons,jobs,day=day,
-            individual_work=individual_work_and_harvest,discipline=discipline,
+            individual_work=individual_work_and_harvest,
+            work_provider=resident_provider,discipline=discipline,
             manager_pay=management)
         if recruitment is not None:
             old_workers={job.worker_id for job in jobs}
@@ -423,6 +432,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "enterprise_provider_mode":"injected" if enterprise_provider is not None else "deterministic",
         "enterprise_provider_calls":int(getattr(enterprise_provider,"calls",0) or 0),
         "enterprise_provider_tokens":int(getattr(enterprise_provider,"total_tokens",0) or 0),
+        "resident_provider_mode":"injected" if resident_provider is not None else "deterministic",
+        "resident_provider_calls":int(getattr(resident_provider,"calls",0) or 0),
+        "resident_provider_tokens":int(getattr(resident_provider,"total_tokens",0) or 0),
+        "resident_provider_accepted":dict(getattr(resident_provider,"accepted",{})),
+        "resident_provider_fallbacks":dict(getattr(resident_provider,"fallbacks",{})),
         "household_access_summary":access_summary,
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
@@ -473,6 +487,8 @@ def main():
     parser.add_argument("--days",type=int,default=30)
     parser.add_argument("--adaptive",action="store_true")
     parser.add_argument("--enterprise-provider",choices=("deterministic","routerai"),default="deterministic")
+    parser.add_argument("--resident-provider",choices=("deterministic","routerai"),default="deterministic")
+    parser.add_argument("--resident-llm-max-calls",type=int,default=6)
     parser.add_argument("--llm-model",default="qwen/qwen3-30b-a3b-instruct-2507")
     parser.add_argument("--llm-max-calls",type=int,default=6)
     parser.add_argument("--adaptive-initial-price-minor",type=int,default=95)
@@ -504,10 +520,21 @@ def main():
             max_calls=args.llm_max_calls,max_total_tokens=20000,
             max_output_tokens=768,max_format_retries=0,
             enable_reasoning=False,preserve_reasoning=False)
+    personal_provider=None
+    if args.resident_provider=="routerai":
+        if not (args.individual_work_and_harvest and args.individual_households and args.individual_recovery):
+            parser.error("LLM residents need individual work, household and recovery modes")
+        if not 1<=args.resident_llm_max_calls<=30:
+            parser.error("--resident-llm-max-calls must be between 1 and 30")
+        from app.simulation.llm_resident_provider import RouterAIResidentProvider
+        personal_provider=RouterAIResidentProvider(model=args.llm_model,
+            max_calls=args.resident_llm_max_calls,max_total_tokens=20000,
+            max_output_tokens=768)
     report=renewable_trial(output=args.output,seed=args.seed,days=args.days,
         adaptive=args.adaptive,regeneration_per_day=args.regeneration_per_day,
         adaptive_initial_price_minor=args.adaptive_initial_price_minor,
         enterprise_provider=external_provider,
+        resident_provider=personal_provider,
         individual_households=args.individual_households,
         individual_work_and_harvest=args.individual_work_and_harvest,
         enforce_attendance=args.enforce_attendance,
@@ -534,6 +561,10 @@ def main():
         "enterprise_provider_mode":report["enterprise_provider_mode"],
         "enterprise_provider_calls":report["enterprise_provider_calls"],
         "enterprise_provider_tokens":report["enterprise_provider_tokens"],
+        "resident_provider_mode":report["resident_provider_mode"],
+        "resident_provider_calls":report["resident_provider_calls"],
+        "resident_provider_tokens":report["resident_provider_tokens"],
+        "resident_provider_fallbacks":report["resident_provider_fallbacks"],
         "adaptive_initial_price_minor":report["adaptive_initial_price_minor"],
         "individual_work_and_harvest":report["individual_work_and_harvest"],
         "individual_households":report["individual_households"],
