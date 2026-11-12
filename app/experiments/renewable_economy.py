@@ -26,6 +26,7 @@ from app.simulation.daily_personal_recovery import DailyPersonalRecovery
 from app.simulation.manager_service_pay import VerifiedManagerServicePay
 from app.simulation.local_vacancy_response import LocalVacancyResponse
 from app.simulation.economy import EconomicEngine
+from app.simulation.employment import EmploymentEngine
 from app.simulation.local_adaptive_economy import (
     AdaptiveEnterpriseProvider, LocalSourceView, choose_local_harvest,
 )
@@ -37,7 +38,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     individual_work_and_harvest: bool=False,
                     enforce_attendance: bool=False, individual_recovery: bool=False,
                     initial_fatigue: bool=False, finite_community_food: bool=False,
-                    coordinated_labor_market: bool=False):
+                    coordinated_labor_market: bool=False,
+                    workforce_departure_day: int | None=None):
+    if workforce_departure_day is not None and (
+            type(workforce_departure_day) is not int or
+            not 1<=workforce_departure_day<days-1 or not coordinated_labor_market):
+        raise ValueError('Workforce shock requires coordinated mode and an interior day.')
     if type(coordinated_labor_market) is not bool or (
         coordinated_labor_market and not individual_work_and_harvest):
         raise ValueError("Coordinated manager income and vacancies require individual work.")
@@ -143,6 +149,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     start=world.simulation_time
     daily=[]
     for day in range(days):
+        voluntary_departures=0
         scheduled=start+timedelta(days=day)
         if world.simulation_time<scheduled:
             world.simulation_time=scheduled
@@ -191,13 +198,24 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 skipped_extraction+=1
         needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time,
             already_elapsed_seconds=already_elapsed)
+        if day==workforce_departure_day:
+            # Paired exogenous departure, never an invented decision by a resident.
+            # The authoritative service releases the public job and preserves wages.
+            leaving=jobs[0]
+            labor_engine=EmploymentEngine(store,EconomicEngine(store))
+            current=labor_engine.get_contract(leaving.contract_id)
+            if current is not None and current.status.value=='active':
+                labor_engine.terminate(current.contract_id,leaving.worker_id,
+                    world.simulation_time)
+                voluntary_departures=1
         persons=[store.load_character(f"resident-{i:03d}") for i in range(12)]
         labor=work_opportunities(store,world,persons,jobs,day=day,
             individual_work=individual_work_and_harvest,discipline=discipline,
             manager_pay=management)
         if recruitment is not None:
             old_workers={job.worker_id for job in jobs}
-            recruiting=recruitment.run_day(world,persons,jobs)
+            recruiting=recruitment.run_day(world,persons,jobs,
+                discipline=discipline,day=day,horizon=days)
             jobs=recruiting.workplaces
             for job in jobs:
                 if job.worker_id not in old_workers:
@@ -289,6 +307,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "unpaid_manager_services":labor["unpaid_manager_services"],
                       "local_vacancy_applications":recruiting.applications if recruiting else 0,
                       "local_rehires":recruiting.hires if recruiting else 0,
+                      "voluntary_departures":voluntary_departures,
                       "voluntary_work_declines":labor["voluntary_work_declines"],
                       "disciplinary_warnings":labor["disciplinary_warnings"],
                       "disciplinary_dismissals":labor["disciplinary_dismissals"],
@@ -310,6 +329,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "initial_fatigue":initial_fatigue,
         "finite_community_food":finite_community_food,
         "coordinated_labor_market":coordinated_labor_market,
+        "workforce_departure_day":workforce_departure_day,
         "opening_public_provisions":public_opening,
         "closing_public_provisions":final["public_provisions_remaining"],
         "regeneration_per_day":regeneration_per_day,
@@ -350,6 +370,7 @@ def main():
     parser.add_argument("--initial-fatigue",action="store_true")
     parser.add_argument("--finite-community-food",action="store_true")
     parser.add_argument("--coordinated-labor-market",action="store_true")
+    parser.add_argument("--workforce-departure-day",type=int)
     parser.add_argument("--regeneration-per-day",type=int,default=2)
     args=parser.parse_args()
     report=renewable_trial(output=args.output,seed=args.seed,days=args.days,
@@ -360,7 +381,8 @@ def main():
         individual_recovery=args.individual_recovery,
         initial_fatigue=args.initial_fatigue,
         finite_community_food=args.finite_community_food,
-        coordinated_labor_market=args.coordinated_labor_market)
+        coordinated_labor_market=args.coordinated_labor_market,
+        workforce_departure_day=args.workforce_departure_day)
     print(json.dumps({"seed":report["seed"],"days":report["days"],
         "paid_orders":sum(d["paid_orders"] for d in report["daily"]),
         "work_completed":sum(d["work_completed"] for d in report["daily"]),
@@ -377,6 +399,7 @@ def main():
         "initial_fatigue":report["initial_fatigue"],
         "finite_community_food":report["finite_community_food"],
         "coordinated_labor_market":report["coordinated_labor_market"],
+        "voluntary_departures":sum(d["voluntary_departures"] for d in report["daily"]),
         "manager_service_payments":sum(x["paid_manager_services"] for x in report["daily"]),
         "local_rehires":sum(x["local_rehires"] for x in report["daily"]),
         "voluntary_work_declines":sum(d["voluntary_work_declines"] for d in report["daily"]),
