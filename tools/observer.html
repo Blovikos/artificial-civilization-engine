@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ACE Renewable Report Observer</title>
+  <style>
+    :root {
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --surface-alt: #f0f3f6;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --grid: rgba(31, 35, 40, 0.1);
+      --axis: rgba(31, 35, 40, 0.35);
+      --accent: #0969da;
+      --error-bg: #ffebe9;
+      --error-text: #cf222e;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-alt: #1f242c;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --grid: rgba(230, 237, 243, 0.12);
+        --axis: rgba(230, 237, 243, 0.38);
+        --accent: #58a6ff;
+        --error-bg: #3b171b;
+        --error-text: #ff7b72;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 600;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.875rem;
+      margin-top: 2px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .file-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      background: var(--accent);
+      color: #ffffff;
+      border-radius: 6px;
+      font-weight: 500;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    .file-label input { display: none; }
+    .btn-clear {
+      padding: 8px 12px;
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+    .btn-clear:hover { border-color: var(--accent); }
+    .alerts {
+      margin-bottom: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .alert {
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: var(--error-bg);
+      color: var(--error-text);
+      border: 1px solid var(--error-text);
+      font-size: 0.875rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    .card-title {
+      margin: 0 0 12px 0;
+      font-size: 1rem;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .card-hint {
+      font-size: 0.8rem;
+      font-weight: 400;
+      color: var(--muted);
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      margin-bottom: 14px;
+      font-size: 0.85rem;
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .swatch {
+      width: 14px;
+      height: 4px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+      white-space: nowrap;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: var(--surface-alt);
+      font-weight: 600;
+      color: var(--muted);
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(560px, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 640px) {
+      .charts-grid { grid-template-columns: 1fr; }
+    }
+    canvas {
+      width: 100%;
+      height: 250px;
+      display: block;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>ACE Renewable Report Observer</h1>
+        <div class="subtitle">Локальный просмотрщик отчётов <code>renewable-report.json</code> без сервера</div>
+      </div>
+      <div class="controls">
+        <label class="file-label">
+          <span>Выбрать JSON-отчёты</span>
+          <input id="fileInput" type="file" accept=".json,application/json" multiple />
+        </label>
+        <button id="clearBtn" class="btn-clear" type="button">Очистить</button>
+      </div>
+    </header>
+
+    <div id="alerts" class="alerts"></div>
+    <div id="emptyState" class="empty-state">
+      Выберите один или несколько файлов <code>renewable-report.json</code>, чтобы построить сводку и графики по дням.
+    </div>
+
+    <section id="summarySection" class="card" hidden>
+      <div class="card-title">
+        <span>Сводка по загруженным отчётам</span>
+        <span class="card-hint">Пунктирная вертикальная линия на графиках = <code>last_economic_activity_day</code></span>
+      </div>
+      <div id="legend" class="legend"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Файл</th>
+              <th class="num">seed</th>
+              <th class="num">days</th>
+              <th class="num">regen/day</th>
+              <th>money_conserved</th>
+              <th class="num">last_econ_day</th>
+              <th class="num">work_completed</th>
+              <th class="num">paid_orders</th>
+              <th class="num">unfulfilled</th>
+              <th class="num">harvested</th>
+              <th class="num">sleep</th>
+              <th class="num">public_meals</th>
+            </tr>
+          </thead>
+          <tbody id="summaryBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="chartsGrid" class="charts-grid" hidden></section>
+  </div>
+
+  <script>
+    (function () {
+      const METRICS = [
+        { key: "work_completed", label: "work_completed (выполненная работа)" },
+        { key: "paid_orders", label: "paid_orders (оплаченные заказы)" },
+        { key: "unfulfilled_household_orders", label: "unfulfilled_household_orders (невыполненные заказы)" },
+        { key: "harvested", label: "harvested (добыча)" },
+        { key: "personal_sleep_actions", label: "personal_sleep_actions (сон)" },
+        { key: "personal_public_meals", label: "personal_public_meals (общественная еда)" }
+      ];
+
+      const PALETTE = [
+        "#0969da", "#cf222e", "#1a7f37", "#9a6700", "#8250df",
+        "#bc4c00", "#0550ae", "#bf3989", "#1b7c83", "#57606a",
+        "#2da44e", "#d29922", "#a475f9", "#f85149", "#3fb950",
+        "#58a6ff", "#db6d28", "#f778ba", "#79c0ff", "#ffa657",
+        "#56d364", "#ff7b72"
+      ];
+
+      let reports = [];
+
+      const fileInput = document.getElementById("fileInput");
+      const clearBtn = document.getElementById("clearBtn");
+      const alertsEl = document.getElementById("alerts");
+      const emptyStateEl = document.getElementById("emptyState");
+      const summarySection = document.getElementById("summarySection");
+      const summaryBody = document.getElementById("summaryBody");
+      const legendEl = document.getElementById("legend");
+      const chartsGrid = document.getElementById("chartsGrid");
+
+      function showAlert(msg) {
+        const div = document.createElement("div");
+        div.className = "alert";
+        div.textContent = msg;
+        alertsEl.appendChild(div);
+      }
+
+      function fmt(val) {
+        return val === undefined || val === null || val === "" ? "—" : String(val);
+      }
+
+      function numOrNull(val) {
+        return typeof val === "number" && Number.isFinite(val) ? val : null;
+      }
+
+      function parseReport(fileName, rawData, index) {
+        const data = rawData && typeof rawData === "object" && !Array.isArray(rawData) ? rawData : {};
+        const dailyRaw = Array.isArray(data.daily) ? data.daily : [];
+        const daily = dailyRaw.filter(d => d && typeof d === "object");
+
+        const sums = {};
+        for (const m of METRICS) sums[m.key] = 0;
+
+        for (const row of daily) {
+          for (const m of METRICS) {
+            const v = numOrNull(row[m.key]);
+            if (v !== null) sums[m.key] += v;
+          }
+        }
+
+        return {
+          name: fileName,
+          color: PALETTE[index % PALETTE.length],
+          seed: data.seed,
+          days: data.days,
+          regeneration_per_day: data.regeneration_per_day,
+          money_conserved: data.money_conserved,
+          last_economic_activity_day: numOrNull(data.last_economic_activity_day) ??
+            daily.reduce((last, row) => {
+              if (!Number.isInteger(row.day)) return last;
+              if ((numOrNull(row.work_completed) ?? 0) > 0 ||
+                  (numOrNull(row.paid_orders) ?? 0) > 0) {
+                return last === null ? row.day : Math.max(last, row.day);
+              }
+              return last;
+            }, null),
+          last_active_day: numOrNull(data.last_active_day) ??
+            daily.reduce((last, row) => {
+              if (!Number.isInteger(row.day)) return last;
+              if (["work_completed", "paid_orders", "personal_public_meals",
+                   "personal_sleep_actions"].some(k => (numOrNull(row[k]) ?? 0) > 0)) {
+                return last === null ? row.day : Math.max(last, row.day);
+              }
+              return last;
+            }, null),
+          daily,
+          sums
+        };
+      }
+
+      function readFile(file) {
+        return new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(String(reader.result || "{}"));
+              resolve({ ok: true, file, parsed });
+            } catch (err) {
+              resolve({ ok: false, file, error: err && err.message ? err.message : "Invalid JSON" });
+            }
+          };
+          reader.onerror = () => resolve({ ok: false, file, error: "Ошибка чтения файла" });
+          reader.readAsText(file, "utf-8");
+        });
+      }
+
+      function drawMetricChart(canvas, metric) {
+        const rect = canvas.getBoundingClientRect();
+        const cssW = Math.max(300, Math.floor(rect.width || 560));
+        const cssH = 250;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = cssW * dpr;
+        canvas.height = cssH * dpr;
+
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.scale(dpr, dpr);
+
+        const styles = getComputedStyle(document.documentElement);
+        const textColor = styles.getPropertyValue("--muted").trim() || "#666";
+        const gridColor = styles.getPropertyValue("--grid").trim() || "rgba(128,128,128,0.15)";
+        const axisColor = styles.getPropertyValue("--axis").trim() || "rgba(128,128,128,0.4)";
+
+        const pad = { top: 14, right: 16, bottom: 28, left: 46 };
+        const plotW = cssW - pad.left - pad.right;
+        const plotH = cssH - pad.top - pad.bottom;
+
+        let minDay = Infinity;
+        let maxDay = -Infinity;
+        let maxVal = 0;
+        let hasPoints = false;
+
+        const seriesList = reports.map((rep) => {
+          const pts = [];
+          rep.daily.forEach((row, idx) => {
+            const x = numOrNull(row.day) !== null ? row.day : idx + 1;
+            const y = numOrNull(row[metric.key]);
+            if (y !== null) {
+              pts.push({ x, y });
+              if (x < minDay) minDay = x;
+              if (x > maxDay) maxDay = x;
+              if (y > maxVal) maxVal = y;
+              hasPoints = true;
+            }
+          });
+          if (rep.last_economic_activity_day !== null) {
+            if (rep.last_economic_activity_day < minDay) minDay = rep.last_economic_activity_day;
+            if (rep.last_economic_activity_day > maxDay) maxDay = rep.last_economic_activity_day;
+          }
+          return { rep, pts };
+        });
+
+        ctx.clearRect(0, 0, cssW, cssH);
+        ctx.font = "11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.fillStyle = textColor;
+
+        if (!hasPoints || !Number.isFinite(minDay) || !Number.isFinite(maxDay)) {
+          ctx.textAlign = "center";
+          ctx.fillText("Нет данных по полю " + metric.key, cssW / 2, cssH / 2);
+          return;
+        }
+
+        if (minDay === maxDay) {
+          minDay = Math.max(0, minDay - 1);
+          maxDay = maxDay + 1;
+        }
+        const yTop = maxVal <= 0 ? 1 : maxVal * 1.1;
+
+        const toX = (day) => pad.left + ((day - minDay) / (maxDay - minDay)) * plotW;
+        const toY = (val) => pad.top + plotH - (val / yTop) * plotH;
+
+        const yTicks = 4;
+        ctx.strokeStyle = gridColor;
+        ctx.lineWidth = 1;
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        for (let i = 0; i <= yTicks; i++) {
+          const val = (yTop * i) / yTicks;
+          const y = toY(val);
+          ctx.beginPath();
+          ctx.moveTo(pad.left, y);
+          ctx.lineTo(pad.left + plotW, y);
+          ctx.stroke();
+          const label = Number.isInteger(val) ? String(val) : val.toFixed(1);
+          ctx.fillText(label, pad.left - 6, y);
+        }
+
+        ctx.strokeStyle = axisColor;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, pad.top);
+        ctx.lineTo(pad.left, pad.top + plotH);
+        ctx.lineTo(pad.left + plotW, pad.top + plotH);
+        ctx.stroke();
+
+        const xTicks = Math.min(8, Math.max(2, Math.round(maxDay - minDay)));
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        for (let i = 0; i <= xTicks; i++) {
+          const day = Math.round(minDay + ((maxDay - minDay) * i) / xTicks);
+          const x = toX(day);
+          ctx.fillText(String(day), x, pad.top + plotH + 6);
+        }
+
+        for (const { rep } of seriesList) {
+          if (rep.last_economic_activity_day === null) continue;
+          const vx = toX(rep.last_economic_activity_day);
+          ctx.save();
+          ctx.strokeStyle = rep.color;
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(vx, pad.top);
+          ctx.lineTo(vx, pad.top + plotH);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        for (const { rep, pts } of seriesList) {
+          if (!pts.length) continue;
+          ctx.save();
+          ctx.strokeStyle = rep.color;
+          ctx.fillStyle = rep.color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          pts.forEach((pt, idx) => {
+            const px = toX(pt.x);
+            const py = toY(pt.y);
+            if (idx === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          });
+          ctx.stroke();
+
+          if (pts.length <= 45) {
+            for (const pt of pts) {
+              ctx.beginPath();
+              ctx.arc(toX(pt.x), toY(pt.y), 2.3, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        }
+      }
+
+      function render() {
+        const hasReports = reports.length > 0;
+        emptyStateEl.hidden = hasReports;
+        summarySection.hidden = !hasReports;
+        chartsGrid.hidden = !hasReports;
+
+        if (!hasReports) return;
+
+        legendEl.innerHTML = "";
+        summaryBody.innerHTML = "";
+
+        for (const rep of reports) {
+          const item = document.createElement("div");
+          item.className = "legend-item";
+          const swatch = document.createElement("span");
+          swatch.className = "swatch";
+          swatch.style.backgroundColor = rep.color;
+          const nameSpan = document.createElement("span");
+          nameSpan.textContent = rep.name;
+          item.append(swatch, nameSpan);
+          legendEl.appendChild(item);
+
+          const tr = document.createElement("tr");
+          const cells = [
+            { text: rep.name, num: false, color: rep.color },
+            { text: fmt(rep.seed), num: true },
+            { text: fmt(rep.days), num: true },
+            { text: fmt(rep.regeneration_per_day), num: true },
+            { text: fmt(rep.money_conserved), num: false },
+            { text: fmt(rep.last_economic_activity_day), num: true },
+            { text: fmt(rep.sums.work_completed), num: true },
+            { text: fmt(rep.sums.paid_orders), num: true },
+            { text: fmt(rep.sums.unfulfilled_household_orders), num: true },
+            { text: fmt(rep.sums.harvested), num: true },
+            { text: fmt(rep.sums.personal_sleep_actions), num: true },
+            { text: fmt(rep.sums.personal_public_meals), num: true }
+          ];
+          for (const c of cells) {
+            const td = document.createElement("td");
+            if (c.num) td.className = "num";
+            if (c.color) {
+              td.style.borderLeft = "4px solid " + c.color;
+              td.style.fontWeight = "600";
+            }
+            td.textContent = c.text;
+            tr.appendChild(td);
+          }
+          summaryBody.appendChild(tr);
+        }
+
+        chartsGrid.innerHTML = "";
+        const canvases = [];
+        for (const metric of METRICS) {
+          const card = document.createElement("div");
+          card.className = "card";
+          card.style.marginBottom = "0";
+          const title = document.createElement("div");
+          title.className = "card-title";
+          title.textContent = metric.label;
+          const canvas = document.createElement("canvas");
+          card.append(title, canvas);
+          chartsGrid.appendChild(card);
+          canvases.push({ canvas, metric });
+        }
+
+        for (const { canvas, metric } of canvases) {
+          drawMetricChart(canvas, metric);
+        }
+      }
+
+      fileInput.addEventListener("change", async (event) => {
+        alertsEl.innerHTML = "";
+        const files = Array.from(event.target.files || []);
+        if (!files.length) return;
+
+        const results = await Promise.all(files.map(readFile));
+        const nextReports = [];
+        for (const res of results) {
+          if (!res.ok) {
+            showAlert(`Файл "${res.file.name}" пропущен: ${res.error}`);
+            continue;
+          }
+          const label = res.file.webkitRelativePath || res.file.name;
+          nextReports.push(parseReport(label, res.parsed, nextReports.length));
+        }
+        reports = nextReports;
+        render();
+      });
+
+      clearBtn.addEventListener("click", () => {
+        reports = [];
+        fileInput.value = "";
+        alertsEl.innerHTML = "";
+        render();
+      });
+
+      window.addEventListener("resize", () => {
+        if (reports.length) render();
+      });
+
+      if (window.matchMedia) {
+        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+          if (reports.length) render();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

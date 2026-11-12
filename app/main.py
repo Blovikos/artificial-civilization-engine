@@ -63,7 +63,7 @@ def main() -> None:
     engine = SimulationEngine(store)
     step = engine.step(world, character)
 
-    print("\\n=== Artificial Civilization Engine ===")
+    print("\n=== Artificial Civilization Engine ===")
     print(f"World: {world.name}")
     print(f"Character: {character.name}")
     print(f"Observed location: {step.observation.location_name}")
@@ -74,7 +74,7 @@ def main() -> None:
     print(f"Memories recorded: {len(step.memories)}")
     print(f"Events recorded: {len(step.events)}")
     print(f"Database: {database_path}")
-    print("\\nRun completed. This is a deterministic mechanics demo, not an LLM-driven agent.")
+    print("\nRun completed. This is a deterministic mechanics demo, not an LLM-driven agent.")
 
 
 if __name__ == "__main__":
