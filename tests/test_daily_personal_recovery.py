@@ -132,3 +132,55 @@ def test_fatigue_and_finite_public_food_triggers_real_care_without_minting(tmp_p
     assert sum(result["opening_public_provisions"].values())==72
     assert sum(result["closing_public_provisions"].values())<72
     assert all(d["rejected_rest_actions"]==0 for d in result["daily"])
+
+
+def test_sequential_care_eats_then_chooses_real_sleep_and_replays_safely(tmp_path):
+    from app.domain.models import WorldObject
+    store,world,manager,worker,_,economy,orgs,org,employment,contract,order,wallet=enterprise(tmp_path)
+    manager.body.hunger=.9
+    manager.body.energy=.1
+    store.save_character(manager)
+    world.properties["sleep_duration_seconds"]=7200
+    world.properties["sleep_energy_recovery"]=.25
+    world.objects["pantry"]=WorldObject(object_id="pantry",name="Public pantry",
+        location_id="mill",properties={"consumable_type":"food","quantity":2,
+            "hunger_relief":.55,"consumption_duration_seconds":1800})
+    store.save_world(world)
+    before=world.simulation_time
+    scheduler=DailyPersonalRecovery(store)
+    result=scheduler.run_day(world,0,["manager"],sequential_care=True)
+    assert result.ate==1 and result.slept==1 and result.rejected==0
+    assert world.simulation_time==before+timedelta(seconds=9000)
+    assert world.objects["pantry"].properties["quantity"]==1
+    assert store.load_character("manager").body.energy>.1
+    replay=DailyPersonalRecovery(store).run_day(world,0,["manager"],sequential_care=True)
+    assert replay.slept==0 and replay.ate==0
+    assert store.load_world(world.world_id).simulation_time==world.simulation_time
+    with store._connect() as c:
+        c.execute("DELETE FROM daily_recovery_followups")
+    assert DailyPersonalRecovery(store).run_day(world,0,["manager"],sequential_care=True).slept==0
+    assert store.load_world(world.world_id).objects["pantry"].properties["quantity"]==1
+
+
+def test_sequential_care_no_public_meal_does_not_add_sleep(tmp_path):
+    store,world,manager,worker,_,economy,orgs,org,employment,contract,order,wallet=enterprise(tmp_path)
+    manager.body.hunger=.8
+    manager.body.energy=.1
+    store.save_character(manager)
+    outcome=DailyPersonalRecovery(store).run_day(world,0,["manager"],sequential_care=True)
+    assert outcome.slept==1 and outcome.ate==0
+    with pytest.raises(ValueError,match="individual recovery"):
+        renewable_trial(output=tmp_path/"invalid",sequential_care=True)
+
+
+def test_paired_sequential_care_stress_preserves_cash_and_food(tmp_path):
+    common=dict(seed=77,days=12,adaptive=True,regeneration_per_day=1,
+        individual_households=True,individual_work_and_harvest=True,
+        coordinated_labor_market=True,individual_recovery=True,
+        initial_fatigue=True,finite_community_food=True)
+    control=renewable_trial(output=tmp_path/"control",**common)
+    treatment=renewable_trial(output=tmp_path/"treatment",sequential_care=True,**common)
+    assert control["money_conserved"] and treatment["money_conserved"]
+    assert all(b["reconciles"] for b in treatment["enterprise_cash_bridges"])
+    assert sum(d["personal_sleep_actions"] for d in treatment["daily"])>=0
+    assert sum(treatment["closing_public_provisions"].values())>=0

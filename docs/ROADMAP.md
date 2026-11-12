@@ -220,3 +220,5 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 - [ ] Make workforce shocks and rehabilitation causally observable: equally seeded worker departures or injuries, actor-visible vacancies, individual applications/recovery, newly issued attendance obligations and paired multi-seed resumption tests without forced hires or extra money.
 
 - [x] Workforce shock recovery v1: exogenous worker departure, genuinely public replacement with prospective attendance duties, controlled paired scarcity/drought 90-day experiments. Python 3.11/3.12 CI #43127836929 successful; 1 voluntary replacement hire per treatment, but no production recovery (3 orders, 2 purchases in all runs). [Analysis](experiments/ANALYSIS_WORKFORCE_DEPARTURE_90DAY_V1.md). [Specification](specifications/WORKFORCE_SHOCK_AND_RECOVERY_V1.md).
+
+- [ ] Sequential private nutrition/rest recovery v1: independent real-time post-meal sleep, durable replay-safe actions and matched 90-day controlled work-readiness studies; awaiting CI. [Spec](specifications/SEQUENTIAL_PRIVATE_CARE_AND_WORK_READINESS_V1.md).
