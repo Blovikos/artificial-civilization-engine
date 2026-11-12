@@ -54,9 +54,12 @@ class ProductionContinuityEngine:
         org=OrganizationEngine._org(c,organization_id)
         if org.world_id!=world_id:
             raise ValueError("Firm production policy cannot cross worlds.")
-        row=c.execute("""SELECT manager_paused,reason,revision
+        exists=c.execute("""SELECT 1 FROM sqlite_master WHERE
+            type='table' AND name='enterprise_production_pauses'""").fetchone()
+        row=(c.execute("""SELECT manager_paused,reason,revision
             FROM enterprise_production_pauses
-            WHERE world_id=? AND organization_id=?""",(world_id,organization_id)).fetchone()
+            WHERE world_id=? AND organization_id=?""",
+            (world_id,organization_id)).fetchone() if exists else None)
         manager_paused=bool(row["manager_paused"]) if row else False
         defaulted=own_debt_exposure(c,world_id,organization_id,at).credit_frozen
         return ProductionContinuity(world_id=world_id,organization_id=organization_id,
