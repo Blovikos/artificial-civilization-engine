@@ -260,3 +260,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Private three-close firm recovery strategy: opt-in conservative voluntary production pause on repeated real operating cash deficits, restart only on verified sales/cash recovery, continued owned-stock sales and strict default enforcement; no fictitious profit, free money, layoffs or legal bankruptcy. Python 3.11/3.12 GitHub Actions pending. [Specification](specifications/OWN_FIRM_RECOVERY_STRATEGY_V1.md).
+
+
+- [ ] Real longitudinal enterprise survival science: matched 30–90-day authoritative baseline/recovery policies, firm-by-firm immutable cash-close validation, actual paid-food and hunger outcomes, pause/restart audits, no synthetic credit or free pantry, dedicated offline 30-day PR research artifact and manual 60/90-day horizons. Python 3.11/3.12 full/fast CI and study pending. [Specification](specifications/FIRM_SURVIVAL_LONGITUDINAL_STUDY_V1.md).
