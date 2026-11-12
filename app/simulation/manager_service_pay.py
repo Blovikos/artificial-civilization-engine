@@ -37,6 +37,14 @@ class VerifiedManagerServicePay:
             order=OrganizationProductionOrder.model_validate_json(row["order_json"])
             if order.status!=OrganizationProductionStatus.COMPLETED:
                 raise ManagerServiceError("Only completed production can pay a management fee.")
+            # A domain-completed order is insufficient: it might have received
+            # only unpaid manual labor contributions. Require actual money paid
+            # to its workers, durably attributed to this exact order.
+            wages=c.execute("""SELECT COALESCE(SUM(paid_minor),0) AS paid
+                FROM production_payroll_attributions WHERE order_id=? AND world_id=?""",
+                (order_id,order.world_id)).fetchone()
+            if wages is None or int(wages["paid"])<self.FEE_MINOR:
+                raise ManagerServiceError("Production lacks verified paid labor.")
             organization=OrganizationEngine._org(c,order.organization_id)
             membership=OrganizationEngine._manager(c,order.organization_id,manager_id)
             # The actual starter is documented by a committed domain event;
