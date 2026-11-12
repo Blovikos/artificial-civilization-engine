@@ -178,13 +178,6 @@ class AutonomousHouseholdScheduler:
                     action_id=str(uuid5(NAMESPACE_URL,
                         f'ace:paid-food:{world_id}:{cid}:{day}'))
                     previously_committed=self.store.get_action_result(action_id)
-                    if previously_committed is not None:
-                        consumed=False
-                        # An earlier successful action must never count as a
-                        # second newly eaten meal during a checkpoint replay.
-                        continue_result='ate' if previously_committed.accepted else 'rejected'
-                    else:
-                        continue_result=None
                     if previously_committed is None:
                         result=self.engine.step(world,actor,proposal=ActionProposal(
                         action_id=action_id,
@@ -193,14 +186,19 @@ class AutonomousHouseholdScheduler:
                         rationale='Individually chose verified owned paid food.',
                         proposed_at=world.simulation_time),world_characters=everyone)
                         consumed=bool(result.result.accepted)
-                    elif continue_result=='ate':
-                        consumed=False
+                    # The committed action is authoritative on restart. Recover
+                    # the observational checkpoint even if food was consumed
+                    # before the previous process managed to write it.
+                    meal_status='ate' if (
+                        previously_committed.accepted if previously_committed is not None
+                        else consumed) else 'declined'
                 eaten+=int(consumed)
+            if world is None or request.owned_paid_flour==0 or choice.action!='eat':
+                meal_status='ate' if consumed else 'declined'
             with self.store._connect() as c:
                 c.execute('BEGIN IMMEDIATE')
                 c.execute('''INSERT OR IGNORE INTO household_morning_paid_meals
-                    VALUES(?,?,?,?)''',(world_id,cid,day,
-                    'ate' if consumed else 'declined'))
+                    VALUES(?,?,?,?)''',(world_id,cid,day,meal_status))
         return eaten
 
     def run_day(self,world_id: str,day: int,at,buyers: list[str],*,
