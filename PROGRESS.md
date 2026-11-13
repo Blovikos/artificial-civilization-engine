@@ -575,3 +575,9 @@ The next experiment should distinguish an empty wallet from a positive balance b
 ## 81. Empty wallets and shopping after earned pay
 
 The morning audit distinguishes empty wallets from balances below the local quote. A new matched stocked arm moves the early shopping opportunity to immediately after work and genuine payroll, before new offers. It uses the existing purchase checkpoint, voluntary choice and paid-food provenance. Both stocked price levels run the additional schedule in the 30-day two-seed study. [Specification](docs/specifications/OPENING_RETAIL_FLOUR_STUDY_V1.md).
+
+### Observed 30-day result (2026-11-13)
+
+In the [16 simulation runs on seeds 77 and 88](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43385217091), the stocked 95-minor-RUB arm saw 58 empty-wallet mornings with local flour on each seed and another 42–45 with positive balances below the asking price. At 25 minor RUB, empty wallets still blocked 58–59 mornings and positive balances blocked 1–2.
+
+The window immediately after payroll completed 10–11 purchases at the standard quote and 4–6 at the lower quote. The prework window completed zero. Across these matched runs, the post-payroll purchases displaced afternoon purchases one for one. Total sales, paid flour consumption, completed work and severe-hunger person-days were identical at each seed and price. This is evidence about when residents can shop relative to committed pay and existing offers. Work also changes physical state, so the contrast does not isolate wage timing as a single cause. [Python 3.11/3.12 Actions](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43385216965).
