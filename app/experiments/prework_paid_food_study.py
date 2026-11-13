@@ -22,7 +22,10 @@ _METRICS=("work_completed","physiological_work_refusals","paid_orders",
 def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
                          initial_fatigue: bool=True,
                          opening_flour_per_mill: int=0,
-                         initial_price_minor: int=95) -> dict:
+                         initial_price_minor: int=95,
+                         include_postpayroll: bool=False) -> dict:
+    if type(include_postpayroll) is not bool:
+        raise ValueError("Post-payroll study option must be boolean.")
     if type(initial_price_minor) is not int or not 1 <= initial_price_minor <= 125:
         raise ValueError("Initial flour quote must be 1–125 minor RUB.")
     if type(opening_flour_per_mill) is not int or not 0 <= opening_flour_per_mill <= 12:
@@ -41,9 +44,14 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         firm_cash_discipline=True, opening_flour_per_mill=opening_flour_per_mill,
         adaptive_flour_price_minor=initial_price_minor)
     arms={}
-    for label,enabled in (("afternoon_only",False),("prework_market",True)):
-        report=renewable_trial(output=output/label,
-                               prework_paid_market=enabled,**constant)
+    labels = ["afternoon_only", "prework_market"]
+    if include_postpayroll:
+        labels.append("postpayroll_market")
+    for label in labels:
+        enabled = label == "prework_market"
+        postpayroll = label == "postpayroll_market"
+        report=renewable_trial(output=output/label, prework_paid_market=enabled,
+                               postpayroll_paid_market=postpayroll, **constant)
         if (not report["money_conserved"]
             or report["opening_world_cash_minor"]!=report["closing_world_cash_minor"]
             or report["funding_during_run_minor"]!=0
@@ -54,11 +62,14 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         paid=sum(d["paid_orders"] for d in report["daily"])
         prework=sum(d["prework_paid_orders"] for d in report["daily"])
         revenue=sum(d["fulfilled_revenue_minor"] for d in report["daily"])
-        if (paid<prework or
-            revenue!=sum(d["prework_paid_revenue_minor"]+
-                         (d["fulfilled_revenue_minor"]-d["prework_paid_revenue_minor"])
-                         for d in report["daily"])):
-            raise AssertionError("Morning and afternoon receipts double counted.")
+        postpayroll_paid = sum(d["postpayroll_paid_orders"] for d in report["daily"])
+        if any(
+            d["prework_paid_orders"] + d["postpayroll_paid_orders"] > d["paid_orders"]
+            or d["prework_paid_revenue_minor"] + d["postpayroll_paid_revenue_minor"]
+            > d["fulfilled_revenue_minor"]
+            for d in report["daily"]
+        ):
+            raise AssertionError("Early purchases must be included in the day's totals.")
         reach=report["wage_food_circulation"][
             "purchase_opportunity_person_days_by_barrier"]
         supply=report["flour_supply_phase_summary"]["phases"]
@@ -100,7 +111,9 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
             })
         morning_outcomes = Counter()
         no_local_with_world_offers = 0
+        postpayroll_outcomes = Counter()
         for day in report["daily"]:
+            postpayroll_outcomes.update(day["postpayroll_market_outcomes"] or {})
             outcomes = day["prework_market_outcomes"]
             if outcomes is not None:
                 morning_outcomes.update(outcomes)
@@ -114,6 +127,8 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
             "work_completed":sum(d["work_completed"] for d in report["daily"]),
             "physiological_work_refusals":sum(d["work_refusal_physiology"] for d in report["daily"]),
             "paid_orders":paid,"prework_paid_orders":prework,
+            "postpayroll_paid_orders": postpayroll_paid,
+            "postpayroll_market_outcomes": dict(postpayroll_outcomes) if postpayroll else None,
             "paid_morning_meals":sum(d["paid_morning_meals"] for d in report["daily"]),
             "severe_hunger_person_days":report["household_access_summary"]["person_days_severe_hunger"],
             "no_local_flour_offer_person_days":reach["no_local_flour_offer"],
@@ -169,6 +184,12 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
             "These snapshots do not prove the cause of work refusals or purchases.",
         ],
     }
+    if include_postpayroll:
+        comparison["postpayroll_market"] = arms["postpayroll_market"]
+        comparison["postpayroll_minus_prework"] = {
+            key: arms["postpayroll_market"][key] - arms["prework_market"][key]
+            for key in (*_METRICS, "postpayroll_paid_orders", "paid_flour_consumed_units")
+        }
     (output/"prework-paid-food-comparison.json").write_text(
         json.dumps(comparison,ensure_ascii=False,indent=2,sort_keys=True),encoding="utf-8")
     return comparison

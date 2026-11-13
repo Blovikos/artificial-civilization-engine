@@ -146,11 +146,11 @@ class AutonomousHouseholdScheduler:
     def run_prework_paid_market(self,world_id: str,day: int,at,
                                 buyers: list[str], *,
                                 observe: Callable[[str], None] | None = None) -> DemandOutcome:
-        """Voluntary *real* local purchase before work, from existing stock.
+        """Voluntary real purchase from existing stock in an early market window.
 
         This shares the day's single-purchase checkpoint and idempotency key
         with normal afternoon shopping: the actor cannot buy twice on one day.
-        A rejected or declined morning proposal leaves afternoon agency open.
+        A rejected or declined proposal leaves afternoon agency open.
         The food is eaten only via the existing authoritative morning meal.
         """
         if type(day) is not int or day<0 or len(buyers)!=len(set(buyers)):
@@ -200,7 +200,7 @@ class AutonomousHouseholdScheduler:
                 continue
             eligible=tuple(o for o in local if o.unit_price_minor<=request.wallet_minor)
             if not eligible:
-                record("unaffordable_local_flour")
+                record("empty_wallet" if request.wallet_minor == 0 else "positive_balance_below_price")
                 continue
             choice=HouseholdChoice.model_validate(self.provider.decide(request))
             offer=next((o for o in eligible if o.offer_id==choice.offer_id),None)

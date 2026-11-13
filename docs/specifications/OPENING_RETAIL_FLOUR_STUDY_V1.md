@@ -15,3 +15,9 @@ The observer counts one outcome at the actual morning decision point for each sc
 The study can add `--lower-price-minor 25`, which runs two more stocked worlds with a lower starting ask and the two existing schedules. The standard ask is 95 minor RUB. The lower ask passes through normal manager policy, public demand ceilings and market settlement. Firms selling other goods keep their standard asking policy. It measures the effect of a lower starting quote policy in the stocked economy, including later effects on receipts and wages.
 
 On pull requests, the offline workflow runs the six-world study for each of seeds 77 and 88 over 30 days. Reports include anonymous outcome counts by day, price contrasts for each timing schedule, and the original material and cash reconciliations.
+
+## Shopping after payroll
+
+The early market now distinguishes an empty RUB wallet from a positive balance below every visible local quote. With `--include-postpayroll`, the stocked cases add a third shopping schedule. Its early opportunity runs immediately after real work and payroll, before new listing decisions. It uses the same local offers, voluntary provider and daily purchase checkpoint as the existing early window. The original afternoon opportunity still runs. The morning meal stays before work, so flour acquired after payroll can feed the resident on a later morning.
+
+This experiment varies shopping relative to payroll. Contract wages and management fees are paid through their existing authorities at their normal times. Work can change hunger, and the two windows can diverge over time in wallets and inventory. The reported differences describe the whole shopping schedule. On pull requests the stocked standard and low-price cases run the additional schedule on seeds 77 and 88.

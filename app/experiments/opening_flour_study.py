@@ -11,6 +11,7 @@ from app.experiments.prework_paid_food_study import compare_prework_food
 def compare_opening_flour(
     *, output: Path, seed: int = 77, days: int = 30, flour_per_mill: int = 6,
     lower_price_minor: int | None = None,
+    include_postpayroll: bool = False,
 ) -> dict:
     if type(flour_per_mill) is not int or not 1 <= flour_per_mill <= 12:
         raise ValueError("The stock arm requires 1–12 opening flour units per mill.")
@@ -18,12 +19,15 @@ def compare_opening_flour(
         type(lower_price_minor) is not int or not 1 <= lower_price_minor < 95
     ):
         raise ValueError("Lower initial quote must be 1–94 minor RUB.")
+    if type(include_postpayroll) is not bool:
+        raise ValueError("Post-payroll study option must be boolean.")
     if output.exists():
         raise FileExistsError("Never overwrite a previous opening flour experiment.")
 
     studies = {
         label: compare_prework_food(
             output=output / label, seed=seed, days=days, opening_flour_per_mill=units,
+            include_postpayroll=include_postpayroll and label == "stocked",
         )
         for label, units in (("empty", 0), ("stocked", flour_per_mill))
     }
@@ -31,6 +35,7 @@ def compare_opening_flour(
         studies["stocked_lower_price"] = compare_prework_food(
             output=output / "stocked_lower_price", seed=seed, days=days,
             opening_flour_per_mill=flour_per_mill, initial_price_minor=lower_price_minor,
+            include_postpayroll=include_postpayroll,
         )
     arms = ("afternoon_only", "prework_market")
     empty, stocked = studies["empty"], studies["stocked"]
@@ -99,6 +104,14 @@ def compare_opening_flour(
             arm: {metric: lower[arm][metric] - stocked[arm][metric] for metric in metric_names}
             for arm in arms
         }
+    if include_postpayroll:
+        summary["postpayroll_comparisons"] = {
+            label: {
+                "outcomes": study["postpayroll_market"]["postpayroll_market_outcomes"],
+                "differences_from_prework": study["postpayroll_minus_prework"],
+            }
+            for label, study in studies.items() if "postpayroll_market" in study
+        }
     (output / "opening-flour-comparison.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
     )
@@ -112,10 +125,12 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=77)
     parser.add_argument("--flour-per-mill", type=int, default=6)
     parser.add_argument("--lower-price-minor", type=int)
+    parser.add_argument("--include-postpayroll", action="store_true")
     args = parser.parse_args()
     print(json.dumps(compare_opening_flour(
         output=args.output, seed=args.seed, days=args.days,
         flour_per_mill=args.flour_per_mill, lower_price_minor=args.lower_price_minor,
+        include_postpayroll=args.include_postpayroll,
     ), indent=2, ensure_ascii=False))
 
 
