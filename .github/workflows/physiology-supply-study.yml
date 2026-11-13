@@ -1,0 +1,63 @@
+name: ACE physiology and paid-food longitudinal study
+
+on:
+  pull_request:
+    paths:
+      - 'app/experiments/physiology_supply_audit.py'
+      - 'app/experiments/physiology_supply_study.py'
+      - 'app/experiments/renewable_economy.py'
+      - 'tests/test_physiology_supply_study.py'
+      - '.github/workflows/physiology-supply-study.yml'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Virtual days per initial-physiology cohort"
+        type: choice
+        required: true
+        default: "30"
+        options: ["30", "60", "90"]
+      seed:
+        description: "Deterministic shared seed"
+        type: choice
+        required: true
+        default: "77"
+        options: ["77", "88"]
+
+permissions:
+  contents: read
+
+jobs:
+  physiology-supply-study:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline ACE economics runtime
+        run: python -m pip install -e ".[dev]"
+      - name: Run paired real 30-90 day initial-physiology economy
+        env:
+          STUDY_DAYS: ${{ inputs.days || '30' }}
+          STUDY_SEED: ${{ inputs.seed || '77' }}
+        run: |
+          python -m app.experiments.physiology_supply_study \
+            --output "${{ runner.temp }}/ace-physiology-${{ github.run_id }}" \
+            --days "$STUDY_DAYS" --seed "$STUDY_SEED"
+      - name: Archive observer and original authoritative reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: physiology-supply-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ace-physiology-${{ github.run_id }}/physiology-supply-comparison.json
+            ${{ runner.temp }}/ace-physiology-${{ github.run_id }}/unfatigued/renewable-report.json
+            ${{ runner.temp }}/ace-physiology-${{ github.run_id }}/fatigued/renewable-report.json
+          if-no-files-found: warn
+          retention-days: 14

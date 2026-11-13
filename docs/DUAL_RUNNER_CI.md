@@ -1,32 +1,40 @@
-# ACE dual-runner GitHub Actions routing
+# ACE Ubuntu dual-runner GitHub Actions
 
-## Registered servers and safety
+## Dedicated runner routing
 
-- Existing EPYC Windows VPS: runner `VDSWIN2K22`, verified from successful GitHub Actions jobs with the `ace-vps` label. Intended for fast tests.
-- Dedicated High-CPU Windows VPS: runner `dedik`, configured by the owner with `ace-fast` and `ace-heavy`. Intended for full tests and long economic stress.
-- The `self-hosted`, `windows` and `x64` labels are GitHub runner default labels. Both Windows runners must retain them. If installed using `--no-default-labels`, configure the missing labels before running.
-- **Do not add `ace-vps` or `ace-heavy` to the laptop runner.** It must not match any of the jobs below. Leave any unlabelled laptop runner idle.
-- GitHub Actions uses the conjunction of all labels in `runs-on`; the runner display name is not a scheduling label.
+Both dedicated ACE VPS runners now use **Ubuntu**, not Windows. All offline
+routine workloads are restricted to labels, rather than generic self-hosted
+machines:
 
-## Actual scheduling policy
+- Fast focused tests on EPYC: `[self-hosted, linux, x64, ace-vps]`.
+- Full Python tests and longitudinal experiments on dedik:
+  `[self-hosted, linux, x64, ace-heavy]`.
 
-`.github/workflows/tests.yml`:
-- `paid-food-fast` -> `[self-hosted, windows, x64, ace-vps]` (EPYC) for both Python 3.11 and 3.12.
-- `test` -> `[self-hosted, windows, x64, ace-heavy]` (dedik) for both Python 3.11 and 3.12.
-- Both jobs are independent: **no `needs: paid-food-fast`**. GitHub queues fast and full jobs immediately, so EPYC and dedik can execute in parallel.
-- Each machine runs its two Python versions serially (`max-parallel: 1` per job) to avoid 8-way pytest oversubscription on 4 vCPU.
-- Both jobs are required for CI success. Full tests may finish even when fast fails; this is an intentional scheduling tradeoff.
+The labels are a conjunction. Runner **names** may change after Ubuntu
+reinstallation; do not use a machine name as an Actions scheduling label.
+Verify the actual runner names and operating system in completed job
+metadata. Do not route workloads to a laptop or use generic `self-hosted`
+without a dedicated safety label.
 
-`.github/workflows/economic-stress-selfhosted.yml`:
-- Manual, no-LLM long experiments -> `[self-hosted, windows, x64, ace-heavy]` (dedik).
-- The manual stress matrix stays serial for predictable RAM and CPU usage.
+`.github/workflows/tests.yml` launches fast and full matrices **independently**,
+without `needs`. Each VPS executes Python 3.11 and 3.12 sequentially
+(`max-parallel: 1`, four pytest-xdist workers per version) to avoid excessive
+per-runner contention. The two VPS can run concurrently. Long studies also
+use `ace-heavy` and therefore queue behind an already running full suite.
 
-No generic `runs-on: self-hosted` remains in these Windows jobs. Separately authorized manual paid-LLM workflows use `ubuntu-latest`, never a private runner or the laptop.
+Legacy Windows PowerShell setup and Git-for-Windows PATH steps have been
+removed. Every relevant workflow runs ordinary Ubuntu `bash`, uses
+`actions/setup-python` for the target interpreter, installs `.[dev]`, and
+stores scenario reports under `runner.temp`. Paid RouterAI experiments
+remain on manually authorized GitHub-hosted `ubuntu-latest`, not self-hosted.
 
-## Idle capacity and priority
+## Verification is part of development
 
-Fast and full are deliberately **independent**. EPYC is assigned both fast versions, dedik both full versions. The second runner is not available for fast spillover while it is reserved for heavy tests, even if temporarily idle. This is static dedicated routing, not a cross-workflow priority or load-balancing scheduler. GitHub cannot preempt a running job to give another job priority.
+Do not presume a new runner has matching labels simply because it was
+installed. After each PR trigger inspect which runner picks up each
+job and ensure it reports Linux. A queued job is a label/service problem,
+not test success. Require successful **fast and full 3.11 and 3.12** checks
+before merging. An offline long-run experiment is successful only after its
+actual workflow concludes green and artifacts are available.
 
-## Verification
-
-After branch PR is opened, inspect the GitHub Actions job details. Both fast Python 3.11/3.12 jobs must show `VDSWIN2K22`; both full jobs must show `dedik`. Require successful Python 3.11 and 3.12 for both jobs before merging. If any job is queued despite an online runner, inspect that runner's effective labels and service state; never change back to a generic `self-hosted` target to make the queue move.
+Never run CI or economic stress tests on the user laptop.

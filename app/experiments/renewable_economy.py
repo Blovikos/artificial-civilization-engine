@@ -23,6 +23,7 @@ from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
 from app.simulation.firm_cash_resilience import FirmCashHistory, OwnCashAdaptiveProvider
 from app.simulation.own_firm_recovery import OwnFirmRecoveryProvider
 from app.experiments.circulation_diagnostics import food_purchase_reachability, summarize_circulation
+from app.experiments.physiology_supply_audit import workforce_snapshot, summarize_physiology_supply
 from app.simulation.enterprise_production_continuity import ProductionContinuity
 from app.simulation.resident_experience import ResidentExperienceEngine
 from app.simulation.autonomous_households import (AutonomousHouseholdScheduler,
@@ -311,6 +312,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     world.simulation_time)
                 voluntary_departures=1
         persons=[store.load_character(f"resident-{i:03d}") for i in range(12)]
+        prework_capacity=workforce_snapshot(persons,jobs)
         labor=work_opportunities(store,world,persons,jobs,day=day,
             individual_work=individual_work_and_harvest,
             work_provider=resident_provider,discipline=discipline,
@@ -437,6 +439,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 "firms":[close.model_dump(mode="json") for close in closes]})
         daily.append({"day":day+1,"renewed":regenerated,"harvested":harvested,
                       "purchase_reachability":purchase_reachability,
+                      "prework_capacity":prework_capacity,
                       "food_reserve_units":food_reserve_units,
                       "household_access":access,
                       "skipped_extraction":skipped_extraction,
@@ -491,6 +494,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "household_access_summary":access_summary,
         "wage_food_circulation":(summarize_circulation(daily)
             if individual_households else None),
+        "physiology_supply_chain":summarize_physiology_supply(daily),
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
         "enforce_attendance":enforce_attendance,

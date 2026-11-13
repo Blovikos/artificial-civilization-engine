@@ -1,20 +1,25 @@
-# Windows self-hosted CI for ACE
+# Ubuntu VPS CI for ACE
 
-ACE's Python CI runs on a Windows self-hosted runner with Python 3.11 and 3.12, sequentially per version to avoid competing for the laptop's RAM and thermals.
+ACE's offline routine CI runs exclusively on two dedicated Ubuntu VPS
+runners, not on a developer's laptop.
 
-## Routine pull requests and main pushes
+- EPYC `ace-vps`: fast focused Python 3.11 and 3.12 matrix.
+- Ryzen `ace-heavy`: full Python 3.11 and 3.12 matrix and opt-in or PR
+  long-horizon economic studies.
 
-`.github/workflows/tests.yml` runs the focused household/food/affordability gate, then the complete pytest suite. The complete suite uses four xdist workers (`python -m pytest -q -n 4 --dist loadfile --durations=15`) to test modest, controlled parallelism. Python version jobs have `max-parallel: 1`. The worker grouping keeps each test module on one worker; it does not guarantee freedom from shared global state. Both Python matrices must actually pass before a merge is considered validated.
+Both matrices run concurrently with one another. Each version runs
+serially on its own VPS, using four pytest-xdist workers and
+`--dist loadfile` to avoid oversubscription and increase SQLite
+module-level isolation. Workflow setup uses bash, checkout, the pip
+cache via `actions/setup-python`, and `python -m pip install -e ".[dev]"`.
+No Git-for-Windows setup or PowerShell is required.
 
-The runner must have Git for Windows Bash under `C:\Program Files\Git\bin`, Windows PowerShell, sufficient free disk, and a working network connection. Both Python toolcache and working directory may reside on the D: partition. `actions/setup-python` caches pip downloads using `pyproject.toml` as the cache key, but still installs the editable project; no speedup is guaranteed until benchmarked.
+The extensive stress suite remains manual; smaller specifically selected
+30-day economic research protocols can run in PR CI. Never infer
+experimental success from a skipped workflow or a still-running job.
+No paid LLM secrets or calls are necessary for ordinary CI.
 
-## Long stress suite (manual)
-
-`.github/workflows/economic-stress-selfhosted.yml` contains the existing offline 2-day smokes and extensive 30/90-day economic stress cases. It runs only via **Actions → Long economic stress experiments → Run workflow**. It does not call a paid LLM provider. Select a trusted branch and ensure the laptop is online. This is intentionally excluded from routine pull requests and main pushes. CI performance and economic invariants must not be inferred from a job that was skipped or never dispatched.
-
-## Performance and correctness
-
-Four xdist processes are an initial setting for an 8-core/16-thread Ryzen 7 5800U with 16 GiB memory. Confirm SQLite/temp-file isolation and compare wall-clock time against the previous serial CI; some tests can fail or slow down in parallel. If that happens, revert the xdist command to serial, investigate the shared resource, and re-enable parallelism only after isolation is proven. Full experiments are kept sequential within each Python version and their artifacts retain independent scenario directories.
-
-A self-hosted runner executes repository code with the runner user's privileges. Avoid running untrusted PR code or exposing paid-provider secrets. Keep laptop OS updates, limited runner permissions, and separate manual provider workflows.
-
+Inspect the job runner labels and completed GitHub Actions results
+before merging. If jobs remain queued, verify both Ubuntu runner services
+and the `linux`, `x64`, `ace-vps` / `ace-heavy` labels instead of
+falling back to generic `self-hosted`.
