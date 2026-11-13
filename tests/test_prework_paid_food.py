@@ -206,7 +206,7 @@ def test_prework_audit_distinguishes_price_from_absent_stock(tmp_path):
     assert agent.run_prework_paid_market(
         world.world_id, 0, now, ["customer"], observe=outcomes.append,
     ).fulfilled == 0
-    assert outcomes == ["unaffordable_local_flour"]
+    assert outcomes == ["positive_balance_below_price"]
 
     market.cancel_offer(offer.offer_id, "seller", now)
     assert agent.run_prework_paid_market(
@@ -235,3 +235,36 @@ def test_stocked_price_study_reconciles_all_morning_outcomes(tmp_path):
     assert study["lower_price_minus_standard"]["prework_market"]["paid_orders"] == (
         lower["paid_orders"] - stocked["paid_orders"]
     )
+
+
+def test_postpayroll_window_uses_the_same_daily_market_checkpoint(tmp_path):
+    output = tmp_path / "postpayroll"
+    study = compare_opening_flour(
+        output=output, days=3, lower_price_minor=25, include_postpayroll=True,
+    )
+    for label in ("stocked", "stocked_lower_price"):
+        arm = study["postpayroll_comparisons"][label]
+        assert sum(arm["outcomes"].values()) == 18
+        raw = json.loads(
+            (output / label / "postpayroll_market" / "renewable-report.json")
+            .read_text(encoding="utf-8")
+        )
+        assert raw["money_conserved"]
+        assert raw["postpayroll_paid_market"] and not raw["prework_paid_market"]
+        assert raw["funding_during_run_minor"] == 0
+        assert not any(raw["closing_public_provisions"].values())
+        assert raw["daily"][0]["postpayroll_flour_supply"]["active_offer_units"] == 0
+        assert all(
+            d["postpayroll_paid_orders"] <= d["paid_orders"] <= 6
+            and d["postpayroll_paid_orders"] == d["postpayroll_market_outcomes"].get("bought", 0)
+            for d in raw["daily"]
+        )
+    assert study["arms"]["stocked"]["prework_market"]["prework_market_outcomes"]["empty_wallet"] > 0
+
+
+def test_postpayroll_requires_a_single_early_window(tmp_path):
+    with pytest.raises(ValueError, match="Post-payroll market"):
+        renewable_trial(
+            output=tmp_path / "invalid", days=2, postpayroll_paid_market=True,
+        )
+    assert not (tmp_path / "invalid").exists()
