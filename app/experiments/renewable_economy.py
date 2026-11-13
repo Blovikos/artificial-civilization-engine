@@ -62,6 +62,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     household_protected_cash_minor: int=0,
                     adaptive_initial_price_minor: int=95,
                     opening_flour_per_mill: int=0,
+                    opening_wallet_minor: int=0,
                     adaptive_flour_price_minor: int | None=None,
                     enterprise_provider=None,
                     resident_provider=None,
@@ -152,6 +153,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             or not 0 <= opening_flour_per_mill <= 12
             or (opening_flour_per_mill and not adaptive)):
         raise ValueError("Opening flour requires adaptive mode and 0–12 units per mill.")
+    if (type(opening_wallet_minor) is not int
+            or not 0 <= opening_wallet_minor <= 125
+            or (opening_wallet_minor and not coordinated_labor_market)):
+        raise ValueError("Opening wallet allocation requires coordinated labor and 0–125 minor RUB.")
     if output.exists():
         raise FileExistsError("Experiment cannot overwrite existing output.")
     output.mkdir(parents=True)
@@ -173,6 +178,26 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         for person in people:
             if person.character_id not in existing:
                 economy.create_wallet(world.world_id,person.character_id,"RUB")
+    opening_wallet_transfer_minor = 0
+    if opening_wallet_minor:
+        with store._connect() as c:
+            wallets = {
+                row["owner_id"]: row["account_id"]
+                for row in c.execute(
+                    """SELECT owner_id, account_id FROM economic_accounts
+                       WHERE world_id=? AND account_type='character' AND currency='RUB'""",
+                    (world.world_id,),
+                )
+            }
+        treasuries = {org.organization_id: org.treasury_account_id for org in organizations}
+        for job in jobs:
+            for resident_id in (job.manager_id, job.worker_id):
+                receipt = economy._transfer(
+                    world.world_id, treasuries[job.organization_id], wallets[resident_id],
+                    opening_wallet_minor, f"opening-wallet:{resident_id}",
+                    "scenario_opening_wallet_allocation", world.simulation_time,
+                )
+                opening_wallet_transfer_minor += receipt.amount_minor
     if initial_fatigue:
         # Explicit exogenous physical initial condition, equal in the paired
         # control/response trials. There is no energy grant during the run.
@@ -554,6 +579,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "adaptive_initial_price_minor":adaptive_initial_price_minor,
         "adaptive_flour_price_minor":adaptive_flour_price_minor,
         "opening_flour_per_mill": opening_flour_per_mill,
+        "opening_wallet_minor": opening_wallet_minor,
+        "opening_wallet_transfer_minor": opening_wallet_transfer_minor,
         "firm_cash_discipline":firm_cash_discipline,
         "firm_crisis_management":firm_crisis_management,
         "firm_crisis_actions":crisis_actions,
