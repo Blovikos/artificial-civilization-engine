@@ -75,3 +75,7 @@ forgiveness or forced acceptance of a job. It cannot help if every seller
 has run out of affordable local food; it may merely change timing. A
 successful experiment in one seed is evidence about that intervention only,
 not universal economic sustainability or proof of a single root cause.
+
+## First real matched 30-day observation (seed 77)
+
+The [completed offline Ubuntu run #43375681844](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43375681844) reported **zero morning purchases in both arms**, 5 paid orders, 6 completed work orders, 84 physiology-related work refusals, 169 severe-hunger person-days, 170 no-local-flour-offer opportunity person-days and 7,255 minor RUB of closing enterprise treasury. All treatment-minus-control metrics were exactly zero. The intervention is real and transactionally tested with an existing affordable local offer, but **did not activate in this scarce thirty-day world**. This supports investigating the scarcity and persistence of locally listed goods *at the time work begins*, rather than asserting that moving the purchase decision alone breaks the hunger-work trap. The result cannot distinguish lack of production, inventory reservation, seller offers or locality without more direct supply-flow evidence.
