@@ -266,3 +266,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Trace earned-wage circulation and food-access bottlenecks in actual 30–90-day actor-local markets: mutually exclusive no-listing/unaffordable/affordable/owned-food/not-hungry states, labor physiology and production barriers, conserved cash and zero free food, dedicated offline drought/scarcity report. Python 3.11/3.12 and research CI pending. [Specification](specifications/WAGE_FOOD_CIRCULATION_DIAGNOSTIC_V1.md).
+
+
+- [ ] Ubuntu VPS migration, Linux-labeled independent fast/full Python 3.11/3.12 Actions and dedicated offline economic studies; actor-owned prework hunger/energy observation and matched initial-fatigue versus unfatigued 30/60/90-day real-economy probe, with no minted money, free food or forced employment. GitHub CI pending. [Spec](specifications/INITIAL_PHYSIOLOGY_SUPPLY_CAUSAL_PROBE_V1.md).
