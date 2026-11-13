@@ -28,15 +28,12 @@ permissions:
 
 jobs:
   circulation-diagnosis:
-    runs-on: [self-hosted, windows, x64, ace-heavy]
+    runs-on: [self-hosted, linux, x64, ace-heavy]
     timeout-minutes: 120
     defaults:
       run:
         shell: bash
     steps:
-      - name: Add Git for Windows Bash to PATH
-        shell: powershell
-        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\bin'
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
