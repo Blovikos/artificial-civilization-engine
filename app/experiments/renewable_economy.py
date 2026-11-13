@@ -53,6 +53,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     paid_morning_care: bool=False,
                     paid_food_world_time: bool=False,
                     paid_food_postmeal_rest: bool=False,
+                    prework_paid_market: bool=False,
                     household_food_reserve_days: int=0,
                     household_protected_cash_minor: int=0,
                     adaptive_initial_price_minor: int=95,
@@ -88,6 +89,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 individual_households and paid_morning_care and paid_food_world_time)) or
             (household_food_reserve_days==0 and household_protected_cash_minor!=0)):
         raise ValueError("Food reserve planning needs paid timed morning care, 0-3 reserve days and valid cash.")
+    if type(prework_paid_market) is not bool or (prework_paid_market and not (
+            paid_morning_care and paid_food_world_time and individual_households)):
+        raise ValueError("Prework paid market requires timed morning paid household care.")
     if (type(paid_food_world_time) is not bool or
             type(paid_food_postmeal_rest) is not bool or
             (paid_food_world_time and not paid_morning_care) or
@@ -279,6 +283,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         # today's employment offer. Otherwise the same daily hunger tick
         # immediately cancels the nutritional relief before the work choice.
         paid_food_step_started_at=world.simulation_time
+        prework_purchases=(self_directed.run_prework_paid_market(
+            world.world_id,day,world.simulation_time,
+            sorted({job.worker_id for job in jobs} |
+                   {job.manager_id for job in jobs}))
+            if prework_paid_market else None)
         if paid_morning_care:
             paid_morning_meals=self_directed.run_morning_paid_meals(
                 world.world_id,day,world.simulation_time,
@@ -446,6 +455,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "personal_sleep_actions":care.slept,
                       "personal_public_meals":care.ate,
                       "paid_morning_meals":paid_morning_meals,
+                      "prework_paid_orders":(prework_purchases.fulfilled if prework_purchases else 0),
+                      "prework_paid_revenue_minor":(prework_purchases.spent_minor if prework_purchases else 0),
                       "paid_postmeal_sleep_actions":paid_postmeal_sleep,
                       "paid_food_step_elapsed_seconds":paid_food_step_elapsed_seconds,
                       "rest_refusals":care.declined,
@@ -466,8 +477,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "disciplinary_warnings":labor["disciplinary_warnings"],
                       "disciplinary_dismissals":labor["disciplinary_dismissals"],
                       "excused_absences":labor["excused_absences"],
-                      "paid_orders":bought.fulfilled,"flour_eaten":eaten,
-                      "fulfilled_revenue_minor":bought.spent_minor,
+                      "paid_orders":bought.fulfilled+(prework_purchases.fulfilled if prework_purchases else 0),
+                      "flour_eaten":eaten,
+                      "fulfilled_revenue_minor":bought.spent_minor+(prework_purchases.spent_minor if prework_purchases else 0),
                       "unfulfilled_household_orders":bought.unfulfilled,
                       "new_offers":offers,"need_updates":needs})
     access_summary=summarize_access_days(daily)
@@ -503,6 +515,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "paid_morning_care":paid_morning_care,
         "paid_food_world_time":paid_food_world_time,
         "paid_food_postmeal_rest":paid_food_postmeal_rest,
+        "prework_paid_market":prework_paid_market,
         "household_food_reserve_days":household_food_reserve_days,
         "household_protected_cash_minor":household_protected_cash_minor,
         "initial_fatigue":initial_fatigue,
@@ -559,6 +572,7 @@ def main():
     parser.add_argument("--paid-morning-care",action="store_true")
     parser.add_argument("--paid-food-world-time",action="store_true")
     parser.add_argument("--paid-food-postmeal-rest",action="store_true")
+    parser.add_argument("--prework-paid-market",action="store_true")
     parser.add_argument("--household-food-reserve-days",type=int,default=0)
     parser.add_argument("--household-protected-cash-minor",type=int,default=0)
     parser.add_argument("--initial-fatigue",action="store_true")
@@ -604,6 +618,7 @@ def main():
         paid_morning_care=args.paid_morning_care,
         paid_food_world_time=args.paid_food_world_time,
         paid_food_postmeal_rest=args.paid_food_postmeal_rest,
+        prework_paid_market=args.prework_paid_market,
         household_food_reserve_days=args.household_food_reserve_days,
         household_protected_cash_minor=args.household_protected_cash_minor,
         initial_fatigue=args.initial_fatigue,
@@ -637,6 +652,8 @@ def main():
         "paid_morning_care":report["paid_morning_care"],
         "paid_food_world_time":report["paid_food_world_time"],
         "paid_food_postmeal_rest":report["paid_food_postmeal_rest"],
+        "prework_paid_market":report["prework_paid_market"],
+        "prework_paid_orders":sum(d["prework_paid_orders"] for d in report["daily"]),
         "household_food_reserve_days":report["household_food_reserve_days"],
         "household_protected_cash_minor":report["household_protected_cash_minor"],
         "food_reserve_units":report["daily"][-1]["food_reserve_units"],
