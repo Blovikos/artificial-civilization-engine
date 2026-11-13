@@ -591,3 +591,13 @@ A matched study reallocates 95 minor RUB per participant from existing workplace
 Across both seeds and shopping schedules in the [30-day experiment](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43386980874), moving 570 minor RUB from workplace treasuries to six resident wallets increased sales and paid meals from 12 to 16 at the 95-minor-RUB quote. Severe-hunger person-days fell from 162 to 158 and completed work stayed at 11. At the 25-minor-RUB quote, paid meals rose from 15 to 17, severe-hunger person-days fell from 159 to 157, and completed work fell from 10 to 6. No prework purchases occurred in the funded arms. At the lower quote, 163 of 180 funded-arm morning observations lacked a local offer; the other 17 residents already held paid flour.
 
 The study changes opening household and employer liquidity together. A follow-up can distinguish food acquired from food retained across days and compare ordinary selling with earlier manager-driven listing of existing owned stock.
+
+## 83. Early manager listing and retained household flour
+
+The funded stocked experiment now tests an earlier daily flour-retail decision at both quotes and with both household purchase schedules. Managers still use local observations and ordinary enterprise decisions. The audit distinguishes carried stock entering and leaving the day from new purchases and committed consumption. The matched 30-day workflows cover seeds 77 and 88. [Specification](docs/specifications/OPENING_RETAIL_FLOUR_STUDY_V1.md).
+
+### Observed 30-day result (2026-11-13)
+
+In the [matched seed-77 and seed-88 worlds](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43389181989), moving flour listings before work enabled 14 morning purchases at 95 minor RUB and 16 at 25, up from zero in the respective funded controls. At the standard quote, total paid purchases and meals stayed at 16, completed shifts fell from 11 to 10, and severe-hunger person-days increased from 158 to 164. At the lower quote, purchases and meals fell from 17 to 16, shifts fell from 6 to 4, and severe-hunger person-days increased from 157 to 164. The early-listing arms with afternoon-only household shopping kept the same total purchases, meals, shifts and severe hunger as their controls on both seeds.
+
+Early access changed when households bought food. Its effect on work and hunger also includes the decision to wait until the next morning before listing new output, and the change in the distribution of purchases across residents and days. A next matched comparison could retain the morning opportunity while allowing the existing seller policy to consider newly made flour after work.

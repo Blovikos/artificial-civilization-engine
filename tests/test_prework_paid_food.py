@@ -311,3 +311,46 @@ def test_invalid_opening_wallet_allocation_has_no_side_effects(tmp_path):
     with pytest.raises(ValueError, match="Opening wallet allocation"):
         compare_opening_flour(output=out, days=2, opening_wallet_minor=True)
     assert not out.exists()
+
+
+def test_early_listing_moves_manager_decision_and_food_into_the_same_morning(tmp_path):
+    output = tmp_path / "early-listing"
+    study = compare_opening_flour(
+        output=output, days=2, opening_wallet_minor=95, compare_early_listing=True,
+    )
+    early = "stocked_opening_wallets_early_listing"
+    raw = json.loads(
+        (output / early / "prework_market" / "renewable-report.json")
+        .read_text(encoding="utf-8")
+    )
+    first = raw["daily"][0]
+    assert first["opening_carried_paid_flour_units"] == 0
+    assert first["prework_offer_decisions"] == 2
+    assert first["flour_supply_phases"]["before_prework"]["active_offer_units"] == 6
+    assert first["prework_paid_orders"] > 0
+    assert first["paid_morning_meals"] == first["prework_paid_orders"]
+    assert first["flour_eaten"] == first["paid_morning_meals"]
+    assert first["paid_orders"] <= 6
+    assert raw["money_conserved"] and raw["funding_during_run_minor"] == 0
+    assert not any(raw["closing_public_provisions"].values())
+    assert study["early_listing_minus_standard"]["stocked_opening_wallets"][
+        "prework_market"
+    ]["prework_paid_orders"] > 0
+
+    afternoon = json.loads(
+        (output / early / "afternoon_only" / "renewable-report.json")
+        .read_text(encoding="utf-8")
+    )
+    assert afternoon["daily"][0]["closing_carried_paid_flour_units"] > 0
+    assert afternoon["daily"][1]["opening_carried_paid_flour_units"] == (
+        afternoon["daily"][0]["closing_carried_paid_flour_units"]
+    )
+
+
+def test_invalid_early_listing_settings_leave_no_experiment(tmp_path):
+    out = tmp_path / "invalid"
+    with pytest.raises(ValueError, match="Prework flour listing"):
+        renewable_trial(output=out, days=2, prework_flour_listing=True)
+    with pytest.raises(ValueError, match="Early listing comparison"):
+        compare_opening_flour(output=out, days=2, compare_early_listing=True)
+    assert not out.exists()
