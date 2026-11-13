@@ -143,6 +143,73 @@ class AutonomousHouseholdScheduler:
             day=day,hunger=actor.body.hunger,wallet_minor=balance,
             owned_paid_flour=owned,opportunity=opportunity,offers=[o for o in offers if o.resource_type=="flour"])
 
+    def run_prework_paid_market(self,world_id: str,day: int,at,
+                                buyers: list[str]) -> DemandOutcome:
+        """Voluntary *real* local purchase before work, from existing stock.
+
+        This shares the day's single-purchase checkpoint and idempotency key
+        with normal afternoon shopping: the actor cannot buy twice on one day.
+        A rejected or declined morning proposal leaves afternoon agency open.
+        The food is eaten only via the existing authoritative morning meal.
+        """
+        if type(day) is not int or day<0 or len(buyers)!=len(set(buyers)):
+            raise ValueError("Invalid prework market day or duplicate residents.")
+        bought=units=spent=0
+        for cid in sorted(buyers):
+            key=f"household-choice:{world_id}:{cid}:{day}"
+            with self.store._connect() as c:
+                old=c.execute("""SELECT 1 FROM household_choice_outcomes
+                    WHERE world_id=? AND character_id=? AND local_day=?""",
+                    (world_id,cid,day)).fetchone()
+                prior=c.execute("""SELECT purchase_json FROM enterprise_purchases
+                    WHERE world_id=? AND idempotency_key=?""",
+                    (world_id,key)).fetchone()
+            if old:
+                continue
+            if prior:
+                # Crash may follow a committed purchase but precede the
+                # observational checkpoint. Never buy or charge again.
+                from app.domain.enterprise import EnterprisePurchase
+                purchase=EnterprisePurchase.model_validate_json(prior["purchase_json"])
+                if purchase.buyer_character_id!=cid or purchase.buyer_organization_id is not None:
+                    raise ValueError("Private market replay has wrong buyer.")
+                with self.store._connect() as c:
+                    c.execute("BEGIN IMMEDIATE")
+                    c.execute("""INSERT OR IGNORE INTO household_choice_outcomes
+                        VALUES(?,?,?,?,?)""",(world_id,cid,day,"bought",purchase.offer_id))
+                continue
+            request=self._request(world_id,cid,day)
+            if request.owned_paid_flour>0 or request.hunger<0.4:
+                continue
+            # Do not spend a model call or log a fabricated refusal when
+            # the individual's true local view contains no affordable food.
+            eligible=tuple(o for o in request.offers
+                if o.location_id==request.location_id
+                and o.resource_type=="flour" and o.unit=="units"
+                and o.remaining_quantity>0
+                and o.unit_price_minor<=request.wallet_minor)
+            if not eligible:
+                continue
+            choice=HouseholdChoice.model_validate(self.provider.decide(request))
+            offer=next((o for o in eligible if o.offer_id==choice.offer_id),None)
+            if choice.action!="buy" or offer is None:
+                continue
+            try:
+                purchase=self.market.purchase(offer.offer_id,cid,1,at,key)
+            except EnterpriseError:
+                # The market remains the source of truth if another buyer
+                # acquired the last unit first. Afternoon decisions remain open.
+                continue
+            with self.store._connect() as c:
+                c.execute("BEGIN IMMEDIATE")
+                c.execute("""INSERT OR IGNORE INTO household_choice_outcomes
+                    VALUES(?,?,?,?,?)""",(world_id,cid,day,"bought",offer.offer_id))
+            bought+=1
+            units+=purchase.quantity
+            spent+=purchase.amount_minor
+        return DemandOutcome(fulfilled=bought,units=units,
+                             spent_minor=spent,unfulfilled=0)
+
     def run_morning_paid_meals(self,world_id: str,day: int,at,buyers: list[str],*,
                                world: WorldState | None=None) -> int:
         """Voluntary paid food, with causal action replay and durable checkpoints."""

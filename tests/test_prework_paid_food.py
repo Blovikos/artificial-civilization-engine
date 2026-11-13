@@ -1,0 +1,137 @@
+"""Paid prework food may affect shifts but never fabricate wallets or food."""
+import json
+
+import pytest
+
+from app.experiments.prework_paid_food_study import compare_prework_food
+from app.experiments.renewable_economy import renewable_trial
+from app.simulation.autonomous_households import AutonomousHouseholdScheduler
+from test_enterprise_operations import scenario
+
+
+def _market(tmp_path):
+    data=scenario(tmp_path)
+    (store,world,now,people,economy,system,wallet,orgs,seller,buyer,
+     sfac,bfac,goods,market)=data
+    flour=orgs.issue_resource(
+        seller.organization_id,"seller",sfac.facility_id,
+        "flour","Real milled food",3,"units","existing-local-stock",now)
+    offer=market.post_offer(seller.organization_id,"seller",flour.stack_id,
+                            3,95,now)
+    customer=store.load_character("customer")
+    customer.body.hunger=0.8
+    store.save_character(customer)
+    return data,offer
+
+
+def test_morning_purchase_only_spends_once_and_consumes_through_real_world_time(tmp_path):
+    data,offer=_market(tmp_path)
+    (store,world,now,people,economy,system,wallet,orgs,seller,buyer,
+     sfac,bfac,goods,market)=data
+    agent=AutonomousHouseholdScheduler(store)
+    cash_before=economy.get_account(wallet.account_id).balance_minor
+    treasury_before=economy.get_account(seller.treasury_account_id).balance_minor
+    early=agent.run_prework_paid_market(world.world_id,0,world.simulation_time,["customer"])
+    assert early.fulfilled==early.units==1
+    assert early.spent_minor==95
+    assert market.get_offer(offer.offer_id).remaining_quantity==2
+    assert economy.get_account(wallet.account_id).balance_minor==cash_before-95
+    assert economy.get_account(seller.treasury_account_id).balance_minor==treasury_before+95
+
+    # A second morning attempt and ordinary evening shopping share exactly one
+    # paid acquisition checkpoint; no charge, stock debit or second purchase.
+    assert agent.run_prework_paid_market(world.world_id,0,world.simulation_time,
+                                         ["customer"]).fulfilled==0
+    late=agent.run_day(world.world_id,0,world.simulation_time,["customer"],
+                       retain_paid_food=True)
+    assert late.fulfilled==0
+    assert market.get_offer(offer.offer_id).remaining_quantity==2
+    before=world.simulation_time
+    assert agent.run_morning_paid_meals(world.world_id,0,world.simulation_time,
+        ["customer"],world=world)==1
+    assert world.simulation_time>before
+    assert store.load_character("customer").body.hunger<0.8
+    assert agent.run_morning_paid_meals(world.world_id,0,world.simulation_time,
+        ["customer"],world=world)==0
+    with store._connect() as c:
+        from app.domain.enterprise import EnterprisePurchase
+        purchases=[
+            EnterprisePurchase.model_validate_json(row["purchase_json"])
+            for row in c.execute("""SELECT purchase_json FROM enterprise_purchases
+                WHERE world_id=?""",(world.world_id,)).fetchall()
+        ]
+    assert sum(x.buyer_character_id=="customer" for x in purchases)==1
+
+
+def test_crash_replay_after_real_purchase_restores_checkpoint_without_second_payment(tmp_path):
+    data,offer=_market(tmp_path)
+    store,world,now,people,economy,system,wallet,orgs,seller,buyer,sfac,bfac,goods,market=data
+    market.purchase(offer.offer_id,"customer",1,now,
+                    f"household-choice:{world.world_id}:customer:0")
+    after=economy.get_account(wallet.account_id).balance_minor
+    scheduler=AutonomousHouseholdScheduler(store)
+    assert scheduler.run_prework_paid_market(world.world_id,0,now,["customer"]).fulfilled==0
+    assert scheduler.run_day(world.world_id,0,now,["customer"],retain_paid_food=True).fulfilled==0
+    assert economy.get_account(wallet.account_id).balance_minor==after
+    with store._connect() as c:
+        outcome=c.execute("""SELECT status,offer_id FROM household_choice_outcomes
+            WHERE world_id=? AND character_id=? AND local_day=?""",
+            (world.world_id,"customer",0)).fetchone()
+    assert outcome["status"]=="bought"
+    assert outcome["offer_id"]==offer.offer_id
+
+
+def test_refusal_or_nonexistent_offer_does_not_remove_later_market_opportunity(tmp_path):
+    data,offer=_market(tmp_path)
+    store,world,now,people,economy,system,wallet,orgs,seller,buyer,sfac,bfac,goods,market=data
+    class Decline:
+        def decide(self,request):
+            from app.simulation.autonomous_households import HouseholdChoice
+            return HouseholdChoice(action="no_action")
+    early=AutonomousHouseholdScheduler(store,provider=Decline())
+    assert early.run_prework_paid_market(world.world_id,0,now,["customer"]).fulfilled==0
+    assert market.get_offer(offer.offer_id).remaining_quantity==3
+    # The independent later choice retains normal authority.
+    later=AutonomousHouseholdScheduler(store)
+    assert later.run_day(world.world_id,0,now,["customer"],retain_paid_food=True).fulfilled==1
+    with pytest.raises(ValueError,match="duplicate"):
+        early.run_prework_paid_market(world.world_id,0,now,["customer","customer"])
+
+
+def test_real_matched_two_day_market_preserves_cash_material_and_no_free_food(tmp_path):
+    out=tmp_path/"paired"
+    result=compare_prework_food(output=out,seed=77,days=2,initial_fatigue=True)
+    assert result["new_money_minor"]==result["free_public_food_units"]==0
+    assert not result["afternoon_only"]["prework_paid_orders"]
+    for label in ("afternoon_only","prework_market"):
+        arm=result[label]
+        raw=json.loads((out/arm["raw_report"]).read_text(encoding="utf-8"))
+        assert raw["money_conserved"]
+        assert raw["funding_during_run_minor"]==0
+        assert all(x["reconciles"] for x in raw["enterprise_cash_bridges"])
+        assert arm["paid_orders"]==sum(d["paid_orders"] for d in raw["daily"])
+        assert arm["prework_paid_orders"]==sum(
+            d["prework_paid_orders"] for d in raw["daily"])
+        assert raw["prework_paid_market"]==(label=="prework_market")
+        for day in raw["daily"]:
+            assert 0<=day["prework_paid_orders"]<=day["paid_orders"]
+    assert json.loads((out/"prework-paid-food-comparison.json").read_text(
+        encoding="utf-8"))==result
+
+
+@pytest.mark.parametrize("kwargs",[
+    {"days":1},{"days":91},{"days":True},{"seed":True},
+    {"initial_fatigue":1},
+])
+def test_invalid_matched_early_market_is_side_effect_free(tmp_path,kwargs):
+    path=tmp_path/"invalid"
+    with pytest.raises(ValueError):
+        compare_prework_food(output=path,**kwargs)
+    assert not path.exists()
+
+
+def test_prework_requires_authoritative_timed_morning_care(tmp_path):
+    path=tmp_path/"invalid"
+    with pytest.raises(ValueError,match="Prework paid market"):
+        renewable_trial(output=path,days=2,prework_paid_market=True)
+    assert not path.exists()

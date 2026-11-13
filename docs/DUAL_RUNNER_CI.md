@@ -38,3 +38,7 @@ before merging. An offline long-run experiment is successful only after its
 actual workflow concludes green and artifacts are available.
 
 Never run CI or economic stress tests on the user laptop.
+
+## Superseded pull-request runs
+
+The fast/full Python matrix and offline economy research workflows use a concurrency group keyed by workflow name and PR number. A new PR commit cancels superseded jobs for **that same PR and workflow**, preventing old 30-day simulations from monopolizing `ace-heavy`. This does not cancel another PR, a manually dispatched research cohort, or post-merge `main` verification (`cancel-in-progress` applies only to `pull_request`). Each actual final PR head must still obtain successful fresh Python 3.11/3.12 results and completed research evidence before merge.
