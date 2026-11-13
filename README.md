@@ -429,3 +429,10 @@ A real economic research protocol now pairs a zero-public-food, wage-to-market b
 ### Wage → food circulation bottleneck audit
 
 An observer-only [30–90-day scarcity/drought circulation study](docs/specifications/WAGE_FOOD_CIRCULATION_DIAGNOSTIC_V1.md) now partitions **actual actor-owned** pre-purchase opportunity into: not hungry, already holding paid food, no local flour listing, insufficient personal funds for local listings, or at least one genuinely affordable local listing. Daily summary correlates these categories with ordinary real completed work, physiological work refusal, unavailable production and paid sales; no artificially credited wages or free public food. Individual wallets are accessed for the owner's affordability observation but only anonymous aggregate counts are written, never provided to another actor or LLM. The [dedicated offline workflow](.github/workflows/wage-food-circulation.yml) compares actual 30-day drought and scarcity worlds on `dedik` and supports manual 60/90-day runs.
+
+
+### Ubuntu-only ACE runners and matched physiology-to-food study
+
+Both dedicated ACE self-hosted CI nodes now target **Ubuntu Linux**. EPYC `ace-vps` runs fast Python 3.11/3.12, while dedik `ace-heavy` runs full Python 3.11/3.12 and offline 30-day research. The two CI suites are independent; neither uses the laptop. See [Ubuntu CI routing](docs/DUAL_RUNNER_CI.md).
+
+The next evidence-led economic stage records worker hunger/energy **before** real work opportunities, then pairs actual production, listing and paid-meal outcomes. A controlled [`initial_fatigue=True/False` 30-day study](docs/specifications/INITIAL_PHYSIOLOGY_SUPPLY_CAUSAL_PROBE_V1.md) changes no starting money, food, ecology or wage rules; it compares real bodily restrictions and economic circulation without treating observer reports as agent knowledge. Run `python -m app.experiments.physiology_supply_study --output physiology-study --days 30 --seed 77` or use the dedicated offline [research workflow](.github/workflows/physiology-supply-study.yml).
