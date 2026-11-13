@@ -90,7 +90,11 @@ def test_refusal_or_nonexistent_offer_does_not_remove_later_market_opportunity(t
             from app.simulation.autonomous_households import HouseholdChoice
             return HouseholdChoice(action="no_action")
     early=AutonomousHouseholdScheduler(store,provider=Decline())
-    assert early.run_prework_paid_market(world.world_id,0,now,["customer"]).fulfilled==0
+    outcomes = []
+    assert early.run_prework_paid_market(
+        world.world_id, 0, now, ["customer"], observe=outcomes.append,
+    ).fulfilled == 0
+    assert outcomes == ["provider_did_not_buy"]
     assert market.get_offer(offer.offer_id).remaining_quantity==3
     # The independent later choice retains normal authority.
     later=AutonomousHouseholdScheduler(store)
@@ -189,3 +193,45 @@ def test_invalid_opening_flour_cannot_create_an_experiment(tmp_path):
     with pytest.raises(ValueError, match="stock arm"):
         compare_opening_flour(output=out, days=2, flour_per_mill=True)
     assert not out.exists()
+
+
+def test_prework_audit_distinguishes_price_from_absent_stock(tmp_path):
+    data, offer = _market(tmp_path)
+    store, world, now, people, economy, system, wallet, orgs, seller, buyer, sfac, bfac, goods, market = data
+    assert economy.get_account(wallet.account_id).balance_minor >= offer.unit_price_minor
+    agent = AutonomousHouseholdScheduler(store)
+    outcomes = []
+    market.reprice_offer(offer.offer_id, "seller",
+                         economy.get_account(wallet.account_id).balance_minor + 1, now)
+    assert agent.run_prework_paid_market(
+        world.world_id, 0, now, ["customer"], observe=outcomes.append,
+    ).fulfilled == 0
+    assert outcomes == ["unaffordable_local_flour"]
+
+    market.cancel_offer(offer.offer_id, "seller", now)
+    assert agent.run_prework_paid_market(
+        world.world_id, 0, now, ["customer"], observe=outcomes.append,
+    ).fulfilled == 0
+    assert outcomes[-1] == "no_local_flour_offer"
+
+
+def test_stocked_price_study_reconciles_all_morning_outcomes(tmp_path):
+    output = tmp_path / "stocked-prices"
+    study = compare_opening_flour(output=output, days=2, lower_price_minor=25)
+    for label in ("empty", "stocked", "stocked_lower_price"):
+        arm = study["arms"][label]["prework_market"]
+        assert sum(arm["prework_market_outcomes"].values()) == 12
+        assert arm["prework_market_outcomes"].get("bought", 0) == arm["prework_paid_orders"]
+        assert study["arms"][label]["afternoon_only"]["prework_market_outcomes"] is None
+    raw = json.loads(
+        (output / "stocked_lower_price" / "prework_market" / "renewable-report.json")
+        .read_text(encoding="utf-8")
+    )
+    assert raw["adaptive_flour_price_minor"] == 25
+    assert raw["adaptive_initial_price_minor"] == 95
+    stocked = study["arms"]["stocked"]["prework_market"]
+    lower = study["arms"]["stocked_lower_price"]["prework_market"]
+    assert lower["opening_flour_units"] == stocked["opening_flour_units"] == 12
+    assert study["lower_price_minus_standard"]["prework_market"]["paid_orders"] == (
+        lower["paid_orders"] - stocked["paid_orders"]
+    )

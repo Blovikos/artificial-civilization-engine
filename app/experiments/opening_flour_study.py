@@ -10,9 +10,14 @@ from app.experiments.prework_paid_food_study import compare_prework_food
 
 def compare_opening_flour(
     *, output: Path, seed: int = 77, days: int = 30, flour_per_mill: int = 6,
+    lower_price_minor: int | None = None,
 ) -> dict:
     if type(flour_per_mill) is not int or not 1 <= flour_per_mill <= 12:
         raise ValueError("The stock arm requires 1–12 opening flour units per mill.")
+    if lower_price_minor is not None and (
+        type(lower_price_minor) is not int or not 1 <= lower_price_minor < 95
+    ):
+        raise ValueError("Lower initial quote must be 1–94 minor RUB.")
     if output.exists():
         raise FileExistsError("Never overwrite a previous opening flour experiment.")
 
@@ -22,13 +27,21 @@ def compare_opening_flour(
         )
         for label, units in (("empty", 0), ("stocked", flour_per_mill))
     }
+    if lower_price_minor is not None:
+        studies["stocked_lower_price"] = compare_prework_food(
+            output=output / "stocked_lower_price", seed=seed, days=days,
+            opening_flour_per_mill=flour_per_mill, initial_price_minor=lower_price_minor,
+        )
     arms = ("afternoon_only", "prework_market")
     empty, stocked = studies["empty"], studies["stocked"]
     matched_opening_cash = {
         study[arm]["opening_world_cash_minor"]
         for study in studies.values() for arm in arms
     }
-    stocked_opening = {stocked[arm]["opening_flour_units"] for arm in arms}
+    stocked_opening = {
+        study[arm]["opening_flour_units"]
+        for label, study in studies.items() if label != "empty" for arm in arms
+    }
     if (
         len(matched_opening_cash) != 1
         or stocked_opening != {2 * flour_per_mill}
@@ -45,12 +58,15 @@ def compare_opening_flour(
         "seed": seed,
         "days": days,
         "opening_flour_per_mill": flour_per_mill,
+        "lower_price_minor": lower_price_minor,
         "new_money_minor": 0,
         "free_public_food_units": 0,
         "arms": {
             label: {
                 arm: {
                     **{metric: study[arm][metric] for metric in metrics},
+                    "prework_market_outcomes": study[arm]["prework_market_outcomes"],
+                    "no_local_offer_with_world_offers": study[arm]["no_local_offer_with_world_offers"],
                     "offer_free_mornings": study[arm]["flour_supply_by_phase"][
                         "before_prework"
                     ]["days_without_active_offer"],
@@ -77,6 +93,12 @@ def compare_opening_flour(
             label: f"{label}/prework-paid-food-comparison.json" for label in studies
         },
     }
+    if lower_price_minor is not None:
+        lower = studies["stocked_lower_price"]
+        summary["lower_price_minus_standard"] = {
+            arm: {metric: lower[arm][metric] - stocked[arm][metric] for metric in metric_names}
+            for arm in arms
+        }
     (output / "opening-flour-comparison.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
     )
@@ -89,10 +111,11 @@ def main() -> None:
     parser.add_argument("--days", type=int, choices=(30, 60, 90), default=30)
     parser.add_argument("--seed", type=int, default=77)
     parser.add_argument("--flour-per-mill", type=int, default=6)
+    parser.add_argument("--lower-price-minor", type=int)
     args = parser.parse_args()
     print(json.dumps(compare_opening_flour(
         output=args.output, seed=args.seed, days=args.days,
-        flour_per_mill=args.flour_per_mill,
+        flour_per_mill=args.flour_per_mill, lower_price_minor=args.lower_price_minor,
     ), indent=2, ensure_ascii=False))
 
 
