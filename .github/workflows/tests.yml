@@ -11,7 +11,7 @@ jobs:
   paid-food-fast:
     # EPYC owns all fast jobs, independently of the full test matrix.
     # Two Python versions are serial on the EPYC VPS so each gets its own 4 workers.
-    runs-on: [self-hosted, windows, x64, ace-vps]
+    runs-on: [self-hosted, linux, x64, ace-vps]
     strategy:
       max-parallel: 1
       matrix:
@@ -20,9 +20,6 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Add Git for Windows Bash to PATH
-        shell: powershell
-        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\bin'
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -37,7 +34,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # Independent of fast: dedik runs the full matrix concurrently with EPYC's fast jobs.
     # One runner cannot run two jobs at once; both per-runner matrices stay serial.
-    runs-on: [self-hosted, windows, x64, ace-heavy]
+    runs-on: [self-hosted, linux, x64, ace-heavy]
     strategy:
       max-parallel: 1
       matrix:
@@ -46,9 +43,6 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Add Git for Windows Bash to PATH
-        shell: powershell
-        run: Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\Git\bin'
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
