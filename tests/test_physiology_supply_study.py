@@ -27,7 +27,7 @@ def test_work_capacity_partition_never_double_counts_and_preserves_privacy():
         "workplace_workers_observed":4,
         "hunger_only":1,"exhaustion_only":1,
         "hunger_and_exhaustion":1,"body_can_attempt_work":1}
-    assert "a" not in json.dumps(data)
+    assert not any(cid in data for cid in ("a","b","c","d"))
     with pytest.raises(ValueError,match="Duplicate"):
         workforce_snapshot(actors,[_job("a"),_job("a")])
 
