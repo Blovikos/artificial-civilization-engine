@@ -269,3 +269,6 @@ See [experiment runbook](experiments/OPENROUTER_NEMOTRON_RUNBOOK.md).
 
 
 - [ ] Ubuntu VPS migration, Linux-labeled independent fast/full Python 3.11/3.12 Actions and dedicated offline economic studies; actor-owned prework hunger/energy observation and matched initial-fatigue versus unfatigued 30/60/90-day real-economy probe, with no minted money, free food or forced employment. GitHub CI pending. [Spec](specifications/INITIAL_PHYSIOLOGY_SUPPLY_CAUSAL_PROBE_V1.md).
+
+
+- [ ] Resolve the morning-purchase timing gap with opt-in *voluntary paid local food* before an ordinary worker shift, one shared household purchase per day, authoritative real time-consuming consumption and crash-safe market replay; matched 30–90-day evaluation without free meals, new wages or company omniscience. Python 3.11/3.12 and Ubuntu longrun CI pending. [Specification](specifications/VOLUNTARY_PREWORK_PAID_FOOD_V1.md).
