@@ -268,3 +268,46 @@ def test_postpayroll_requires_a_single_early_window(tmp_path):
             output=tmp_path / "invalid", days=2, postpayroll_paid_market=True,
         )
     assert not (tmp_path / "invalid").exists()
+
+
+def test_opening_wallets_move_existing_firm_cash_before_the_study(tmp_path):
+    import sqlite3
+
+    out = tmp_path / "opening-wallets"
+    study = compare_opening_flour(output=out, days=2, opening_wallet_minor=95)
+    for timing in ("afternoon_only", "prework_market"):
+        baseline = study["arms"]["stocked"][timing]
+        funded = study["arms"]["stocked_opening_wallets"][timing]
+        assert baseline["opening_wallet_transfer_minor"] == 0
+        assert funded["opening_wallet_transfer_minor"] == 570
+        assert funded["opening_flour_units"] == baseline["opening_flour_units"] == 12
+        assert study["opening_wallet_minus_standard"]["stocked"][timing]["paid_orders"] == (
+            funded["paid_orders"] - baseline["paid_orders"]
+        )
+        arm = out / "stocked_opening_wallets" / timing
+        raw = json.loads((arm / "renewable-report.json").read_text(encoding="utf-8"))
+        assert raw["money_conserved"] and raw["funding_during_run_minor"] == 0
+        with sqlite3.connect(arm / "renewable.sqlite3") as connection:
+            rows = connection.execute(
+                """SELECT debit.account_type, credit.account_type,
+                          json_extract(t.transaction_json, '$.amount_minor')
+                   FROM economic_transactions t
+                   JOIN economic_accounts debit
+                     ON debit.account_id = json_extract(t.transaction_json, '$.debit_account_id')
+                   JOIN economic_accounts credit
+                     ON credit.account_id = json_extract(t.transaction_json, '$.credit_account_id')
+                   WHERE json_extract(t.transaction_json, '$.kind')
+                         = 'scenario_opening_wallet_allocation'"""
+            ).fetchall()
+        assert len(rows) == 6
+        assert {credit for _, credit, _ in rows} == {"character"}
+        assert all(debit != "system" and amount == 95 for debit, _, amount in rows)
+
+
+def test_invalid_opening_wallet_allocation_has_no_side_effects(tmp_path):
+    out = tmp_path / "invalid"
+    with pytest.raises(ValueError, match="Opening wallet allocation"):
+        renewable_trial(output=out, days=2, opening_wallet_minor=95)
+    with pytest.raises(ValueError, match="Opening wallet allocation"):
+        compare_opening_flour(output=out, days=2, opening_wallet_minor=True)
+    assert not out.exists()

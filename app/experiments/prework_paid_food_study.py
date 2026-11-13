@@ -23,7 +23,10 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
                          initial_fatigue: bool=True,
                          opening_flour_per_mill: int=0,
                          initial_price_minor: int=95,
-                         include_postpayroll: bool=False) -> dict:
+                         include_postpayroll: bool=False,
+                         opening_wallet_minor: int=0) -> dict:
+    if type(opening_wallet_minor) is not int or not 0 <= opening_wallet_minor <= 125:
+        raise ValueError("Opening wallet allocation must be 0–125 minor RUB.")
     if type(include_postpayroll) is not bool:
         raise ValueError("Post-payroll study option must be boolean.")
     if type(initial_price_minor) is not int or not 1 <= initial_price_minor <= 125:
@@ -42,7 +45,8 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         initial_fatigue=initial_fatigue,finite_community_food=True,
         community_meals_per_location=0,coordinated_labor_market=True,
         firm_cash_discipline=True, opening_flour_per_mill=opening_flour_per_mill,
-        adaptive_flour_price_minor=initial_price_minor)
+        adaptive_flour_price_minor=initial_price_minor,
+        opening_wallet_minor=opening_wallet_minor)
     arms={}
     labels = ["afternoon_only", "prework_market"]
     if include_postpayroll:
@@ -138,6 +142,7 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
             "closing_flour_units": report["closing_materials"].get("flour:units", 0),
             "paid_flour_consumed_units": report["consumed_by_type"].get("flour:units", 0),
             "opening_world_cash_minor": report["opening_world_cash_minor"],
+            "opening_wallet_transfer_minor": report["opening_wallet_transfer_minor"],
             "closing_treasury_minor":sum(
                 b["treasury_balance_minor"] for b in report["enterprise_cash_bridges"]),
             "daily":[{
@@ -155,6 +160,7 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         "seed":seed,"days":days,"initial_fatigue":initial_fatigue,
         "opening_flour_per_mill": opening_flour_per_mill,
         "initial_price_minor": initial_price_minor,
+        "opening_wallet_minor": opening_wallet_minor,
         "intervention":"Only adds a voluntary purchase from preexisting locally listed food before work, sharing one daily purchase checkpoint.",
         "new_money_minor":0,"free_public_food_units":0,
         "afternoon_only":arms["afternoon_only"],
