@@ -23,6 +23,7 @@ from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
 from app.simulation.firm_cash_resilience import FirmCashHistory, OwnCashAdaptiveProvider
 from app.simulation.own_firm_recovery import OwnFirmRecoveryProvider
 from app.experiments.circulation_diagnostics import food_purchase_reachability, summarize_circulation
+from app.experiments.food_supply_phases import flour_supply_snapshot, summarize_flour_supply_phases
 from app.experiments.physiology_supply_audit import workforce_snapshot, summarize_physiology_supply
 from app.simulation.enterprise_production_continuity import ProductionContinuity
 from app.simulation.resident_experience import ResidentExperienceEngine
@@ -282,6 +283,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         # already elapsed day's hunger has been accounted for, but before
         # today's employment offer. Otherwise the same daily hunger tick
         # immediately cancels the nutritional relief before the work choice.
+        before_prework_flour=flour_supply_snapshot(store,world.world_id)
         paid_food_step_started_at=world.simulation_time
         prework_purchases=(self_directed.run_prework_paid_market(
             world.world_id,day,world.simulation_time,
@@ -388,6 +390,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                         # Existing offers can reserve an entire stack. A failure
                         # is visible, never converted into a successful sale.
                         pass
+        after_listing_flour=flour_supply_snapshot(store,world.world_id)
         purchase_reachability=(food_purchase_reachability([
             self_directed._request(world.world_id,cid,day)
             for cid in sorted({job.worker_id for job in jobs} |
@@ -403,6 +406,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             bought=household.fill_day(world.world_id,day,world.simulation_time)
             eaten=sum(household.consume_owned_flour(world.world_id,job.worker_id,day,
                        world.simulation_time) for job in jobs)
+        after_household_flour=flour_supply_snapshot(store,world.world_id)
         snap=audit(store,world.world_id)
         public_remaining=snap["public_provisions_remaining"]
         if any(available<0 or available>public_previous.get(key,0)
@@ -447,6 +451,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             firm_closes.append({"day":day+1,
                 "firms":[close.model_dump(mode="json") for close in closes]})
         daily.append({"day":day+1,"renewed":regenerated,"harvested":harvested,
+                       "flour_supply_phases":{"before_prework":before_prework_flour,
+                           "after_listing":after_listing_flour,
+                           "after_household_market":after_household_flour},
                       "purchase_reachability":purchase_reachability,
                       "prework_capacity":prework_capacity,
                       "food_reserve_units":food_reserve_units,
@@ -507,6 +514,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "wage_food_circulation":(summarize_circulation(daily)
             if individual_households else None),
         "physiology_supply_chain":summarize_physiology_supply(daily),
+        "flour_supply_phase_summary":summarize_flour_supply_phases(daily),
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
         "enforce_attendance":enforce_attendance,
