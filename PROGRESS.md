@@ -591,3 +591,7 @@ A matched study reallocates 95 minor RUB per participant from existing workplace
 Across both seeds and shopping schedules in the [30-day experiment](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43386980874), moving 570 minor RUB from workplace treasuries to six resident wallets increased sales and paid meals from 12 to 16 at the 95-minor-RUB quote. Severe-hunger person-days fell from 162 to 158 and completed work stayed at 11. At the 25-minor-RUB quote, paid meals rose from 15 to 17, severe-hunger person-days fell from 159 to 157, and completed work fell from 10 to 6. No prework purchases occurred in the funded arms. At the lower quote, 163 of 180 funded-arm morning observations lacked a local offer; the other 17 residents already held paid flour.
 
 The study changes opening household and employer liquidity together. A follow-up can distinguish food acquired from food retained across days and compare ordinary selling with earlier manager-driven listing of existing owned stock.
+
+## 83. Early manager listing and retained household flour
+
+The funded stocked experiment now tests an earlier daily flour-retail decision at both quotes and with both household purchase schedules. Managers still use local observations and ordinary enterprise decisions. The audit distinguishes carried stock entering and leaving the day from new purchases and committed consumption. The matched 30-day workflows cover seeds 77 and 88. [Specification](docs/specifications/OPENING_RETAIL_FLOUR_STUDY_V1.md).

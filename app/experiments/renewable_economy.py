@@ -57,6 +57,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     paid_food_world_time: bool=False,
                     paid_food_postmeal_rest: bool=False,
                     prework_paid_market: bool=False,
+                    prework_flour_listing: bool=False,
                     postpayroll_paid_market: bool=False,
                     household_food_reserve_days: int=0,
                     household_protected_cash_minor: int=0,
@@ -96,6 +97,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 individual_households and paid_morning_care and paid_food_world_time)) or
             (household_food_reserve_days==0 and household_protected_cash_minor!=0)):
         raise ValueError("Food reserve planning needs paid timed morning care, 0-3 reserve days and valid cash.")
+    if type(prework_flour_listing) is not bool or (prework_flour_listing and not (
+        adaptive and paid_morning_care and enterprise_provider is None
+        and not firm_crisis_management
+    )):
+        raise ValueError("Prework flour listing requires built-in adaptive retail and paid morning care.")
     if type(prework_paid_market) is not bool or (prework_paid_market and not (
             paid_morning_care and paid_food_world_time and individual_households)):
         raise ValueError("Prework paid market requires timed morning paid household care.")
@@ -270,6 +276,28 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 )
     market=EnterpriseEngine(store)
     firm_history=FirmCashHistory(store) if firm_cash_discipline else None
+    def decide_adaptive(job, day):
+        initial_quote = (
+            adaptive_flour_price_minor
+            if job.recipe.output_resource_type == "flour"
+            and adaptive_flour_price_minor is not None
+            else adaptive_initial_price_minor
+        )
+        provider=(enterprise_provider if enterprise_provider is not None else
+            OwnFirmRecoveryProvider(firm_history,world.world_id,
+                job.recipe.output_resource_type,initial_quote)
+            if firm_crisis_management else
+            OwnCashAdaptiveProvider(firm_history,world.world_id,
+                job.recipe.output_resource_type,initial_quote)
+            if firm_history is not None else
+            AdaptiveEnterpriseProvider(job.recipe.output_resource_type,
+                initial_price_minor=initial_quote))
+        manager = store.load_character(job.manager_id)
+        return market.decide(
+            job.organization_id, job.manager_id, manager.body.location_id,
+            world.simulation_time, provider, f"adaptive:{day}:{job.organization_id}",
+        )
+
     firm_closes=[]
     crisis_actions=[]
     opened=audit(store,world.world_id)
@@ -338,11 +366,27 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         # already elapsed day's hunger has been accounted for, but before
         # today's employment offer. Otherwise the same daily hunger tick
         # immediately cancels the nutritional relief before the work choice.
+        offers = rejected_offers = prework_offer_decisions = 0
+        if prework_flour_listing:
+            for job in jobs:
+                if job.recipe.output_resource_type != "flour":
+                    continue
+                try:
+                    if decide_adaptive(job, day) is not None:
+                        offers += 1
+                        prework_offer_decisions += 1
+                except ValueError:
+                    rejected_offers += 1
         before_prework_flour=flour_supply_snapshot(store,world.world_id)
         paid_food_step_started_at=world.simulation_time
         early_market_outcomes: Counter[str] = Counter()
         morning_buyers = sorted({job.worker_id for job in jobs} |
                                 {job.manager_id for job in jobs})
+        opening_paid_flour = (
+            sum(self_directed._request(world.world_id, cid, day).owned_paid_flour
+                for cid in morning_buyers)
+            if paid_morning_care else None
+        )
         early_market_purchases=(self_directed.run_prework_paid_market(
             world.world_id,day,world.simulation_time,
             morning_buyers, observe=lambda outcome: early_market_outcomes.update((outcome,)))
@@ -414,38 +458,21 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                         max_price_minor=125)
         else:
             recruiting=None
-        offers=0
-        rejected_offers=0
         for job in jobs:
             if adaptive:
-                initial_quote = (
-                    adaptive_flour_price_minor
-                    if job.recipe.output_resource_type == "flour"
-                    and adaptive_flour_price_minor is not None
-                    else adaptive_initial_price_minor
-                )
-                provider=(enterprise_provider if enterprise_provider is not None else
-                    OwnFirmRecoveryProvider(firm_history,world.world_id,
-                        job.recipe.output_resource_type,initial_quote)
-                    if firm_crisis_management else
-                    OwnCashAdaptiveProvider(firm_history,world.world_id,
-                        job.recipe.output_resource_type,initial_quote)
-                    if firm_history is not None else
-                    AdaptiveEnterpriseProvider(job.recipe.output_resource_type,
-                        initial_price_minor=initial_quote))
+                if prework_flour_listing and job.recipe.output_resource_type == "flour":
+                    continue
                 try:
-                    result=market.decide(job.organization_id,job.manager_id,
-                        next(p.body.location_id for p in persons if p.character_id==job.manager_id),
-                        world.simulation_time,provider,f"adaptive:{day}:{job.organization_id}")
-                    if isinstance(result,ProductionContinuity):
+                    result = decide_adaptive(job, day)
+                    if isinstance(result, ProductionContinuity):
                         crisis_actions.append({"day":day+1,
                             "organization_id":job.organization_id,
                             "manager_paused":result.manager_paused,
                             "revision":result.revision})
                     elif result is not None:
-                        offers+=1
+                        offers += 1
                 except ValueError:
-                    rejected_offers+=1
+                    rejected_offers += 1
                 continue
             # Only the produced output type, never hidden buyer accounts.
             with store._connect() as c:
@@ -506,16 +533,27 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 +snap["production_delta_by_type"].get(key,0)-consumed.get(key,0))
             if material.get(key,0)!=expected:
                 raise AssertionError(f"Physical conservation failed for {key}")
-        food_reserve_units=(sum(self_directed._request(
-            world.world_id,cid,day).owned_paid_flour for cid in sorted({
-                person for job in jobs for person in (job.manager_id,job.worker_id)}))
-            if household_food_reserve_days else 0)
-        access=(classify_food_access([
-            self_directed._request(world.world_id,cid,day)
-            for cid in sorted({person for job in jobs
-                for person in (job.manager_id,job.worker_id)})],
-            protected_cash_minor=household_protected_cash_minor)
-            if self_directed is not None else classify_food_access([]))
+        closing_requests = (
+            [self_directed._request(world.world_id, cid, day) for cid in sorted(
+                {person for job in jobs for person in (job.manager_id, job.worker_id)}
+                | (set(morning_buyers) if paid_morning_care else set())
+            )]
+            if self_directed is not None else []
+        )
+        active_buyers = {person for job in jobs for person in (job.manager_id, job.worker_id)}
+        active_requests = [request for request in closing_requests
+                           if request.character_id in active_buyers]
+        closing_paid_flour = (
+            sum(request.owned_paid_flour for request in closing_requests)
+            if paid_morning_care else None
+        )
+        food_reserve_units = (
+            sum(request.owned_paid_flour for request in active_requests)
+            if household_food_reserve_days else 0
+        )
+        access = classify_food_access(
+            active_requests, protected_cash_minor=household_protected_cash_minor,
+        )
         if experience is not None:
             recorded_experiences+=experience.record_day(
                 world.world_id,day,world.simulation_time,
@@ -535,6 +573,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "postpayroll_flour_supply": postpayroll_flour,
                       "prework_capacity":prework_capacity,
                       "food_reserve_units":food_reserve_units,
+                      "opening_carried_paid_flour_units": opening_paid_flour,
+                      "closing_carried_paid_flour_units": closing_paid_flour,
+                      "prework_offer_decisions": prework_offer_decisions,
                       "household_access":access,
                       "skipped_extraction":skipped_extraction,
                       "personal_sleep_actions":care.slept,
@@ -608,6 +649,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "paid_food_world_time":paid_food_world_time,
         "paid_food_postmeal_rest":paid_food_postmeal_rest,
         "prework_paid_market":prework_paid_market,
+        "prework_flour_listing":prework_flour_listing,
         "postpayroll_paid_market":postpayroll_paid_market,
         "household_food_reserve_days":household_food_reserve_days,
         "household_protected_cash_minor":household_protected_cash_minor,
@@ -663,6 +705,7 @@ def main():
     parser.add_argument("--individual-recovery",action="store_true")
     parser.add_argument("--sequential-care",action="store_true")
     parser.add_argument("--paid-morning-care",action="store_true")
+    parser.add_argument("--prework-flour-listing", action="store_true")
     parser.add_argument("--paid-food-world-time",action="store_true")
     parser.add_argument("--paid-food-postmeal-rest",action="store_true")
     early_market = parser.add_mutually_exclusive_group()
@@ -714,6 +757,7 @@ def main():
         paid_food_world_time=args.paid_food_world_time,
         paid_food_postmeal_rest=args.paid_food_postmeal_rest,
         prework_paid_market=args.prework_paid_market,
+        prework_flour_listing=args.prework_flour_listing,
         postpayroll_paid_market=args.postpayroll_paid_market,
         household_food_reserve_days=args.household_food_reserve_days,
         household_protected_cash_minor=args.household_protected_cash_minor,

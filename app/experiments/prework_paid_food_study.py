@@ -24,7 +24,10 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
                          opening_flour_per_mill: int=0,
                          initial_price_minor: int=95,
                          include_postpayroll: bool=False,
-                         opening_wallet_minor: int=0) -> dict:
+                         opening_wallet_minor: int=0,
+                         prework_flour_listing: bool=False) -> dict:
+    if type(prework_flour_listing) is not bool:
+        raise ValueError("Prework flour listing must be boolean.")
     if type(opening_wallet_minor) is not int or not 0 <= opening_wallet_minor <= 125:
         raise ValueError("Opening wallet allocation must be 0–125 minor RUB.")
     if type(include_postpayroll) is not bool:
@@ -46,7 +49,8 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         community_meals_per_location=0,coordinated_labor_market=True,
         firm_cash_discipline=True, opening_flour_per_mill=opening_flour_per_mill,
         adaptive_flour_price_minor=initial_price_minor,
-        opening_wallet_minor=opening_wallet_minor)
+        opening_wallet_minor=opening_wallet_minor,
+        prework_flour_listing=prework_flour_listing)
     arms={}
     labels = ["afternoon_only", "prework_market"]
     if include_postpayroll:
@@ -112,6 +116,10 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
                 "new_offers":record["new_offers"],
                 "paid_purchases":record["paid_orders"],
                 "prework_purchases":record["prework_paid_orders"],
+                "prework_offer_decisions": record["prework_offer_decisions"],
+                "opening_carried_paid_flour_units": record["opening_carried_paid_flour_units"],
+                "paid_flour_consumed_units": record["flour_eaten"],
+                "closing_carried_paid_flour_units": record["closing_carried_paid_flour_units"],
             })
         morning_outcomes = Counter()
         no_local_with_world_offers = 0
@@ -128,6 +136,13 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
             "prework_market_outcomes": dict(morning_outcomes) if enabled else None,
             "no_local_offer_with_world_offers": no_local_with_world_offers if enabled else None,
             "daily_flour_supply":daily_supply,
+            "prework_offer_decisions": sum(d["prework_offer_decisions"] for d in daily_supply),
+            "carried_paid_flour_at_opening_unit_days": sum(
+                d["opening_carried_paid_flour_units"] for d in daily_supply
+            ),
+            "carried_paid_flour_at_close_unit_days": sum(
+                d["closing_carried_paid_flour_units"] for d in daily_supply
+            ),
             "work_completed":sum(d["work_completed"] for d in report["daily"]),
             "physiological_work_refusals":sum(d["work_refusal_physiology"] for d in report["daily"]),
             "paid_orders":paid,"prework_paid_orders":prework,
@@ -161,6 +176,7 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         "opening_flour_per_mill": opening_flour_per_mill,
         "initial_price_minor": initial_price_minor,
         "opening_wallet_minor": opening_wallet_minor,
+        "prework_flour_listing": prework_flour_listing,
         "intervention":"Only adds a voluntary purchase from preexisting locally listed food before work, sharing one daily purchase checkpoint.",
         "new_money_minor":0,"free_public_food_units":0,
         "afternoon_only":arms["afternoon_only"],

@@ -52,13 +52,13 @@ jobs:
         run: |
           python -m app.experiments.opening_flour_study \
             --output "${{ runner.temp }}/ace-opening-flour-${{ github.run_id }}-${{ github.run_attempt }}" \
-            --days "$STUDY_DAYS" --seed "$STUDY_SEED" --lower-price-minor 25 --include-postpayroll --opening-wallet-minor 95
+            --days "$STUDY_DAYS" --seed "$STUDY_SEED" --lower-price-minor 25 --include-postpayroll --opening-wallet-minor 95 --compare-early-listing
       - name: Repeat the matched study on seed 88
         if: github.event_name == 'pull_request'
         run: |
           python -m app.experiments.opening_flour_study \
             --output "${{ runner.temp }}/ace-opening-flour-seed88-${{ github.run_id }}-${{ github.run_attempt }}" \
-            --days 30 --seed 88 --lower-price-minor 25 --include-postpayroll --opening-wallet-minor 95
+            --days 30 --seed 88 --lower-price-minor 25 --include-postpayroll --opening-wallet-minor 95 --compare-early-listing
       - name: Archive audited comparison and raw authoritative simulation reports
         if: always()
         uses: actions/upload-artifact@v4
