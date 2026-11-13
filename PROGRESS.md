@@ -555,3 +555,9 @@ In the [matched seed-77 run](https://github.com/Blovikos/artificial-civilization
 ## 79. Opening retail flour and purchase timing
 
 The 30-day phase audit motivated a four-world experiment crossing a finite opening mill inventory with permission to buy before work. The opening treatment adds six physical flour units per mill to its baseline inventory. Managers retain ordinary listing decisions, residents spend their own cash, and public provisions remain at zero. The study reports matched differences in paid sales, meals, work and severe hunger, with raw reports for each world. [Specification](docs/specifications/OPENING_RETAIL_FLOUR_STUDY_V1.md).
+
+### Observed 30-day result (2026-11-13)
+
+In the [four seed-77 worlds](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43381405817), the twelve-unit opening endowment increased paid purchases and paid meals from 5 to 12 and completed work units from 6 to 11 under both shopping schedules. Physiological refusals fell from 84 to 59, severe-hunger person-days from 169 to 162, and hungry household purchase opportunities without a local offer from 170 to 60. Offer-free mornings fell from 30 to 1 across the world, but morning purchases remained zero. Both stocked worlds closed with ten flour units across organization and household holdings. The aggregate inventory and offer counts leave open whether a hungry resident could reach and afford flour in their own location before work. Observe those local barriers at the morning decision point before testing another intervention.
+
+The implementation passed [full and focused Python 3.11 and 3.12 Actions](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43381405837), along with the [physiology study](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43381405925) and [wage-food circulation study](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43381405859).
