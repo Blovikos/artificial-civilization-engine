@@ -542,3 +542,8 @@ The [real 30-day paired experiment #43375681844](https://github.com/Blovikos/art
 ## 77. Committed flour supply phase observability (PR CI pending)
 
 An observer-only audit captures physically committed enterprise flour and active stock-backed offers before morning work/purchases, after production/listing, and after actual household shopping. It separately reports unlisted unreserved stock and production reservations without counting listed goods twice. No character/organization identifiers, wallets, secret beliefs, or aggregate economic intelligence are passed to action providers. A real two-day no-public-meal regression and Python 3.11/3.12 GitHub Actions are the validation gate. This is a diagnostic response to the 30-day prework intervention's zero purchases, not a claim that missing offers alone caused the hunger/work trap. Specification: `docs/specifications/COMMITTED_FLOUR_SUPPLY_PHASES_V1.md`.
+
+
+## 78. Longitudinal flour availability timeline in matched real paid-food worlds (CI pending)
+
+The existing 30/60/90-day paired prework purchase experiment now exports per-day **before-prework, after-production/listing, and after-household-purchase** committed company flour and active market offer totals for both matched arms. It separately flags no physical food, unlisted free stock, morning offer gaps and later-only listing days. Every phase conserves physical stock and actual offer reservations; it neither changes anyone's choices nor broadcasts observer knowledge into providers. Python 3.11/3.12 full/fast tests and real dedicated Ubuntu 30-day paired run must finish before conclusions. See `docs/specifications/LONGITUDINAL_FLOUR_AVAILABILITY_V1.md`.
