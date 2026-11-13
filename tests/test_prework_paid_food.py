@@ -113,6 +113,21 @@ def test_real_matched_two_day_market_preserves_cash_material_and_no_free_food(tm
         assert arm["prework_paid_orders"]==sum(
             d["prework_paid_orders"] for d in raw["daily"])
         assert raw["prework_paid_market"]==(label=="prework_market")
+        assert len(arm["daily_flour_supply"])==2
+        assert set(arm["flour_supply_by_phase"])=={
+            "before_prework","after_listing","after_household_market"}
+        for d in arm["daily_flour_supply"]:
+            assert d["before_prework_stock"]>=d["before_prework_offered"]
+            assert d["after_listing_stock"]>=d["after_listing_offered"]
+            assert d["after_listing_stock"]>=d["after_listing_unlisted"]
+            assert d["after_household_stock"]>=d["after_household_offered"]
+        timing=result["timing_evidence"][label]
+        assert timing["days_with_no_prework_offer_but_later_listing"]==sum(
+            d["before_prework_offered"]==0 and d["after_listing_offered"]>0
+            for d in arm["daily_flour_supply"])
+        assert timing["days_with_stock_but_no_listing_after_work"]==sum(
+            d["after_listing_stock"]>0 and d["after_listing_offered"]==0
+            for d in arm["daily_flour_supply"])
         for day in raw["daily"]:
             assert 0<=day["prework_paid_orders"]<=day["paid_orders"]
     assert json.loads((out/"prework-paid-food-comparison.json").read_text(
