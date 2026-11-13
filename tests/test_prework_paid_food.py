@@ -54,10 +54,13 @@ def test_morning_purchase_only_spends_once_and_consumes_through_real_world_time(
     assert agent.run_morning_paid_meals(world.world_id,0,world.simulation_time,
         ["customer"],world=world)==0
     with store._connect() as c:
-        purchases=c.execute("""SELECT COUNT(*) AS n FROM enterprise_purchases
-            WHERE world_id=? AND buyer_character_id=?""",
-            (world.world_id,"customer")).fetchone()["n"]
-    assert purchases==1
+        from app.domain.enterprise import EnterprisePurchase
+        purchases=[
+            EnterprisePurchase.model_validate_json(row["purchase_json"])
+            for row in c.execute("""SELECT purchase_json FROM enterprise_purchases
+                WHERE world_id=?""",(world.world_id,)).fetchall()
+        ]
+    assert sum(x.buyer_character_id=="customer" for x in purchases)==1
 
 
 def test_crash_replay_after_real_purchase_restores_checkpoint_without_second_payment(tmp_path):
