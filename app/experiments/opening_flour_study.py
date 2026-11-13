@@ -1,0 +1,100 @@
+"""Separate opening retail supply from permission to shop before work."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from app.experiments.prework_paid_food_study import compare_prework_food
+
+
+def compare_opening_flour(
+    *, output: Path, seed: int = 77, days: int = 30, flour_per_mill: int = 6,
+) -> dict:
+    if type(flour_per_mill) is not int or not 1 <= flour_per_mill <= 12:
+        raise ValueError("The stock arm requires 1–12 opening flour units per mill.")
+    if output.exists():
+        raise FileExistsError("Never overwrite a previous opening flour experiment.")
+
+    studies = {
+        label: compare_prework_food(
+            output=output / label, seed=seed, days=days, opening_flour_per_mill=units,
+        )
+        for label, units in (("empty", 0), ("stocked", flour_per_mill))
+    }
+    arms = ("afternoon_only", "prework_market")
+    empty, stocked = studies["empty"], studies["stocked"]
+    matched_opening_cash = {
+        study[arm]["opening_world_cash_minor"]
+        for study in studies.values() for arm in arms
+    }
+    stocked_opening = {stocked[arm]["opening_flour_units"] for arm in arms}
+    if (
+        len(matched_opening_cash) != 1
+        or stocked_opening != {2 * flour_per_mill}
+        or any(empty[arm]["opening_flour_units"] for arm in arms)
+    ):
+        raise AssertionError("Opening flour and cash do not match the study design.")
+
+    metric_names = (*empty["differences"], "paid_flour_consumed_units")
+    metrics = (
+        "opening_flour_units", "closing_flour_units", *metric_names,
+    )
+    summary = {
+        "protocol": "ACE opening flour and purchase timing factorial study v1",
+        "seed": seed,
+        "days": days,
+        "opening_flour_per_mill": flour_per_mill,
+        "new_money_minor": 0,
+        "free_public_food_units": 0,
+        "arms": {
+            label: {
+                arm: {
+                    **{metric: study[arm][metric] for metric in metrics},
+                    "offer_free_mornings": study[arm]["flour_supply_by_phase"][
+                        "before_prework"
+                    ]["days_without_active_offer"],
+                }
+                for arm in arms
+            }
+            for label, study in studies.items()
+        },
+        "stocked_minus_empty": {
+            arm: {
+                metric: stocked[arm][metric] - empty[arm][metric]
+                for metric in metric_names
+            }
+            for arm in arms
+        },
+        "prework_minus_afternoon": {
+            label: {
+                metric: study["prework_market"][metric] - study["afternoon_only"][metric]
+                for metric in metric_names
+            }
+            for label, study in studies.items()
+        },
+        "matched_reports": {
+            label: f"{label}/prework-paid-food-comparison.json" for label in studies
+        },
+    }
+    (output / "opening-flour-comparison.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
+    )
+    return summary
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--days", type=int, choices=(30, 60, 90), default=30)
+    parser.add_argument("--seed", type=int, default=77)
+    parser.add_argument("--flour-per-mill", type=int, default=6)
+    args = parser.parse_args()
+    print(json.dumps(compare_opening_flour(
+        output=args.output, seed=args.seed, days=args.days,
+        flour_per_mill=args.flour_per_mill,
+    ), indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

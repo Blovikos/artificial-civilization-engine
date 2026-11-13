@@ -17,6 +17,7 @@ from app.experiments.fortnight_market import _material_inventory
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.enterprise import EnterpriseEngine
 from app.simulation.household_market import HouseholdDemandMarket
+from app.simulation.organizations import OrganizationEngine
 from app.simulation.economic_bottleneck_audit import classify_food_access, summarize_access_days
 from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
@@ -58,6 +59,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     household_food_reserve_days: int=0,
                     household_protected_cash_minor: int=0,
                     adaptive_initial_price_minor: int=95,
+                    opening_flour_per_mill: int=0,
                     enterprise_provider=None,
                     resident_provider=None,
                     firm_cash_discipline: bool=False,
@@ -131,6 +133,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         raise ValueError("Individual household option must be boolean.")
     if type(adaptive) is not bool:
         raise ValueError("Adaptive option must be boolean.")
+    if (type(opening_flour_per_mill) is not int
+            or not 0 <= opening_flour_per_mill <= 12
+            or (opening_flour_per_mill and not adaptive)):
+        raise ValueError("Opening flour requires adaptive mode and 0–12 units per mill.")
     if output.exists():
         raise FileExistsError("Experiment cannot overwrite existing output.")
     output.mkdir(parents=True)
@@ -213,6 +219,15 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             source=natural.create_source(world.world_id,location,resource.resource_type,
                 resource.unit,capacity=6,initial_quantity=2,regeneration_per_day=regeneration_per_day)
             sources.append((job,source.source_id))
+    if opening_flour_per_mill:
+        organizations_engine = OrganizationEngine(store)
+        for job in jobs:
+            if job.recipe.output_resource_type == "flour":
+                organizations_engine.issue_resource(
+                    job.organization_id, job.manager_id, job.facility_id,
+                    "flour", "Opening retail flour", opening_flour_per_mill,
+                    "units", "renewable_trial_opening_flour", world.simulation_time,
+                )
     market=EnterpriseEngine(store)
     firm_history=FirmCashHistory(store) if firm_cash_discipline else None
     firm_closes=[]
@@ -497,6 +512,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
         "adaptive_initial_price_minor":adaptive_initial_price_minor,
+        "opening_flour_per_mill": opening_flour_per_mill,
         "firm_cash_discipline":firm_cash_discipline,
         "firm_crisis_management":firm_crisis_management,
         "firm_crisis_actions":crisis_actions,

@@ -551,3 +551,7 @@ The existing 30/60/90-day paired prework purchase experiment now exports per-day
 ### Observed 30-day result (2026-11-13)
 
 In the [matched seed-77 run](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43380341042), neither arm had company flour before work or after household shopping on any of the 30 days. On days 1–5, one flour unit per day was listed after work and sold that day. On the other 25 days, no company flour was present after work. No phase recorded unlisted free stock. The morning market had no available stock to trade. These observations support testing a finite opening inventory of physical retail flour while keeping public provisions at zero and cash, wages, and voluntary decisions paired. The audited implementation passed [full and focused Python 3.11/3.12 Actions](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43380340961).
+
+## 79. Opening retail flour and purchase timing
+
+The 30-day phase audit motivated a four-world experiment crossing a finite opening mill inventory with permission to buy before work. The opening treatment adds six physical flour units per mill to its baseline inventory. Managers retain ordinary listing decisions, residents spend their own cash, and public provisions remain at zero. The study reports matched differences in paid sales, meals, work and severe hunger, with raw reports for each world. [Specification](docs/specifications/OPENING_RETAIL_FLOUR_STUDY_V1.md).
