@@ -53,7 +53,46 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
             raise AssertionError("Morning and afternoon receipts double counted.")
         reach=report["wage_food_circulation"][
             "purchase_opportunity_person_days_by_barrier"]
+        supply=report["flour_supply_phase_summary"]["phases"]
+        phase_days={}
+        for phase in ("before_prework","after_listing","after_household_market"):
+            summary=supply[phase]
+            if (summary["days_without_active_offer"]>days or
+                summary["days_with_unlisted_free_stock"]>days):
+                raise AssertionError("Invalid daily flour listing timeline.")
+            phase_days[phase]={
+                "days_without_active_offer":summary["days_without_active_offer"],
+                "days_with_unlisted_free_stock":summary["days_with_unlisted_free_stock"],
+                "active_offer_unit_days":summary["total_observed_active_offer_unit_days"],
+                "physical_stock_unit_days":summary["total_observed_physical_unit_days"],
+            }
+        daily_supply=[]
+        for record in report["daily"]:
+            observed=record["flour_supply_phases"]
+            before=observed["before_prework"]
+            listed=observed["after_listing"]
+            end=observed["after_household_market"]
+            for stage in (before,listed,end):
+                if (stage["active_offer_units"]+stage["unlisted_unreserved_units"]
+                    +stage["production_reserved_units"]>stage["physical_units"]):
+                    raise AssertionError("Flour reservations exceed physical inventory.")
+            daily_supply.append({
+                "day":record["day"],
+                "before_prework_stock":before["physical_units"],
+                "before_prework_offered":before["active_offer_units"],
+                "after_listing_stock":listed["physical_units"],
+                "after_listing_offered":listed["active_offer_units"],
+                "after_listing_unlisted":listed["unlisted_unreserved_units"],
+                "after_household_offered":end["active_offer_units"],
+                "after_household_stock":end["physical_units"],
+                "completed_work_units":record["work_completed"],
+                "new_offers":record["new_offers"],
+                "paid_purchases":record["paid_orders"],
+                "prework_purchases":record["prework_paid_orders"],
+            })
         arms[label]={
+            "flour_supply_by_phase":phase_days,
+            "daily_flour_supply":daily_supply,
             "work_completed":sum(d["work_completed"] for d in report["daily"]),
             "physiological_work_refusals":sum(d["work_refusal_physiology"] for d in report["daily"]),
             "paid_orders":paid,"prework_paid_orders":prework,
@@ -82,12 +121,28 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         "afternoon_only":arms["afternoon_only"],
         "prework_market":arms["prework_market"],
         "differences":{key:arms["prework_market"][key]-arms["afternoon_only"][key] for key in _METRICS},
+        "timing_evidence":{
+            label:{
+                "days_with_no_prework_offer_but_later_listing":sum(
+                    d["before_prework_offered"]==0 and d["after_listing_offered"]>0
+                    for d in arm["daily_flour_supply"]),
+                "days_with_unlisted_stock_after_listing":sum(
+                    d["after_listing_unlisted"]>0 for d in arm["daily_flour_supply"]),
+                "days_with_stock_but_no_listing_after_work":sum(
+                    d["after_listing_stock"]>0 and d["after_listing_offered"]==0
+                    for d in arm["daily_flour_supply"]),
+                "days_with_no_physical_company_flour_after_work":sum(
+                    d["after_listing_stock"]==0 for d in arm["daily_flour_supply"]),
+            } for label,arm in arms.items()
+        },
         "limitations":[
             "Morning food must already be offered locally and be affordable with the buyer's actual wallet.",
             "A purchase is voluntary and consumes real existing seller stock, not a free worker ration.",
             "One daily purchase is shared between the morning and afternoon markets.",
             "Absence of available goods can make the intervention inoperative; that is an empirical result.",
             "One seed and horizon do not guarantee crisis escape or prove universal policy effectiveness.",
+            "Aggregated available flour is not necessarily local or affordable to a particular buyer.",
+            "These snapshots do not prove the cause of work refusals or purchases.",
         ],
     }
     (output/"prework-paid-food-comparison.json").write_text(
