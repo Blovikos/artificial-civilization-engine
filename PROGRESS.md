@@ -565,3 +565,9 @@ The implementation passed [full and focused Python 3.11 and 3.12 Actions](https:
 ## 80. Morning purchase barriers and stocked price sensitivity
 
 Morning market decisions now record aggregate outcomes at each resident's actual turn. The study distinguishes insufficient hunger, personally owned food, absent local offers, insufficient cash, provider decisions and rejected settlements. Each day's outcomes reconcile with scheduled buyers and actual new purchases. A stocked lower-quote comparison holds opening food, cash, ecology and work rules fixed and varies the scenario's initial asking price. The 30-day Actions study runs six matched worlds for each of seeds 77 and 88. See the [study specification](docs/specifications/OPENING_RETAIL_FLOUR_STUDY_V1.md).
+
+### Observed 30-day result (2026-11-13)
+
+In the [two six-world studies](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43383497497), the stocked 95-minor-RUB prework arm recorded 104 unaffordable local offers, 64 absent local offers and 12 already-owned paid meals per 180 resident mornings on both seeds. Of the 64 local gaps, 58 occurred on days with offers somewhere in the world before shopping. Across both seeds and both schedules, a 25-minor-RUB starting quote increased paid sales from 12 to 15 and reduced severe-hunger person-days from 162 to 159. Completed work fell from 11 to 10 and realized flour revenue from 1,140 to 375 minor RUB. Morning purchases remained zero, while local gaps increased as goods sold sooner. These are results of the observed runs. UUID-based tie breaks can produce small variations on reruns with the same seed.
+
+The next experiment should distinguish an empty wallet from a positive balance below the asking price, then test a matched change to the timing of genuine earned wages. Local availability remains a separate constraint, and low prices can change seller receipts and the timing of stock depletion.
