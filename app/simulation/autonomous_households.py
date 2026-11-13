@@ -7,7 +7,7 @@ from __future__ import annotations
 from uuid import uuid5, NAMESPACE_URL
 from app.domain.models import ActionProposal, WorldState
 from app.simulation.engine import SimulationEngine
-from typing import Literal, Protocol
+from typing import Callable, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.enterprise import EnterpriseOffer
@@ -144,7 +144,8 @@ class AutonomousHouseholdScheduler:
             owned_paid_flour=owned,opportunity=opportunity,offers=[o for o in offers if o.resource_type=="flour"])
 
     def run_prework_paid_market(self,world_id: str,day: int,at,
-                                buyers: list[str]) -> DemandOutcome:
+                                buyers: list[str], *,
+                                observe: Callable[[str], None] | None = None) -> DemandOutcome:
         """Voluntary *real* local purchase before work, from existing stock.
 
         This shares the day's single-purchase checkpoint and idempotency key
@@ -154,6 +155,7 @@ class AutonomousHouseholdScheduler:
         """
         if type(day) is not int or day<0 or len(buyers)!=len(set(buyers)):
             raise ValueError("Invalid prework market day or duplicate residents.")
+        record = observe if observe is not None else lambda outcome: None
         bought=units=spent=0
         for cid in sorted(buyers):
             key=f"household-choice:{world_id}:{cid}:{day}"
@@ -165,6 +167,7 @@ class AutonomousHouseholdScheduler:
                     WHERE world_id=? AND idempotency_key=?""",
                     (world_id,key)).fetchone()
             if old:
+                record("already_checkpointed")
                 continue
             if prior:
                 # Crash may follow a committed purchase but precede the
@@ -177,28 +180,42 @@ class AutonomousHouseholdScheduler:
                     c.execute("BEGIN IMMEDIATE")
                     c.execute("""INSERT OR IGNORE INTO household_choice_outcomes
                         VALUES(?,?,?,?,?)""",(world_id,cid,day,"bought",purchase.offer_id))
+                record("recovered_purchase")
                 continue
             request=self._request(world_id,cid,day)
-            if request.owned_paid_flour>0 or request.hunger<0.4:
+            if request.hunger<0.4:
+                record("not_hungry")
+                continue
+            if request.owned_paid_flour>0:
+                record("already_owned_paid_food")
                 continue
             # Do not spend a model call or log a fabricated refusal when
             # the individual's true local view contains no affordable food.
-            eligible=tuple(o for o in request.offers
+            local=tuple(o for o in request.offers
                 if o.location_id==request.location_id
                 and o.resource_type=="flour" and o.unit=="units"
-                and o.remaining_quantity>0
-                and o.unit_price_minor<=request.wallet_minor)
+                and o.remaining_quantity>0)
+            if not local:
+                record("no_local_flour_offer")
+                continue
+            eligible=tuple(o for o in local if o.unit_price_minor<=request.wallet_minor)
             if not eligible:
+                record("unaffordable_local_flour")
                 continue
             choice=HouseholdChoice.model_validate(self.provider.decide(request))
             offer=next((o for o in eligible if o.offer_id==choice.offer_id),None)
-            if choice.action!="buy" or offer is None:
+            if choice.action!="buy":
+                record("provider_did_not_buy")
+                continue
+            if offer is None:
+                record("provider_selected_ineligible_offer")
                 continue
             try:
                 purchase=self.market.purchase(offer.offer_id,cid,1,at,key)
             except EnterpriseError:
                 # The market remains the source of truth if another buyer
                 # acquired the last unit first. Afternoon decisions remain open.
+                record("market_rejected")
                 continue
             with self.store._connect() as c:
                 c.execute("BEGIN IMMEDIATE")
@@ -207,6 +224,7 @@ class AutonomousHouseholdScheduler:
             bought+=1
             units+=purchase.quantity
             spent+=purchase.amount_minor
+            record("bought")
         return DemandOutcome(fulfilled=bought,units=units,
                              spent_minor=spent,unfulfilled=0)
 

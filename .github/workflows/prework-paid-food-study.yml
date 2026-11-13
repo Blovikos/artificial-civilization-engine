@@ -45,14 +45,20 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install offline economy
         run: python -m pip install -e ".[dev]"
-      - name: Compare opening flour and purchase timing in four real economies
+      - name: Compare morning barriers, opening flour and lower quotes
         env:
           STUDY_DAYS: ${{ inputs.days || '30' }}
           STUDY_SEED: ${{ inputs.seed || '77' }}
         run: |
           python -m app.experiments.opening_flour_study \
             --output "${{ runner.temp }}/ace-opening-flour-${{ github.run_id }}-${{ github.run_attempt }}" \
-            --days "$STUDY_DAYS" --seed "$STUDY_SEED"
+            --days "$STUDY_DAYS" --seed "$STUDY_SEED" --lower-price-minor 25
+      - name: Repeat the matched study on seed 88
+        if: github.event_name == 'pull_request'
+        run: |
+          python -m app.experiments.opening_flour_study \
+            --output "${{ runner.temp }}/ace-opening-flour-seed88-${{ github.run_id }}-${{ github.run_attempt }}" \
+            --days 30 --seed 88 --lower-price-minor 25
       - name: Archive audited comparison and raw authoritative simulation reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -72,5 +78,16 @@ jobs:
             ${{ runner.temp }}/ace-opening-flour-${{ github.run_id }}-${{ github.run_attempt }}/opening-flour-comparison.json
             ${{ runner.temp }}/ace-opening-flour-${{ github.run_id }}-${{ github.run_attempt }}/*/prework-paid-food-comparison.json
             ${{ runner.temp }}/ace-opening-flour-${{ github.run_id }}-${{ github.run_attempt }}/*/*/renewable-report.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Archive seed 88 matched study
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: opening-flour-seed88-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ace-opening-flour-seed88-${{ github.run_id }}-${{ github.run_attempt }}/opening-flour-comparison.json
+            ${{ runner.temp }}/ace-opening-flour-seed88-${{ github.run_id }}-${{ github.run_attempt }}/*/prework-paid-food-comparison.json
+            ${{ runner.temp }}/ace-opening-flour-seed88-${{ github.run_id }}-${{ github.run_attempt }}/*/*/renewable-report.json
           if-no-files-found: error
           retention-days: 14

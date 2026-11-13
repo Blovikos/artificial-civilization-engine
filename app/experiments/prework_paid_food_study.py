@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from pathlib import Path
 
 from app.experiments.renewable_economy import renewable_trial
@@ -20,7 +21,10 @@ _METRICS=("work_completed","physiological_work_refusals","paid_orders",
 
 def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
                          initial_fatigue: bool=True,
-                         opening_flour_per_mill: int=0) -> dict:
+                         opening_flour_per_mill: int=0,
+                         initial_price_minor: int=95) -> dict:
+    if type(initial_price_minor) is not int or not 1 <= initial_price_minor <= 125:
+        raise ValueError("Initial flour quote must be 1–125 minor RUB.")
     if type(opening_flour_per_mill) is not int or not 0 <= opening_flour_per_mill <= 12:
         raise ValueError("Opening flour must be 0–12 units per mill.")
     if type(seed) is not int or type(days) is not int or not 2<=days<=90 or type(initial_fatigue) is not bool:
@@ -34,7 +38,8 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         paid_morning_care=True,paid_food_world_time=True,
         initial_fatigue=initial_fatigue,finite_community_food=True,
         community_meals_per_location=0,coordinated_labor_market=True,
-        firm_cash_discipline=True, opening_flour_per_mill=opening_flour_per_mill)
+        firm_cash_discipline=True, opening_flour_per_mill=opening_flour_per_mill,
+        adaptive_flour_price_minor=initial_price_minor)
     arms={}
     for label,enabled in (("afternoon_only",False),("prework_market",True)):
         report=renewable_trial(output=output/label,
@@ -93,8 +98,18 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
                 "paid_purchases":record["paid_orders"],
                 "prework_purchases":record["prework_paid_orders"],
             })
+        morning_outcomes = Counter()
+        no_local_with_world_offers = 0
+        for day in report["daily"]:
+            outcomes = day["prework_market_outcomes"]
+            if outcomes is not None:
+                morning_outcomes.update(outcomes)
+                if day["flour_supply_phases"]["before_prework"]["active_offer_units"]:
+                    no_local_with_world_offers += outcomes.get("no_local_flour_offer", 0)
         arms[label]={
             "flour_supply_by_phase":phase_days,
+            "prework_market_outcomes": dict(morning_outcomes) if enabled else None,
+            "no_local_offer_with_world_offers": no_local_with_world_offers if enabled else None,
             "daily_flour_supply":daily_supply,
             "work_completed":sum(d["work_completed"] for d in report["daily"]),
             "physiological_work_refusals":sum(d["work_refusal_physiology"] for d in report["daily"]),
@@ -124,6 +139,7 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         "protocol":"ACE voluntary real prework food purchase trial v1",
         "seed":seed,"days":days,"initial_fatigue":initial_fatigue,
         "opening_flour_per_mill": opening_flour_per_mill,
+        "initial_price_minor": initial_price_minor,
         "intervention":"Only adds a voluntary purchase from preexisting locally listed food before work, sharing one daily purchase checkpoint.",
         "new_money_minor":0,"free_public_food_units":0,
         "afternoon_only":arms["afternoon_only"],

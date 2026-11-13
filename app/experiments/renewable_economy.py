@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from datetime import timedelta
 from pathlib import Path
 
@@ -60,6 +61,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     household_protected_cash_minor: int=0,
                     adaptive_initial_price_minor: int=95,
                     opening_flour_per_mill: int=0,
+                    adaptive_flour_price_minor: int | None=None,
                     enterprise_provider=None,
                     resident_provider=None,
                     firm_cash_discipline: bool=False,
@@ -133,6 +135,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         raise ValueError("Individual household option must be boolean.")
     if type(adaptive) is not bool:
         raise ValueError("Adaptive option must be boolean.")
+    if adaptive_flour_price_minor is not None and (
+        type(adaptive_flour_price_minor) is not int
+        or not 1 <= adaptive_flour_price_minor <= 125
+        or not adaptive or enterprise_provider is not None
+    ):
+        raise ValueError("A flour quote requires built-in adaptive mode and 1–125 minor RUB.")
     if (type(opening_flour_per_mill) is not int
             or not 0 <= opening_flour_per_mill <= 12
             or (opening_flour_per_mill and not adaptive)):
@@ -300,11 +308,18 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         # immediately cancels the nutritional relief before the work choice.
         before_prework_flour=flour_supply_snapshot(store,world.world_id)
         paid_food_step_started_at=world.simulation_time
+        prework_outcomes: Counter[str] = Counter()
+        morning_buyers = sorted({job.worker_id for job in jobs} |
+                                {job.manager_id for job in jobs})
         prework_purchases=(self_directed.run_prework_paid_market(
             world.world_id,day,world.simulation_time,
-            sorted({job.worker_id for job in jobs} |
-                   {job.manager_id for job in jobs}))
+            morning_buyers, observe=lambda outcome: prework_outcomes.update((outcome,)))
             if prework_paid_market else None)
+        if prework_purchases is not None and (
+            sum(prework_outcomes.values()) != len(morning_buyers)
+            or prework_outcomes["bought"] != prework_purchases.fulfilled
+        ):
+            raise AssertionError("Prework decisions must reconcile with household outcomes.")
         if paid_morning_care:
             paid_morning_meals=self_directed.run_morning_paid_meals(
                 world.world_id,day,world.simulation_time,
@@ -364,15 +379,21 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         rejected_offers=0
         for job in jobs:
             if adaptive:
+                initial_quote = (
+                    adaptive_flour_price_minor
+                    if job.recipe.output_resource_type == "flour"
+                    and adaptive_flour_price_minor is not None
+                    else adaptive_initial_price_minor
+                )
                 provider=(enterprise_provider if enterprise_provider is not None else
                     OwnFirmRecoveryProvider(firm_history,world.world_id,
-                        job.recipe.output_resource_type,adaptive_initial_price_minor)
+                        job.recipe.output_resource_type,initial_quote)
                     if firm_crisis_management else
                     OwnCashAdaptiveProvider(firm_history,world.world_id,
-                        job.recipe.output_resource_type,adaptive_initial_price_minor)
+                        job.recipe.output_resource_type,initial_quote)
                     if firm_history is not None else
                     AdaptiveEnterpriseProvider(job.recipe.output_resource_type,
-                        initial_price_minor=adaptive_initial_price_minor))
+                        initial_price_minor=initial_quote))
                 try:
                     result=market.decide(job.organization_id,job.manager_id,
                         next(p.body.location_id for p in persons if p.character_id==job.manager_id),
@@ -470,6 +491,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                            "after_listing":after_listing_flour,
                            "after_household_market":after_household_flour},
                       "purchase_reachability":purchase_reachability,
+                      "prework_market_outcomes": dict(prework_outcomes) if prework_paid_market else None,
                       "prework_capacity":prework_capacity,
                       "food_reserve_units":food_reserve_units,
                       "household_access":access,
@@ -512,6 +534,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
         "adaptive_initial_price_minor":adaptive_initial_price_minor,
+        "adaptive_flour_price_minor":adaptive_flour_price_minor,
         "opening_flour_per_mill": opening_flour_per_mill,
         "firm_cash_discipline":firm_cash_discipline,
         "firm_crisis_management":firm_crisis_management,
