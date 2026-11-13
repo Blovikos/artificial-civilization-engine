@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from app.experiments.opening_flour_study import compare_opening_flour
 from app.experiments.prework_paid_food_study import compare_prework_food
 from app.experiments.renewable_economy import renewable_trial
 from app.simulation.autonomous_households import AutonomousHouseholdScheduler
@@ -150,3 +151,41 @@ def test_prework_requires_authoritative_timed_morning_care(tmp_path):
     with pytest.raises(ValueError,match="Prework paid market"):
         renewable_trial(output=path,days=2,prework_paid_market=True)
     assert not path.exists()
+
+
+def test_opening_flour_is_finite_local_retail_stock_in_a_matched_study(tmp_path):
+    out = tmp_path / "opening-flour"
+    study = compare_opening_flour(output=out, days=2, flour_per_mill=6)
+    assert study["new_money_minor"] == study["free_public_food_units"] == 0
+    for timing in ("afternoon_only", "prework_market"):
+        assert study["arms"]["empty"][timing]["opening_flour_units"] == 0
+        assert study["arms"]["stocked"][timing]["opening_flour_units"] == 12
+        empty = study["arms"]["empty"][timing]
+        stocked = study["arms"]["stocked"][timing]
+        assert study["stocked_minus_empty"][timing]["paid_orders"] == (
+            stocked["paid_orders"] - empty["paid_orders"]
+        )
+        raw = json.loads(
+            (out / "stocked" / timing / "renewable-report.json").read_text(encoding="utf-8")
+        )
+        assert raw["money_conserved"]
+        assert raw["funding_during_run_minor"] == 0
+        assert not any(raw["closing_public_provisions"].values())
+        assert raw["daily"][0]["flour_supply_phases"]["before_prework"]["active_offer_units"] == 0
+        assert raw["daily"][0]["flour_supply_phases"]["after_listing"]["active_offer_units"] > 0
+        assert raw["closing_materials"].get("flour:units", 0) == (
+            12 + raw["production_delta_by_type"].get("flour:units", 0)
+            - raw["consumed_by_type"].get("flour:units", 0)
+        )
+
+    with pytest.raises(FileExistsError):
+        compare_opening_flour(output=out, days=2)
+
+
+def test_invalid_opening_flour_cannot_create_an_experiment(tmp_path):
+    out = tmp_path / "invalid"
+    with pytest.raises(ValueError, match="Opening flour"):
+        renewable_trial(output=out, days=2, opening_flour_per_mill=1)
+    with pytest.raises(ValueError, match="stock arm"):
+        compare_opening_flour(output=out, days=2, flour_per_mill=True)
+    assert not out.exists()

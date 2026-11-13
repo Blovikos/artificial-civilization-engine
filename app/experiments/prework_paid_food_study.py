@@ -19,7 +19,10 @@ _METRICS=("work_completed","physiological_work_refusals","paid_orders",
 
 
 def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
-                         initial_fatigue: bool=True) -> dict:
+                         initial_fatigue: bool=True,
+                         opening_flour_per_mill: int=0) -> dict:
+    if type(opening_flour_per_mill) is not int or not 0 <= opening_flour_per_mill <= 12:
+        raise ValueError("Opening flour must be 0–12 units per mill.")
     if type(seed) is not int or type(days) is not int or not 2<=days<=90 or type(initial_fatigue) is not bool:
         raise ValueError("Prework study needs integer seed, 2-90 days and boolean fatigue.")
     if output.exists():
@@ -31,7 +34,7 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         paid_morning_care=True,paid_food_world_time=True,
         initial_fatigue=initial_fatigue,finite_community_food=True,
         community_meals_per_location=0,coordinated_labor_market=True,
-        firm_cash_discipline=True)
+        firm_cash_discipline=True, opening_flour_per_mill=opening_flour_per_mill)
     arms={}
     for label,enabled in (("afternoon_only",False),("prework_market",True)):
         report=renewable_trial(output=output/label,
@@ -101,6 +104,10 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
             "no_local_flour_offer_person_days":reach["no_local_flour_offer"],
             "affordable_local_flour_person_days":reach["affordable_local_flour"],
             "paid_revenue_minor":revenue,
+            "opening_flour_units": report["opening_materials"].get("flour:units", 0),
+            "closing_flour_units": report["closing_materials"].get("flour:units", 0),
+            "paid_flour_consumed_units": report["consumed_by_type"].get("flour:units", 0),
+            "opening_world_cash_minor": report["opening_world_cash_minor"],
             "closing_treasury_minor":sum(
                 b["treasury_balance_minor"] for b in report["enterprise_cash_bridges"]),
             "daily":[{
@@ -116,6 +123,7 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
     comparison={
         "protocol":"ACE voluntary real prework food purchase trial v1",
         "seed":seed,"days":days,"initial_fatigue":initial_fatigue,
+        "opening_flour_per_mill": opening_flour_per_mill,
         "intervention":"Only adds a voluntary purchase from preexisting locally listed food before work, sharing one daily purchase checkpoint.",
         "new_money_minor":0,"free_public_food_units":0,
         "afternoon_only":arms["afternoon_only"],
