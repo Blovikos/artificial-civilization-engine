@@ -53,7 +53,6 @@ def test_committed_wages_change_private_day_plan_but_never_physical_authority(tm
     restarted = PrivateLivelihoodPlanner(SQLiteStore(tmp_path / "enterprise.sqlite3"), world.world_id)
     assert restarted.plan_for(worker.character_id, 1) == day1
     assert restarted.plan_for(worker.character_id, 4).focus == "none"
-    assert PrivateLivelihoodPlanner(store, "unrelated-world").plan_for if False else True
     with pytest.raises(ValueError, match="existing world resident"):
         restarted.plan_for("unknown", 1)
 
