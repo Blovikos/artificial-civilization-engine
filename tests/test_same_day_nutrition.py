@@ -90,6 +90,7 @@ def test_voluntary_refusal_and_prior_morning_meal_prevent_double_food(tmp_path):
 
     # On a fresh world, purchasing food before the morning action means the
     # authoritative morning meal consumes the only daily allowance.
+    (tmp_path/"another").mkdir()
     other=scenario(tmp_path/"another")
     store2,world2,at2,people,economy,system,wallet,orgs,seller,buyer,sfac,bfac,goods,market=other
     item=orgs.issue_resource(seller.organization_id,"seller",sfac.facility_id,
