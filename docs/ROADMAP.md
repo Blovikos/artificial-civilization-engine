@@ -1,6 +1,6 @@
 # Artificial Civilization Engine roadmap
 
-**Status reviewed on 2026-11-17** against the current implementation branch, based on [main at a84a66d](https://github.com/Blovikos/artificial-civilization-engine/commit/a84a66d95fc42ff999c7dd0745d22752e6ae227c).
+**Status reviewed on 2026-11-17** against [main at 49d303f](https://github.com/Blovikos/artificial-civilization-engine/commit/49d303f36ef9d9aef3ad4b45f210f5e4f960dec9).
 
 ACE is a persistent simulation of people and their societies. An inhabitant's body, memories, beliefs, goals, emotions, and relationships should shape their choices over time. The developer sets initial conditions and rules. Inhabitants' actions and interactions determine what happens next. The [product charter](PRODUCT_CHARTER.md) describes the full ambition, the [architecture](ARCHITECTURE.md) defines system boundaries, and [PROGRESS.md](../PROGRESS.md) records implementation history.
 
