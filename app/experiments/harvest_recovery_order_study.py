@@ -1,4 +1,4 @@
-"""Observe real local harvest barriers and test a bounded recovery ordering.
+"""Observe real local harvest barriers and test real scheduling and stock buffers.
 
 The worker-first intervention changes only the sequence of voluntary care
 opportunities. Each chosen sleep still advances the real world and everyone.
@@ -24,7 +24,11 @@ def compare_harvest_recovery_order(
         raise FileExistsError("Experiment cannot overwrite existing worlds.")
 
     arms = {}
-    for name, care_order in (("sorted", "sorted"), ("workers_first", "workers-first")):
+    for name, care_order, batches in (
+        ("sorted", "sorted", 1),
+        ("workers_first", "workers-first", 1),
+        ("buffered_local_supply", "sorted", 2),
+    ):
         report = renewable_trial(
             output=output / name, seed=seed, days=days, adaptive=True,
             regeneration_per_day=1, initial_fatigue=initial_fatigue,
@@ -37,7 +41,7 @@ def compare_harvest_recovery_order(
             opening_wallet_minor=95, adaptive_flour_price_minor=25,
             prework_flour_listing=True, keep_afternoon_flour_listing=True,
             afternoon_fresh_flour_only=True, harvest_feasibility_audit=True,
-            recovery_order=care_order,
+            recovery_order=care_order, harvest_reserve_batches=batches,
         )
         if not report["money_conserved"] or report["funding_during_run_minor"]:
             raise AssertionError("Experimental care sequence created money.")
@@ -82,6 +86,10 @@ def compare_harvest_recovery_order(
         "arms": arms,
         "workers_first_minus_sorted": {
             metric: arms["workers_first"][metric] - arms["sorted"][metric]
+            for metric in measured
+        },
+        "buffered_local_supply_minus_sorted": {
+            metric: arms["buffered_local_supply"][metric] - arms["sorted"][metric]
             for metric in measured
         },
     }
