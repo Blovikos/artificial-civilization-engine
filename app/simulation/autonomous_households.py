@@ -259,7 +259,7 @@ class AutonomousHouseholdScheduler:
                              spent_minor=spent,unfulfilled=0)
 
     def run_morning_paid_meals(self,world_id: str,day: int,at,buyers: list[str],*,
-                               world: WorldState | None=None) -> int:
+                               world: WorldState | None=None, clock_audit=None) -> int:
         """Voluntary paid food, with causal action replay and durable checkpoints."""
         if type(day) is not int or day<0 or len(buyers)!=len(set(buyers)):
             raise ValueError('Invalid private morning meal participants.')
@@ -302,12 +302,19 @@ class AutonomousHouseholdScheduler:
                             FROM character_snapshots WHERE world_id=? ORDER BY character_id''',
                             (world_id,)).fetchall()]
                     everyone=[self.store.load_character(person_id) for person_id in ids]
+                    before = clock_audit.snapshot() if clock_audit is not None else None
+                    started_at = world.simulation_time
                     result=self.engine.step(world,actor,proposal=ActionProposal(
                         action_id=action_id,
                         world_id=world_id,actor_character_id=cid,
                         action_type='eat_owned_flour',parameters={'local_day':day},
                         rationale='Individually chose verified owned paid food.',
                         proposed_at=world.simulation_time),world_characters=everyone)
+                    if clock_audit is not None:
+                        clock_audit.record(action_id=action_id,stage='morning_paid_meal',
+                            actor_id=cid,started_at=started_at,
+                            completed_at=world.simulation_time,before=before,
+                            accepted=bool(result.result.accepted))
                     consumed=bool(result.result.accepted)
                 eaten+=int(consumed)
             with self.store._connect() as c:
@@ -319,7 +326,7 @@ class AutonomousHouseholdScheduler:
 
 
     def run_afternoon_paid_meals(self,world_id: str,day: int,buyers: list[str],*,
-                                 world: WorldState) -> int:
+                                 world: WorldState, clock_audit=None) -> int:
         """Independent voluntary paid meal after real afternoon shopping.
 
         The authoritative consumption record is shared with morning meals,
@@ -371,6 +378,8 @@ class AutonomousHouseholdScheduler:
                                 )
                             ]
                         everyone = [self.store.load_character(pid) for pid in ids]
+                        before = clock_audit.snapshot() if clock_audit is not None else None
+                        started_at = world.simulation_time
                         result = self.engine.step(
                             world,actor,
                             proposal=ActionProposal(
@@ -382,6 +391,11 @@ class AutonomousHouseholdScheduler:
                             ),
                             world_characters=everyone,
                         )
+                        if clock_audit is not None:
+                            clock_audit.record(action_id=action_id,stage='afternoon_paid_meal',
+                                actor_id=cid,started_at=started_at,
+                                completed_at=world.simulation_time,before=before,
+                                accepted=bool(result.result.accepted))
                         status = "ate" if result.result.accepted else "rejected"
                         eaten += int(result.result.accepted)
             with self.store._connect() as c:

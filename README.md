@@ -461,3 +461,8 @@ A resident may now opt to independently eat real, locally purchased flour **afte
 
 
 The [sixteen-world study](docs/experiments/ANALYSIS_SAME_DAY_PAID_NUTRITION_30DAY.md) found **no uptake** of afternoon meals in prework-first worlds. With real after-work shopping, afternoon meals occurred but reduced subsequent work and total nutrition while raising severe hunger in the matched 30-day fixture. This negative result is retained as evidence: additional voluntary choices must still account for shared, serialized time rather than inventing food or claiming better welfare.
+
+
+### Real shared-clock care exposure and rotating voluntary recovery
+
+An opt-in [serial care-clock audit](docs/specifications/SHARED_CARE_CLOCK_AND_ROTATION_V1.md) measures every instrumented real sleep or paid-food action's globally elapsed seconds, resulting worker-person time exposure, and crossings of the work-readiness thresholds. It reports anonymous aggregates only, never feeds global views to any resident or LLM, and makes no changes to physiology, payroll or inventories. A second opt-in policy, `recovery_order='rotating'`, rotates who receives the first *voluntary* rest opportunity each day, while retaining **all** serialized authoritative action duration. An [offline matched sixteen-world study](.github/workflows/care-clock-order-study.yml) compares sorted and rotating opportunities with and without same-day paid food. It does **not** implement parallel sleep or claim a beneficial effect before the study is measured.

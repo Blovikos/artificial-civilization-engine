@@ -74,7 +74,8 @@ class DailyPersonalRecovery:
                 PRIMARY KEY(world_id,actor_id,local_day))""")
 
     def run_day(self,world: WorldState,day: int,actors: list[str],*,
-                sequential_care: bool=False, actor_order: str='sorted') -> RecoveryDay:
+                sequential_care: bool=False, actor_order: str='sorted',
+                clock_audit=None) -> RecoveryDay:
         if type(day) is not int or day<0 or len(actors)!=len(set(actors)):
             raise ValueError("Recovery day and actor IDs must be unique and valid.")
         if type(sequential_care) is not bool:
@@ -97,7 +98,7 @@ class DailyPersonalRecovery:
                 # A documented completed meal can still lead to its own
                 # independent rest action on a replayed day.
                 if sequential_care and prior and prior['decision']=='ate':
-                    slept+=self._rest_after_meal(world,day,actor_id)
+                    slept+=self._rest_after_meal(world,day,actor_id,clock_audit=clock_audit)
                 continue
             actor=self.store.load_character(actor_id)
             if actor is None or actor.world_id!=world.world_id:
@@ -128,8 +129,15 @@ class DailyPersonalRecovery:
                         if decision.action=="eat" else {}),
                     rationale="Individual chose accessible food or actual physical rest.",
                     proposed_at=world.simulation_time)
+                before = clock_audit.snapshot() if clock_audit is not None else None
+                started_at = world.simulation_time
                 result=self.engine.step(world,actor,proposal=proposal,
                     world_characters=everyone)
+                if clock_audit is not None:
+                    clock_audit.record(action_id=action_id,stage='recovery',
+                        actor_id=actor_id,started_at=started_at,
+                        completed_at=world.simulation_time,before=before,
+                        accepted=bool(result.result.accepted))
                 if result.result.accepted:
                     if decision.action=="sleep":
                         slept+=1
@@ -148,10 +156,11 @@ class DailyPersonalRecovery:
                     VALUES(?,?,?,?,?)""",(world.world_id,actor_id,day,outcome,
                     action_id if decision.action!="no_action" else None))
             if sequential_care and outcome=='ate':
-                slept+=self._rest_after_meal(world,day,actor_id)
+                slept+=self._rest_after_meal(world,day,actor_id,clock_audit=clock_audit)
         return RecoveryDay(slept=slept,ate=ate,declined=declined,rejected=rejected)
 
-    def _rest_after_meal(self,world: WorldState,day: int,actor_id: str) -> int:
+    def _rest_after_meal(self,world: WorldState,day: int,actor_id: str,*,
+                         clock_audit=None) -> int:
         """Only after a verified meal: individually propose an additional rest.
 
         A separate stable action ID makes physical duration and energy replay-safe
@@ -192,11 +201,18 @@ class DailyPersonalRecovery:
                     FROM character_snapshots WHERE world_id=? ORDER BY character_id""",
                     (world.world_id,)).fetchall()]
             everyone=[self.store.load_character(cid) for cid in ids]
+            before = clock_audit.snapshot() if clock_audit is not None else None
+            started_at = world.simulation_time
             result=self.engine.step(world,actor,proposal=ActionProposal(
                 action_id=action_id,world_id=world.world_id,actor_character_id=actor_id,
                 action_type="sleep",parameters={},
                 rationale="After eating, independently chose actual time-consuming rest.",
                 proposed_at=world.simulation_time),world_characters=everyone)
+            if clock_audit is not None:
+                clock_audit.record(action_id=action_id,stage='public_postmeal_rest',
+                    actor_id=actor_id,started_at=started_at,
+                    completed_at=world.simulation_time,before=before,
+                    accepted=bool(result.result.accepted))
             status="slept" if result.result.accepted else "rejected"
             accepted=int(result.result.accepted)
         with self.store._connect() as c:
@@ -205,7 +221,8 @@ class DailyPersonalRecovery:
                 VALUES(?,?,?,?)""",(world.world_id,actor_id,day,status))
         return accepted
 
-    def rest_after_paid_meal(self,world: WorldState,day: int,actor_id: str) -> int:
+    def rest_after_paid_meal(self,world: WorldState,day: int,actor_id: str,*,
+                             clock_audit=None) -> int:
         """A separate voluntary rest decision after a verified private paid meal.
 
         This cannot be called to fabricate a meal: authoritative consumed-food
@@ -249,11 +266,18 @@ class DailyPersonalRecovery:
                     FROM character_snapshots WHERE world_id=? ORDER BY character_id""",
                     (world.world_id,)).fetchall()]
             participants=[self.store.load_character(cid) for cid in ids]
+            before = clock_audit.snapshot() if clock_audit is not None else None
+            started_at = world.simulation_time
             result=self.engine.step(world,actor,proposal=ActionProposal(
                 action_id=action_id,world_id=world.world_id,
                 actor_character_id=actor_id,action_type="sleep",parameters={},
                 rationale="Individually chose real rest after own purchased food.",
                 proposed_at=world.simulation_time),world_characters=participants)
+            if clock_audit is not None:
+                clock_audit.record(action_id=action_id,stage='paid_postmeal_rest',
+                    actor_id=actor_id,started_at=started_at,
+                    completed_at=world.simulation_time,before=before,
+                    accepted=bool(result.result.accepted))
             accepted=int(result.result.accepted)
             status="slept" if accepted else "rejected"
         with self.store._connect() as c:

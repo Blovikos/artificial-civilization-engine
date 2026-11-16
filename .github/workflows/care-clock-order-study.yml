@@ -1,0 +1,38 @@
+name: ACE causal serial care timing and rotating opportunities
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/experiments/care_clock_audit.py'
+      - 'app/experiments/care_clock_order_study.py'
+      - 'app/experiments/renewable_economy.py'
+      - 'app/simulation/daily_personal_recovery.py'
+      - 'app/simulation/autonomous_households.py'
+      - '.github/workflows/care-clock-order-study.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  longitudinal:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline experiment
+        run: python -m pip install -e .
+      - name: Test sixteen genuine 30-day worlds with rotating care and paid-food controls
+        run: python -m app.experiments.care_clock_order_study --output care-clock-results --days 30
+      - name: Archive anonymous paired aggregates only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: care-clock-anonymous-comparison
+          path: care-clock-results/summary.json
+          if-no-files-found: warn

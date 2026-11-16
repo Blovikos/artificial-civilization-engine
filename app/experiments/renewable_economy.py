@@ -27,6 +27,7 @@ from app.simulation.firm_cash_resilience import FirmCashHistory, OwnCashAdaptive
 from app.simulation.own_firm_recovery import OwnFirmRecoveryProvider
 from app.experiments.circulation_diagnostics import food_purchase_reachability, summarize_circulation
 from app.experiments.work_food_pipeline import WorkFoodPipelineAudit, summarize_work_food_pipeline
+from app.experiments.care_clock_audit import CareClockAudit, rotated_care_order, summarize_care_clock
 from app.experiments.nutrition_readiness_audit import nutrition_readiness_snapshot, summarize_nutrition_readiness
 from app.experiments.food_supply_phases import flour_supply_snapshot, summarize_flour_supply_phases
 from app.experiments.physiology_supply_audit import workforce_snapshot, summarize_physiology_supply
@@ -72,6 +73,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     harvest_feasibility_audit: bool=False,
                     work_food_pipeline_audit: bool=False,
                     nutrition_readiness_audit: bool=False,
+                    care_clock_audit: bool=False,
                     harvest_reserve_batches: int=1,
                     recovery_order: str='sorted',
                     enforce_attendance: bool=False, individual_recovery: bool=False,
@@ -218,12 +220,17 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         work_food_pipeline_audit and not individual_work_and_harvest
     ):
         raise ValueError('Work-food observer requires individual work decisions.')
+    if type(care_clock_audit) is not bool or (care_clock_audit and not (
+        individual_work_and_harvest and individual_recovery
+        and paid_morning_care and paid_food_world_time
+    )):
+        raise ValueError('Care-clock audit needs individual work and real timed personal care.')
     if (type(harvest_reserve_batches) is not int or
         not 1<=harvest_reserve_batches<=3 or
         (harvest_reserve_batches!=1 and not individual_work_and_harvest)):
         raise ValueError('Finite recipe buffer needs individual harvest and 1-3 batches.')
-    if recovery_order not in ('sorted', 'workers-first') or (
-        recovery_order == 'workers-first' and not individual_recovery
+    if recovery_order not in ('sorted', 'workers-first', 'rotating') or (
+        recovery_order != 'sorted' and not individual_recovery
     ):
         raise ValueError('Workers-first recovery needs individual recovery.')
     if type(individual_work_and_harvest) is not bool:
@@ -430,19 +437,28 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             store.save_world(world)
         consumed_at_day_start=household.consumed_by_type(world.world_id).get('flour:units',0)
         care_started_at=world.simulation_time
+        clock_audit = (CareClockAudit(store, world.world_id,
+            {job.worker_id for job in jobs}) if care_clock_audit else None)
+        care_start_ready = (clock_audit.count_ready(clock_audit.snapshot())
+            if clock_audit else None)
         if recovery is not None:
             recovery_actors = (
                 [job.worker_id for job in jobs] + [job.manager_id for job in jobs]
                 if recovery_order == 'workers-first'
                 else [p for job in jobs for p in (job.manager_id,job.worker_id)]
             )
+            if recovery_order == 'rotating':
+                recovery_actors = rotated_care_order(recovery_actors, day)
             care=recovery.run_day(
                 world,day,recovery_actors,sequential_care=sequential_care,
-                actor_order='provided' if recovery_order == 'workers-first' else 'sorted',
+                actor_order='provided' if recovery_order != 'sorted' else 'sorted',
+                clock_audit=clock_audit,
             )
         else:
             from app.simulation.daily_personal_recovery import RecoveryDay
             care=RecoveryDay(slept=0,ate=0,declined=0,rejected=0)
+        ready_after_recovery = (clock_audit.count_ready(clock_audit.snapshot())
+            if clock_audit else None)
         # This already elapsed interval has been applied to everybody by
         # SimulationEngine.step; the food-only daily needs checkpoint must
         # charge only the rest of the virtual day.
@@ -522,7 +538,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 world.world_id,day,world.simulation_time,
                 sorted({job.worker_id for job in jobs} |
                     {job.manager_id for job in jobs}),
-                world=world if paid_food_world_time else None)
+                world=world if paid_food_world_time else None,
+                clock_audit=clock_audit)
         else:
             paid_morning_meals=0
         paid_food_step_elapsed_seconds=int((world.simulation_time-paid_food_step_started_at).total_seconds())
@@ -538,7 +555,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     (world.world_id,day)).fetchall()]
             for eater in actual_eaters:
                 paid_postmeal_sleep+=recovery.rest_after_paid_meal(
-                    world,day,eater)
+                    world,day,eater,clock_audit=clock_audit)
         if day==workforce_departure_day:
             # Paired exogenous departure, never an invented decision by a resident.
             # The authoritative service releases the public job and preserves wages.
@@ -551,6 +568,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 voluntary_departures=1
         persons=[store.load_character(f"resident-{i:03d}") for i in range(12)]
         prework_capacity=workforce_snapshot(persons,jobs)
+        ready_before_work = (clock_audit.count_ready(clock_audit.snapshot())
+            if clock_audit else None)
         flour_before_labor = produced_flour_stacks() if afternoon_fresh_flour_only else set()
         work_audit = WorkFoodPipelineAudit(store, world.world_id) if work_food_pipeline_audit else None
         labor=work_opportunities(store,world,persons,jobs,day=day,
@@ -653,7 +672,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             afternoon_started_at = world.simulation_time
             paid_afternoon_meals = (
                 self_directed.run_afternoon_paid_meals(
-                    world.world_id,day,afternoon_people,world=world
+                    world.world_id,day,afternoon_people,world=world,
+                    clock_audit=clock_audit
                 ) if afternoon_paid_meals else 0
             )
             afternoon_meal_elapsed_seconds = int(
@@ -735,6 +755,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "postpayroll_market_outcomes": dict(early_market_outcomes) if postpayroll_paid_market else None,
                       "postpayroll_flour_supply": postpayroll_flour,
                       "prework_capacity":prework_capacity,
+                      "care_clock": (clock_audit.summary(
+                          ready_at_start=care_start_ready,
+                          ready_after_recovery=ready_after_recovery,
+                          ready_before_work=ready_before_work)
+                          if clock_audit else None),
                       "work_food_feasibility":work_audit.summary() if work_audit else None,
                       "food_reserve_units":food_reserve_units,
                       "opening_carried_paid_flour_units": opening_paid_flour,
@@ -825,6 +850,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "physiology_supply_chain":summarize_physiology_supply(daily),
         "work_food_pipeline":summarize_work_food_pipeline(daily) if work_food_pipeline_audit else None,
         "nutrition_readiness":summarize_nutrition_readiness(daily) if nutrition_readiness_audit else None,
+        "care_clock_summary":summarize_care_clock(daily) if care_clock_audit else None,
         "flour_supply_phase_summary":summarize_flour_supply_phases(daily),
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
@@ -833,6 +859,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "harvest_feasibility_audit": harvest_feasibility_audit,
         "work_food_pipeline_audit": work_food_pipeline_audit,
         "nutrition_readiness_audit": nutrition_readiness_audit,
+        "care_clock_audit": care_clock_audit,
         "harvest_reserve_batches": harvest_reserve_batches,
         "recovery_order": recovery_order,
         "enforce_attendance":enforce_attendance,
