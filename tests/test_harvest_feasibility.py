@@ -1,4 +1,5 @@
 """Audit causal opportunities without changing authority, and compare real care order."""
+import json
 from datetime import timedelta
 
 import pytest
@@ -95,12 +96,12 @@ def test_ordered_voluntary_rest_advances_real_time_and_is_idempotent(tmp_path):
     assert world.simulation_time == start + timedelta(hours=4)
     with store._connect() as c:
         rows = c.execute(
-            "SELECT actor_character_id, occurred_at FROM world_events "
+            "SELECT event_json, occurred_at FROM world_events "
             "WHERE event_type='action.executed' AND event_json LIKE '%sleep%' "
             "ORDER BY occurred_at"
         ).fetchall()
-    assert rows[0]["actor_character_id"] == worker.character_id
-    assert rows[-1]["actor_character_id"] == manager.character_id
+    assert json.loads(rows[0]["event_json"])["actor_character_id"] == worker.character_id
+    assert json.loads(rows[-1]["event_json"])["actor_character_id"] == manager.character_id
     after = world.simulation_time
     recovery.run_day(world, 0, [worker.character_id, manager.character_id],
                      actor_order="provided")
