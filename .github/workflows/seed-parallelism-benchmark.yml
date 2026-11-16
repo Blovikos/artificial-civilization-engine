@@ -1,0 +1,65 @@
+name: ACE two-process seed benchmark
+
+on:
+  pull_request:
+    paths: ['.github/workflows/seed-parallelism-benchmark.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 30
+    env:
+      BENCH_DIR: ${{ runner.temp }}/ace-seed-bench-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[dev]"
+      - name: Measure identical cases with one and two processes
+        shell: bash
+        run: |
+          mkdir -p "$BENCH_DIR"
+          nproc
+          free -m
+          run_seed() {
+            local mode=$1 seed=$2
+            /usr/bin/time -f 'elapsed_s=%e peak_rss_kib=%M' -o "$BENCH_DIR/$mode-$seed.time" \
+              python -m app.experiments.food_reserve_window_study \
+                --output "$BENCH_DIR/$mode-$seed" --seed "$seed" --days 30 \
+                >"$BENCH_DIR/$mode-$seed.log" 2>&1
+          }
+
+          start=$SECONDS
+          run_seed serial 77 || { cat "$BENCH_DIR/serial-77.log"; exit 1; }
+          run_seed serial 88 || { cat "$BENCH_DIR/serial-88.log"; exit 1; }
+          echo "serial_wall_seconds=$((SECONDS - start))"
+
+          start=$SECONDS
+          run_seed parallel 77 &
+          first=$!
+          run_seed parallel 88 &
+          second=$!
+          status=0
+          wait "$first" || status=1
+          wait "$second" || status=1
+          echo "parallel_wall_seconds=$((SECONDS - start))"
+          for file in "$BENCH_DIR/"*.time; do
+            echo "$(basename "$file"): $(cat "$file")"
+          done
+          if (( status )); then
+            cat "$BENCH_DIR"/parallel-*.log
+            exit "$status"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seed-benchmark-${{ github.run_attempt }}
+          path: |
+            ${{ env.BENCH_DIR }}/*.time
+            ${{ env.BENCH_DIR }}/*/food-reserve-window-comparison.json
+          if-no-files-found: error
