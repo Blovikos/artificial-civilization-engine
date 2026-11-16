@@ -29,7 +29,7 @@ from app.experiments.circulation_diagnostics import food_purchase_reachability, 
 from app.experiments.food_supply_phases import flour_supply_snapshot, summarize_flour_supply_phases
 from app.experiments.physiology_supply_audit import workforce_snapshot, summarize_physiology_supply
 from app.simulation.enterprise_production_continuity import ProductionContinuity
-from app.simulation.resident_experience import ResidentExperienceEngine
+from app.simulation.resident_experience import FoodAccessExperience, ResidentExperienceEngine
 from app.simulation.autonomous_households import (AutonomousHouseholdScheduler,
     FoodReservePlanningProvider)
 from app.simulation.individual_economic_agency import IndividualHarvestScheduler
@@ -73,6 +73,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     paid_food_world_time: bool=False,
                     paid_food_postmeal_rest: bool=False,
                     prework_paid_market: bool=False,
+                    learn_local_food_shortages: bool=False,
                     prework_flour_listing: bool=False,
                     keep_afternoon_flour_listing: bool=False,
                     afternoon_fresh_flour_only: bool=False,
@@ -128,6 +129,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         and not firm_crisis_management
     )):
         raise ValueError("Prework flour listing requires built-in adaptive retail and paid morning care.")
+    if type(learn_local_food_shortages) is not bool or (learn_local_food_shortages and (
+        not prework_paid_market or resident_provider is not None or household_food_reserve_days
+    )):
+        raise ValueError("Food shortage learning requires prework shopping and reactive households.")
     if type(prework_paid_market) is not bool or (prework_paid_market and not (
             paid_morning_care and paid_food_world_time and individual_households)):
         raise ValueError("Prework paid market requires timed morning paid household care.")
@@ -278,8 +283,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         reserve_days=household_food_reserve_days,
         minimum_cash_minor=household_protected_cash_minor)
         if household_food_reserve_days else None)
-    self_directed=AutonomousHouseholdScheduler(store,
-        provider=resident_provider if resident_provider is not None else planning_provider) if individual_households else None
+    food_access_experience = FoodAccessExperience(store) if learn_local_food_shortages else None
+    self_directed = (AutonomousHouseholdScheduler(
+        store, provider=resident_provider if resident_provider is not None else planning_provider,
+        food_access_experience=food_access_experience,
+    ) if individual_households else None)
     natural=RenewableResourceEngine(store)
     own_harvest=IndividualHarvestScheduler(store,provider=resident_provider) if individual_work_and_harvest else None
     sources=[]
@@ -685,6 +693,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "enterprise_provider_tokens":int(getattr(enterprise_provider,"total_tokens",0) or 0),
         "resident_provider_mode":"injected" if resident_provider is not None else "deterministic",
         "resident_experiences_recorded":recorded_experiences,
+        "food_shortage_learning": (
+            {"observations_recorded": food_access_experience.observations_recorded,
+             "anticipatory_purchases": food_access_experience.anticipatory_purchases}
+            if food_access_experience is not None else None
+        ),
         "resident_provider_calls":int(getattr(resident_provider,"calls",0) or 0),
         "resident_provider_tokens":int(getattr(resident_provider,"total_tokens",0) or 0),
         "resident_provider_accepted":dict(getattr(resident_provider,"accepted",{})),
@@ -769,6 +782,7 @@ def main():
     early_market = parser.add_mutually_exclusive_group()
     early_market.add_argument("--prework-paid-market", action="store_true")
     early_market.add_argument("--postpayroll-paid-market", action="store_true")
+    parser.add_argument("--learn-local-food-shortages", action="store_true")
     parser.add_argument("--household-food-reserve-days",type=int,default=0)
     parser.add_argument("--household-protected-cash-minor",type=int,default=0)
     parser.add_argument("--initial-fatigue",action="store_true")
@@ -815,6 +829,7 @@ def main():
         paid_food_world_time=args.paid_food_world_time,
         paid_food_postmeal_rest=args.paid_food_postmeal_rest,
         prework_paid_market=args.prework_paid_market,
+        learn_local_food_shortages=args.learn_local_food_shortages,
         prework_flour_listing=args.prework_flour_listing,
         keep_afternoon_flour_listing=args.keep_afternoon_flour_listing,
         afternoon_fresh_flour_only=args.afternoon_fresh_flour_only,

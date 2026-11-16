@@ -636,3 +636,11 @@ The opening flour and household reserve studies now run independent worlds
 for seeds 77 and 88 concurrently with separate SQLite outputs and a shared
 success condition. The Python 3.11/3.12 test matrices retain their existing
 worker counts. [Runner documentation](docs/DUAL_RUNNER_CI.md).
+
+## 88. First-hand food access experience and short-lived reserve plans
+
+Residents can optionally remember mornings when hunger and an empty personal
+food reserve coincide with no visible local flour offer. Two recent own
+observations can activate a temporary reserve purchase policy. The matched
+offline study varies this rule with the existing stocked prices and ordinary
+market authority. [Specification](docs/specifications/PRIVATE_RESIDENT_EXPERIENCE_AND_INTENTIONS_V1.md).

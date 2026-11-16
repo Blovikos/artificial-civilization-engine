@@ -16,6 +16,7 @@ from app.domain.models import CharacterState
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.enterprise import EnterpriseEngine, EnterpriseError
 from app.simulation.household_market import HouseholdDemandMarket, DemandOutcome
+from app.simulation.resident_experience import FoodAccessExperience
 
 
 class HouseholdRequest(BaseModel):
@@ -99,7 +100,14 @@ class FoodReservePlanningProvider:
 
 
 class AutonomousHouseholdScheduler:
-    def __init__(self,store: SQLiteStore,provider: HouseholdProvider | None=None):
+    def __init__(self,store: SQLiteStore,provider: HouseholdProvider | None=None, *,
+                 food_access_experience: FoodAccessExperience | None = None):
+        if food_access_experience is not None and provider is not None:
+            raise ValueError("Food access experience requires the default household policy.")
+        self.food_access_experience = food_access_experience
+        self.experience_reserve = (
+            FoodReservePlanningProvider(2) if food_access_experience is not None else None
+        )
         self.store=store
         self.provider=provider or NeedsBasedHouseholdProvider()
         self.market=EnterpriseEngine(store)
@@ -183,8 +191,13 @@ class AutonomousHouseholdScheduler:
                 record("recovered_purchase")
                 continue
             request=self._request(world_id,cid,day)
-            if isinstance(self.provider, FoodReservePlanningProvider):
-                if request.owned_paid_flour >= self.provider.reserve_days:
+            experience = self.food_access_experience
+            reserve_learned = experience is not None and experience.expects_shortage(
+                world_id, cid, request.location_id, day,
+            )
+            provider = self.experience_reserve if reserve_learned else self.provider
+            if isinstance(provider, FoodReservePlanningProvider):
+                if request.owned_paid_flour >= provider.reserve_days:
                     record("food_reserve_full")
                     continue
             else:
@@ -201,13 +214,15 @@ class AutonomousHouseholdScheduler:
                 and o.resource_type=="flour" and o.unit=="units"
                 and o.remaining_quantity>0)
             if not local:
+                if experience is not None and request.hunger >= 0.4 and not request.owned_paid_flour:
+                    experience.record_shortage(world_id, cid, request.location_id, day, at)
                 record("no_local_flour_offer")
                 continue
             eligible=tuple(o for o in local if o.unit_price_minor<=request.wallet_minor)
             if not eligible:
                 record("empty_wallet" if request.wallet_minor == 0 else "positive_balance_below_price")
                 continue
-            choice=HouseholdChoice.model_validate(self.provider.decide(request))
+            choice=HouseholdChoice.model_validate(provider.decide(request))
             offer=next((o for o in eligible if o.offer_id==choice.offer_id),None)
             if choice.action!="buy":
                 record("provider_did_not_buy")
@@ -229,6 +244,8 @@ class AutonomousHouseholdScheduler:
             bought+=1
             units+=purchase.quantity
             spent+=purchase.amount_minor
+            if reserve_learned and (request.hunger < 0.4 or request.owned_paid_flour):
+                experience.anticipatory_purchases += 1
             record("bought")
         return DemandOutcome(fulfilled=bought,units=units,
                              spent_minor=spent,unfulfilled=0)

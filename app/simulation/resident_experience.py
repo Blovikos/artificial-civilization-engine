@@ -5,6 +5,7 @@ This module cannot alter physical state, money, inventory or employment.
 """
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from uuid import NAMESPACE_URL, uuid5
 
@@ -175,3 +176,54 @@ class ResidentExperienceEngine:
             ],
             "personal_intention": _FOCUS[category] if category else None,
         }
+
+
+class FoodAccessExperience:
+    """Remember the resident's own hungry, unstocked mornings without a local offer."""
+
+    def __init__(self, store: SQLiteStore):
+        self.store = store
+        self.observations_recorded = 0
+        self.anticipatory_purchases = 0
+
+    @staticmethod
+    def _memory_id(world_id: str, actor_id: str, location_id: str, day: int) -> str:
+        key = "ace:local-flour-shortage:" + json.dumps([world_id, actor_id, location_id, day])
+        return str(uuid5(NAMESPACE_URL, key))
+
+    def record_shortage(
+        self, world_id: str, actor_id: str, location_id: str, day: int, at: datetime,
+    ) -> None:
+        memory = MemoryEntry(
+            memory_id=self._memory_id(world_id, actor_id, location_id, day),
+            character_id=actor_id, source=MemorySource.OBSERVED,
+            content="I was hungry, had no carried paid flour, and saw no local flour offer.",
+            occurred_at=at, recorded_at=at, tags=["food", "local-offer-gap"],
+        )
+        with self.store._connect() as connection:
+            cursor = connection.execute(
+                """INSERT OR IGNORE INTO character_memories
+                   (memory_id, character_id, occurred_at, memory_json)
+                   SELECT ?, ?, ?, ? WHERE EXISTS (
+                       SELECT 1 FROM character_snapshots WHERE world_id=? AND character_id=?
+                   )""",
+                (memory.memory_id, actor_id, at.isoformat(), memory.model_dump_json(),
+                 world_id, actor_id),
+            )
+        self.observations_recorded += cursor.rowcount
+
+    def expects_shortage(self, world_id: str, actor_id: str, location_id: str, day: int) -> bool:
+        """Two observations in the preceding three days justify a local reserve."""
+        if day < 2:
+            return False
+        memory_ids = [
+            self._memory_id(world_id, actor_id, location_id, day - offset)
+            for offset in (1, 2, 3)
+        ]
+        with self.store._connect() as connection:
+            count = connection.execute(
+                """SELECT COUNT(*) FROM character_memories
+                   WHERE character_id=? AND memory_id IN (?, ?, ?)""",
+                (actor_id, *memory_ids),
+            ).fetchone()[0]
+        return count >= 2
