@@ -45,20 +45,37 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install offline economy
         run: python -m pip install -e ".[dev]"
-      - name: Compare morning barriers, opening flour and lower quotes
+      - name: Run matched flour studies
         env:
           STUDY_DAYS: ${{ inputs.days || '30' }}
           STUDY_SEED: ${{ inputs.seed || '77' }}
+          STUDY_ROOT: ${{ runner.temp }}/ace-opening-flour
+          STUDY_SUFFIX: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          python -m app.experiments.opening_flour_study \
-            --output "${{ runner.temp }}/ace-opening-flour-${{ github.run_id }}-${{ github.run_attempt }}" \
-            --days "$STUDY_DAYS" --seed "$STUDY_SEED" --lower-price-minor 25 --include-postpayroll --opening-wallet-minor 95 --compare-early-listing --compare-two-listing-windows --compare-fresh-flour-only
-      - name: Repeat the matched study on seed 88
-        if: github.event_name == 'pull_request'
-        run: |
-          python -m app.experiments.opening_flour_study \
-            --output "${{ runner.temp }}/ace-opening-flour-seed88-${{ github.run_id }}-${{ github.run_attempt }}" \
-            --days 30 --seed 88 --lower-price-minor 25 --include-postpayroll --opening-wallet-minor 95 --compare-early-listing --compare-two-listing-windows --compare-fresh-flour-only
+          run_study() {
+            local seed=$1 output=$2
+            python -m app.experiments.opening_flour_study \
+              --output "$output" --days "$STUDY_DAYS" --seed "$seed" \
+              --lower-price-minor 25 --include-postpayroll --opening-wallet-minor 95 \
+              --compare-early-listing --compare-two-listing-windows --compare-fresh-flour-only
+          }
+
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            run_study "$STUDY_SEED" "$STUDY_ROOT-$STUDY_SUFFIX"
+            exit
+          fi
+
+          first_log="$STUDY_ROOT-$STUDY_SUFFIX.log"
+          second_log="$STUDY_ROOT-seed88-$STUDY_SUFFIX.log"
+          run_study 77 "$STUDY_ROOT-$STUDY_SUFFIX" >"$first_log" 2>&1 &
+          first_pid=$!
+          run_study 88 "$STUDY_ROOT-seed88-$STUDY_SUFFIX" >"$second_log" 2>&1 &
+          second_pid=$!
+          status=0
+          wait "$first_pid" || status=1
+          wait "$second_pid" || status=1
+          cat "$first_log" "$second_log"
+          exit "$status"
       - name: Archive audited comparison and raw authoritative simulation reports
         if: always()
         uses: actions/upload-artifact@v4

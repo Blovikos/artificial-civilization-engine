@@ -32,3 +32,15 @@ Never run CI or economic stress tests on the user laptop.
 ## Superseded pull-request runs
 
 The fast/full Python matrix and offline economy research workflows use a concurrency group keyed by workflow name and PR number. A new PR commit cancels superseded jobs for **that same PR and workflow**, preventing old 30-day simulations from monopolizing `ace-heavy`. This does not cancel another PR, a manually dispatched research cohort, or post-merge `main` verification (`cancel-in-progress` applies only to `pull_request`). Each actual final PR head must still obtain successful fresh Python 3.11/3.12 results and completed research evidence before merge.
+
+## Parallel research seeds
+
+The opening flour pull-request study and household reserve study run seeds
+77 and 88 as two processes on High CPU. Each process has its own output
+directory and SQLite databases. The job requires both processes to exit successfully. The opening flour workflow's manual seed selection
+still runs the selected seed. Pytest worker limits remain four per job.
+
+On the 4-vCPU High CPU runner, a 30-day household reserve benchmark took
+123 seconds serially and 67 seconds concurrently. The two concurrent
+Python processes each peaked at about 63 MiB RSS. The comparison excludes
+job setup and artifact upload. [Benchmark](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43931287894).

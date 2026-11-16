@@ -627,3 +627,12 @@ The two-unit household reserve policy can shop before work while sated or carryi
 Across both seeds in the [reserve-window study](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43925048481), the two-unit policy matched reactive households at both quotes and in both buying schedules. Paid purchases, carried reserve unit-days, meals on offer-free mornings, completed shifts and severe-hunger person-days were identical in all eight comparisons. In the 25-minor-RUB afternoon-only arm, both policies ate three paid meals on mornings without offers; with morning shopping at that quote, both used all 17 paid units without any closing carried stock. The integration regression separately demonstrates real prework reserve accumulation while sated and consumption after the local offer is withdrawn.
 
 This result applies to the funded, stocked, one-unit-per-day scenario. A follow-up should measure how often a resident could afford to build a reserve while sated or partly stocked, before choosing a supply or liquidity intervention.
+
+## 87. Concurrent offline research seeds on High CPU
+
+A matched 30-day reserve-study benchmark on the 4-vCPU High CPU runner
+reduced simulation wall time from 123 to 67 seconds with two processes.
+The opening flour and household reserve studies now run independent worlds
+for seeds 77 and 88 concurrently with separate SQLite outputs and a shared
+success condition. The Python 3.11/3.12 test matrices retain their existing
+worker counts. [Runner documentation](docs/DUAL_RUNNER_CI.md).
