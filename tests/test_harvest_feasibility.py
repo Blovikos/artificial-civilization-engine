@@ -96,7 +96,7 @@ def test_ordered_voluntary_rest_advances_real_time_and_is_idempotent(tmp_path):
     with store._connect() as c:
         rows = c.execute(
             "SELECT actor_character_id, occurred_at FROM world_events "
-            "WHERE event_type='action_executed' AND event_json LIKE '%sleep%' "
+            "WHERE event_type='action.executed' AND event_json LIKE '%sleep%' "
             "ORDER BY occurred_at"
         ).fetchall()
     assert rows[0]["actor_character_id"] == worker.character_id
