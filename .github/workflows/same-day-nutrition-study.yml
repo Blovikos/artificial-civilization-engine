@@ -1,0 +1,36 @@
+name: ACE same-day private paid nutrition and readiness study
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/experiments/same_day_nutrition_study.py'
+      - 'app/experiments/nutrition_readiness_audit.py'
+      - 'app/experiments/renewable_economy.py'
+      - 'app/simulation/autonomous_households.py'
+      - '.github/workflows/same-day-nutrition-study.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  paired-nutrition:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install project for offline study
+        run: python -m pip install -e .
+      - name: Compare eight 30-day worlds with real food and world time
+        run: python -m app.experiments.same_day_nutrition_study --output same-day-nutrition --days 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: same-day-nutrition-anonymous-summary
+          path: same-day-nutrition/summary.json
+          if-no-files-found: warn
