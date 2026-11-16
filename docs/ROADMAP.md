@@ -72,3 +72,6 @@ Verified paid work records contribute actor-owned, replay-safe memories. Optiona
 ### Active diagnostic: executable work-to-food opportunities
 
 The next evidence-led step instruments actual work attempts for the presence of executable stock, facility, staffing, treasury and worker body conditions. Observations are contrasted with real output, local affordable offers and paid meals. A two-seed fatigued/rested 30-day experiment can be run, but its findings must be verified before choosing any corrective intervention. [Specification](specifications/WORK_FOOD_EXECUTABLE_PIPELINE_AUDIT_V1.md) · [Research workflow](../.github/workflows/work-food-pipeline-study.yml).
+
+
+**Measured finding:** the [four-world 30-day audit](experiments/ANALYSIS_EXECUTABLE_WORK_FOOD_30DAY_SEEDS77_88.md) observed the worker's failed physiological readiness gate as primary in all 30 last-ten-day workplace snapshots per world (seeds 77/88, initially fatigued/rested); none completed work or paid meals in that period. The next controlled research must examine actual opportunities for food and recovery *before* thresholds are breached, not override work consent or grant artificial provisions.
