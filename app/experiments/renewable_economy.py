@@ -40,6 +40,7 @@ from app.simulation.local_vacancy_response import LocalVacancyResponse
 from app.simulation.economy import EconomicEngine
 from app.simulation.employment import EmploymentEngine
 from app.simulation.paid_work_commitment import PaidWorkCommitment
+from app.simulation.livelihood_planning import PrivateLivelihoodPlanner
 from app.simulation.local_adaptive_economy import (
     AdaptiveEnterpriseProvider, LocalSourceView, choose_local_harvest,
 )
@@ -65,6 +66,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     individual_households: bool=False,
                     individual_work_and_harvest: bool=False,
                     learn_paid_work: bool=False,
+                    learn_livelihood_plans: bool=False,
                     enforce_attendance: bool=False, individual_recovery: bool=False,
                     initial_fatigue: bool=False, finite_community_food: bool=False,
                     coordinated_labor_market: bool=False,
@@ -176,6 +178,14 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         raise ValueError("Regeneration rate must be an integer from zero to two.")
     if type(enforce_attendance) is not bool or (enforce_attendance and not individual_work_and_harvest):
         raise ValueError("Discipline requires individual work choices.")
+    if type(learn_livelihood_plans) is not bool or (learn_livelihood_plans and (
+        not individual_work_and_harvest or not individual_households
+        or not individual_recovery or not paid_morning_care
+        or not paid_food_world_time or not prework_paid_market
+        or resident_provider is not None or learn_paid_work
+        or learn_local_food_shortages or household_food_reserve_days
+    )):
+        raise ValueError("Private livelihood planning needs offline individual paid care, market and work.")
     if type(learn_paid_work) is not bool or (learn_paid_work and (
         not individual_work_and_harvest or resident_provider is not None
     )):
@@ -210,6 +220,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                          ticks_per_day=12),store)
     jobs=seed_workplaces(store,world,people,organizations)
     paid_work_commitment = PaidWorkCommitment(store, world.world_id) if learn_paid_work else None
+    livelihood_planner = (PrivateLivelihoodPlanner(store, world.world_id)
+                          if learn_livelihood_plans else None)
     management=VerifiedManagerServicePay(store) if coordinated_labor_market else None
     recruitment=LocalVacancyResponse(store) if coordinated_labor_market else None
     if coordinated_labor_market:
@@ -260,7 +272,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 properties={"consumable_type":"food","quantity":community_meals_per_location,
                     "hunger_relief":0.55,"consumption_duration_seconds":1800})
         store.save_world(world)
-    recovery=DailyPersonalRecovery(store,provider=resident_provider) if individual_recovery else None
+    recovery=DailyPersonalRecovery(
+        store,provider=resident_provider or livelihood_planner,
+    ) if individual_recovery else None
     if recovery is not None:
         # Scenario parameter: a two-hour nap gives 0.25 energy only through
         # real SimulationEngine.sleep, advancing everybody's physical clock.
@@ -292,7 +306,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         if household_food_reserve_days else None)
     food_access_experience = FoodAccessExperience(store) if learn_local_food_shortages else None
     self_directed = (AutonomousHouseholdScheduler(
-        store, provider=resident_provider if resident_provider is not None else planning_provider,
+        store, provider=resident_provider or livelihood_planner or planning_provider,
         food_access_experience=food_access_experience,
     ) if individual_households else None)
     natural=RenewableResourceEngine(store)
@@ -365,7 +379,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     initial_material=_material_inventory(store,world.world_id)
     start=world.simulation_time
     daily=[]
-    experience=(ResidentExperienceEngine(store) if resident_provider is not None else None)
+    experience=(ResidentExperienceEngine(store)
+                if resident_provider is not None or livelihood_planner is not None else None)
     if experience is not None and callable(getattr(resident_provider, "attach_experience", None)):
         resident_provider.attach_experience(experience,world.world_id)
     recorded_experiences=0
@@ -489,6 +504,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             individual_work=individual_work_and_harvest,
             work_provider=resident_provider,discipline=discipline,
             paid_work_commitment=paid_work_commitment,
+            livelihood_planner=livelihood_planner,
             manager_pay=management)
         fresh_flour_stacks = (
             produced_flour_stacks() - flour_before_labor if afternoon_fresh_flour_only else None
@@ -672,6 +688,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "work_refusal_other":labor["work_refusal_other"],
                       "work_choices_reinforced_by_pay": labor["work_choices_reinforced_by_pay"],
                       "reinforced_work_committed": labor["reinforced_work_committed"],
+                      "livelihood_plan_counts": (
+                          livelihood_planner.day_counts(day)
+                          if livelihood_planner is not None else None),
+                      "livelihood_work_overrides": labor["livelihood_work_overrides"],
+                      "livelihood_work_committed": labor["livelihood_work_committed"],
                       "production_unavailable":labor["production_unavailable"],
                       "insufficient_treasury":labor["insufficient_treasury"],
                       "disciplinary_warnings":labor["disciplinary_warnings"],
@@ -720,6 +741,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
         "learn_paid_work": learn_paid_work,
+        "learn_livelihood_plans": learn_livelihood_plans,
         "enforce_attendance":enforce_attendance,
         "individual_recovery":individual_recovery,
         "sequential_care":sequential_care,
@@ -782,6 +804,7 @@ def main():
     parser.add_argument("--individual-households",action="store_true")
     parser.add_argument("--individual-work-and-harvest",action="store_true")
     parser.add_argument("--learn-paid-work", action="store_true")
+    parser.add_argument("--learn-livelihood-plans", action="store_true")
     parser.add_argument("--enforce-attendance",action="store_true")
     parser.add_argument("--individual-recovery",action="store_true")
     parser.add_argument("--sequential-care",action="store_true")
@@ -835,6 +858,7 @@ def main():
         individual_households=args.individual_households,
         individual_work_and_harvest=args.individual_work_and_harvest,
         learn_paid_work=args.learn_paid_work,
+        learn_livelihood_plans=args.learn_livelihood_plans,
         enforce_attendance=args.enforce_attendance,
         individual_recovery=args.individual_recovery,
         sequential_care=args.sequential_care,
