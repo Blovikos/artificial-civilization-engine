@@ -27,6 +27,7 @@ from app.simulation.firm_cash_resilience import FirmCashHistory, OwnCashAdaptive
 from app.simulation.own_firm_recovery import OwnFirmRecoveryProvider
 from app.experiments.circulation_diagnostics import food_purchase_reachability, summarize_circulation
 from app.experiments.work_food_pipeline import WorkFoodPipelineAudit, summarize_work_food_pipeline
+from app.experiments.nutrition_readiness_audit import nutrition_readiness_snapshot, summarize_nutrition_readiness
 from app.experiments.food_supply_phases import flour_supply_snapshot, summarize_flour_supply_phases
 from app.experiments.physiology_supply_audit import workforce_snapshot, summarize_physiology_supply
 from app.simulation.enterprise_production_continuity import ProductionContinuity
@@ -70,6 +71,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     learn_livelihood_plans: bool=False,
                     harvest_feasibility_audit: bool=False,
                     work_food_pipeline_audit: bool=False,
+                    nutrition_readiness_audit: bool=False,
                     harvest_reserve_batches: int=1,
                     recovery_order: str='sorted',
                     enforce_attendance: bool=False, individual_recovery: bool=False,
@@ -81,6 +83,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     paid_morning_care: bool=False,
                     paid_food_world_time: bool=False,
                     paid_food_postmeal_rest: bool=False,
+                    afternoon_paid_meals: bool=False,
                     prework_paid_market: bool=False,
                     learn_local_food_shortages: bool=False,
                     prework_flour_listing: bool=False,
@@ -151,6 +154,18 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         )
     )):
         raise ValueError("Post-payroll market requires timed paid care and its own market window.")
+    if type(afternoon_paid_meals) is not bool or (
+        afternoon_paid_meals and not (
+            individual_households and paid_morning_care and paid_food_world_time
+        )
+    ):
+        raise ValueError("Afternoon paid meals require timed individual paid care.")
+    if type(nutrition_readiness_audit) is not bool or (
+        nutrition_readiness_audit and not (
+            individual_households and paid_morning_care and paid_food_world_time
+        )
+    ):
+        raise ValueError("Nutrition observer requires timed individual paid care.")
     if (type(paid_food_world_time) is not bool or
             type(paid_food_postmeal_rest) is not bool or
             (paid_food_world_time and not paid_morning_care) or
@@ -486,6 +501,13 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         early_market_outcomes: Counter[str] = Counter()
         morning_buyers = sorted({job.worker_id for job in jobs} |
                                 {job.manager_id for job in jobs})
+        nutrition_prework = (
+            nutrition_readiness_snapshot(
+                store,world.world_id,
+                [self_directed._request(world.world_id,cid,day) for cid in morning_buyers],
+                {job.worker_id for job in jobs},
+            ) if nutrition_readiness_audit else None
+        )
         opening_paid_flour = (
             sum(self_directed._request(world.world_id, cid, day).owned_paid_flour
                 for cid in morning_buyers)
@@ -619,8 +641,29 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 sorted({job.worker_id for job in jobs} |
                     ({job.manager_id for job in jobs} if coordinated_labor_market else set())),
                 retain_paid_food=paid_morning_care)
+            afternoon_people = sorted({job.worker_id for job in jobs} |
+                                      {job.manager_id for job in jobs})
+            nutrition_afternoon = (
+                nutrition_readiness_snapshot(
+                    store,world.world_id,
+                    [self_directed._request(world.world_id,cid,day) for cid in afternoon_people],
+                    {job.worker_id for job in jobs},
+                ) if nutrition_readiness_audit else None
+            )
+            afternoon_started_at = world.simulation_time
+            paid_afternoon_meals = (
+                self_directed.run_afternoon_paid_meals(
+                    world.world_id,day,afternoon_people,world=world
+                ) if afternoon_paid_meals else 0
+            )
+            afternoon_meal_elapsed_seconds = int(
+                (world.simulation_time-afternoon_started_at).total_seconds()
+            )
             eaten=household.consumed_by_type(world.world_id).get("flour:units",0)-consumed_at_day_start
         else:
+            nutrition_afternoon = None
+            paid_afternoon_meals = 0
+            afternoon_meal_elapsed_seconds = 0
             bought=household.fill_day(world.world_id,day,world.simulation_time)
             eaten=sum(household.consume_owned_flour(world.world_id,job.worker_id,day,
                        world.simulation_time) for job in jobs)
@@ -703,6 +746,13 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "personal_sleep_actions":care.slept,
                       "personal_public_meals":care.ate,
                       "paid_morning_meals":paid_morning_meals,
+                      "paid_afternoon_meals":paid_afternoon_meals,
+                      "afternoon_meal_elapsed_seconds":afternoon_meal_elapsed_seconds,
+                      "nutrition_readiness": (
+                          {"before_morning_market":nutrition_prework,
+                           "after_afternoon_market":nutrition_afternoon}
+                          if nutrition_readiness_audit else None
+                      ),
                       "prework_paid_orders": early_market_purchases.fulfilled if prework_paid_market else 0,
                       "prework_paid_revenue_minor": early_market_purchases.spent_minor if prework_paid_market else 0,
                       "postpayroll_paid_orders": early_market_purchases.fulfilled if postpayroll_paid_market else 0,
@@ -774,6 +824,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             if individual_households else None),
         "physiology_supply_chain":summarize_physiology_supply(daily),
         "work_food_pipeline":summarize_work_food_pipeline(daily) if work_food_pipeline_audit else None,
+        "nutrition_readiness":summarize_nutrition_readiness(daily) if nutrition_readiness_audit else None,
         "flour_supply_phase_summary":summarize_flour_supply_phases(daily),
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
@@ -781,6 +832,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "learn_livelihood_plans": learn_livelihood_plans,
         "harvest_feasibility_audit": harvest_feasibility_audit,
         "work_food_pipeline_audit": work_food_pipeline_audit,
+        "nutrition_readiness_audit": nutrition_readiness_audit,
         "harvest_reserve_batches": harvest_reserve_batches,
         "recovery_order": recovery_order,
         "enforce_attendance":enforce_attendance,
@@ -789,6 +841,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "paid_morning_care":paid_morning_care,
         "paid_food_world_time":paid_food_world_time,
         "paid_food_postmeal_rest":paid_food_postmeal_rest,
+        "afternoon_paid_meals":afternoon_paid_meals,
         "prework_paid_market":prework_paid_market,
         "prework_flour_listing":prework_flour_listing,
         "keep_afternoon_flour_listing": keep_afternoon_flour_listing,
