@@ -1,26 +1,15 @@
-# ACE Ubuntu dual-runner GitHub Actions
+# ACE Ubuntu self-hosted GitHub Actions
 
 ## Dedicated runner routing
 
-Both dedicated ACE VPS runners now use **Ubuntu**, not Windows. All offline
-routine workloads are restricted to labels, rather than generic self-hosted
-machines:
+ACE currently uses one High CPU Ubuntu runner, registered with the labels
+`[self-hosted, linux, x64, ace-heavy]`. Focused tests, full tests and offline
+research use that label set. Runner names may change after reinstallation.
 
-- Fast focused tests on EPYC: `[self-hosted, linux, x64, ace-vps]`.
-- Full Python tests and longitudinal experiments on dedik:
-  `[self-hosted, linux, x64, ace-heavy]`.
-
-The labels are a conjunction. Runner **names** may change after Ubuntu
-reinstallation; do not use a machine name as an Actions scheduling label.
-Verify the actual runner names and operating system in completed job
-metadata. Do not route workloads to a laptop or use generic `self-hosted`
-without a dedicated safety label.
-
-`.github/workflows/tests.yml` launches fast and full matrices **independently**,
-without `needs`. Each VPS executes Python 3.11 and 3.12 sequentially
-(`max-parallel: 1`, four pytest-xdist workers per version) to avoid excessive
-per-runner contention. The two VPS can run concurrently. Long studies also
-use `ace-heavy` and therefore queue behind an already running full suite.
+The focused matrix runs Python 3.11 and 3.12 with `max-parallel: 1`.
+The full matrix starts after the focused matrix succeeds and also runs its
+two versions serially. Each pytest job uses four pytest-xdist workers.
+Offline studies share the same runner and can queue between test jobs.
 
 Legacy Windows PowerShell setup and Git-for-Windows PATH steps have been
 removed. Every relevant workflow runs ordinary Ubuntu `bash`, uses
