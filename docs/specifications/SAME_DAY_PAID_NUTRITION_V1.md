@@ -55,8 +55,14 @@ python -m app.experiments.same_day_nutrition_study \
 
 Seeds 77 and 88, each with fatigued and rested starting states, compare
 unchanged next-morning-only nutrition against the additional voluntary
-afternoon consumption opportunity. There are eight independent
-12-resident/3-firm worlds. All arms retain the same fixed starting money
+afternoon consumption opportunity. Each pair is repeated under two explicitly distinct **matched** retail schedules:
+prework-first shopping with fresh-output afternoon listings (historical
+fixture), and afternoon-first shopping with locally offered stock available
+after work. The second schedule tests whether the new action is exercised
+when real afternoon acquisitions exist. This yields **16** isolated
+12-resident/3-firm worlds (2 seeds × 2 initial states × 2 retail schedules ×
+2 meal policies). The schedules are not pooled to infer one overall treatment
+result. The pairwise difference remains the same-day meal option alone. All arms retain the same fixed starting money
 and company inventory, no public food, finite ecological resource flow,
 actual funded production and hiring, morning paid market, autonomous
 purchase/meal decisions, world-time recovery and firm cash discipline.
