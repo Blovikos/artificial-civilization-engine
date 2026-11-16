@@ -1,6 +1,7 @@
 """Small SQLite persistence adapter for the first ACE prototype."""
 import sqlite3
 import json
+from uuid import NAMESPACE_URL, uuid5
 from pathlib import Path
 
 from app.domain.models import (
@@ -527,10 +528,11 @@ class SQLiteStore:
                 or any(c.world_id != world.world_id for c in characters)
                 or len(ids) != len(characters)
                 or {r.action_id for r in results} != {
-                    str(__import__("uuid").uuid5(__import__("uuid").NAMESPACE_URL,
+                    str(uuid5(NAMESPACE_URL,
                         f"ace:recovery:{world.world_id}:{cid}:{day}"))
                     for cid in sleepers
                 }
+                or len(results) != len(sleepers)
                 or any(not r.accepted for r in results)
                 or (duration == 0) != (not sleepers)):
             raise ValueError("Sleep actions and committed population do not reconcile.")
@@ -567,7 +569,7 @@ class SQLiteStore:
                     WHERE world_id=? AND actor_id=? AND local_day=?""",
                     (world.world_id,cid,day)).fetchone():
                     raise ValueError("Resident already received a recovery opportunity.")
-                action_id=str(__import__("uuid").uuid5(__import__("uuid").NAMESPACE_URL,
+                action_id=str(uuid5(NAMESPACE_URL,
                     f"ace:recovery:{world.world_id}:{cid}:{day}"))
                 if connection.execute(
                     "SELECT 1 FROM action_results WHERE action_id=?", (action_id,)
@@ -588,12 +590,12 @@ class SQLiteStore:
                 connection.execute(
                     """INSERT INTO daily_recovery_decisions VALUES(?,?,?,?,?)""",
                     (world.world_id,cid,day,"slept" if chosen else "no_action",
-                     str(__import__("uuid").uuid5(__import__("uuid").NAMESPACE_URL,
+                     str(uuid5(NAMESPACE_URL,
                          f"ace:recovery:{world.world_id}:{cid}:{day}")) if chosen else None),
                 )
             for result in results:
                 cid=next(cid for cid in sleepers if result.action_id==str(
-                    __import__("uuid").uuid5(__import__("uuid").NAMESPACE_URL,
+                    uuid5(NAMESPACE_URL,
                         f"ace:recovery:{world.world_id}:{cid}:{day}")))
                 connection.execute("""INSERT INTO action_results(
                     action_id,world_id,character_id,completed_at,result_json

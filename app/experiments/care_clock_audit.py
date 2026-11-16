@@ -1,8 +1,9 @@
 """Observer-only attributed shared-clock exposure during actual private care.
 
 No global report is supplied to a resident or proposal provider. All body
-changes and time are committed by the normal SimulationEngine.step; this
-instrument only measures snapshots before and after genuine action attempts.
+changes and time are committed by the normal SimulationEngine.step or
+its narrowly authorized atomic overlapping-sleep batch; this instrument
+only measures snapshots before and after genuine committed actions.
 """
 from __future__ import annotations
 
@@ -201,10 +202,10 @@ def summarize_care_clock(days: list[dict]) -> dict:
         "overall": summarize(days),
         "last_ten_days": summarize(days[-10:]),
         "limitations": [
-            "Measured intervals are real committed SimulationEngine steps, not a hypothetical parallel execution.",
+            "Measured intervals are real committed steps or narrow atomic sleep batches, never hypothetical time compression.",
             "Bystander transitions are temporally attributed to that action interval, not proof of sole causation.",
             "Needs advanced by a separate daily checkpoint, work and unstaged actions are outside care intervals.",
             "Worker snapshots are transient observer inputs and never enter a resident or provider context.",
-            "Rotating sequential opportunities does not overlap actions or remove elapsed world time.",
+            "Only explicitly selected overlapping-sleep cohorts share an interval; rotation remains fully serial.",
         ],
     }

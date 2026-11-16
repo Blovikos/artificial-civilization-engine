@@ -132,3 +132,62 @@ def test_invalid_options_fail_before_creating_world(tmp_path):
         assert not path.exists()
     with pytest.raises(ValueError):
         compare_overlapping_sleep(output=tmp_path/"bad",seeds=(77,77))
+
+
+
+def test_empty_sleep_cohort_never_advances_time_or_fabricates_rest(tmp_path):
+    data=scenario(tmp_path)
+    store,world,now,*_=data
+    recovery=DailyPersonalRecovery(store)
+    result=recovery.run_day(world,0,["seller","customer"],overlap_sleep=True)
+    assert result.slept==0
+    assert result.declined==2
+    assert world.simulation_time==now
+    assert store.load_world(world.world_id).simulation_tick==0
+    assert recovery.run_day(world,0,["seller","customer"],overlap_sleep=True)==result
+    with store._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) n FROM action_results").fetchone()["n"]==0
+        assert conn.execute("SELECT COUNT(*) n FROM daily_recovery_decisions").fetchone()["n"]==2
+
+
+def test_stale_bystander_snapshot_aborts_without_half_sleep(tmp_path):
+    data=_fatigued(tmp_path)
+    store,world,now,*_=data
+    from app.simulation.daily_personal_recovery import RecoveryChoice
+    class AltersBystander:
+        def decide(self,request):
+            resident=store.load_character("buyer")
+            resident.body.hunger=.3
+            store.save_character(resident)
+            return RecoveryChoice(action="sleep")
+    with pytest.raises(ValueError,match="Resident changed"):
+        DailyPersonalRecovery(store,provider=AltersBystander()).run_day(
+            world,0,["seller","customer"],overlap_sleep=True
+        )
+    assert store.load_world(world.world_id).simulation_time==now
+    with store._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) n FROM overlapping_sleep_batches").fetchone()["n"]==0
+        assert conn.execute("SELECT COUNT(*) n FROM action_results").fetchone()["n"]==0
+
+
+def test_single_sleep_has_same_physical_effects_as_authoritative_serial_sleep(tmp_path):
+    a=tmp_path/"a"
+    b=tmp_path/"b"
+    a.mkdir()
+    b.mkdir()
+    store_a,world_a,now,*_= _fatigued(a)
+    store_b,world_b,_,*_= _fatigued(b)
+    assert DailyPersonalRecovery(store_a).run_day(
+        world_a,0,["seller"],overlap_sleep=True
+    ).slept==1
+    assert DailyPersonalRecovery(store_b).run_day(
+        world_b,0,["seller"]
+    ).slept==1
+    assert world_a.simulation_time==world_b.simulation_time
+    for cid in ("seller","buyer","customer","intruder"):
+        aa=store_a.load_character(cid).body
+        bb=store_b.load_character(cid).body
+        assert aa.energy==pytest.approx(bb.energy)
+        assert aa.hunger==pytest.approx(bb.hunger)
+        assert aa.thirst==pytest.approx(bb.thirst)
+        assert aa.age_days==pytest.approx(bb.age_days)

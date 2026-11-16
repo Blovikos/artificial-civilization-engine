@@ -60,8 +60,9 @@ class DailyPersonalRecovery:
 
     Successful actions are durably deduplicated by deterministic action_id in
     the authoritative action_results table; the auxiliary observation ledger
-    is not relied upon for safety. The existing SimulationEngine is the sole
-    authority for physical recovery, time and concurrent inhabitant needs.
+    is not relied upon for safety. Ordinarily SimulationEngine settles care;
+    the explicit opt-in sleep cohort uses its standard action validator and
+    a separate atomic store commit with one shared elapsed world interval.
     """
     def __init__(self,store: SQLiteStore,provider: RecoveryProvider | None=None):
         self.store=store
