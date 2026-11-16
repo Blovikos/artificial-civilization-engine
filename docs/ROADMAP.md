@@ -54,7 +54,7 @@ These tracks describe the full ACE scope. Small mechanisms can be prototyped ear
 
 ### Harvest feasibility and real recovery timing
 
-An optional harvest journal now records only the manager's local source, own inventory and own body state at an actual decision, with observer-only aggregate refusal reasons. A controlled workers-first versus sorted voluntary recovery sequence tests whether timing affects later resource extraction without granting free energy or changing world authority. [Specification](specifications/HARVEST_READINESS_AND_RECOVERY_ORDER_V1.md)
+An optional harvest journal now records only the manager's local source, own inventory and own body state at an actual decision, with observer-only aggregate refusal reasons. Controlled workers-first versus sorted voluntary care, plus a finite two-batch own-recipe raw-stock buffer, test whether timing or perceived local production needs affect later resource extraction without granting free energy or changing world authority. [Specification](specifications/HARVEST_READINESS_AND_RECOVERY_ORDER_V1.md)
 
 ### Private experience and day-planning
 
