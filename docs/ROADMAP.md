@@ -50,7 +50,11 @@ These tracks describe the full ACE scope. Small mechanisms can be prototyped ear
 | Observation and experimentation | A read-only observer with a map, events, individual and firm histories, and replay. Respect each inhabitant's visibility when viewing their perspective. Add permissioned intervention and scenario branching as explicit, audited operations. |
 | Scale and geography | More linked settlements and generations, then larger populations and regions. Profile representative worlds before changing the execution architecture or committing to a population target. |
 
-### Private experience and day-planning\n\nVerified paid work records contribute actor-owned, replay-safe memories. Optional day plans now connect personally completed paid work, sleep and observed local food shortages to later individual choices without overriding world authority. This is a research scaffold, not a general human psychology model. [Paid-work memory](specifications/COMMITTED_WORK_PERSONAL_MEMORY_V1.md) · [Private livelihood plans](specifications/PRIVATE_LIVELIHOOD_PLANS_V1.md)\n\n## Validation across all tracks
+### Private experience and day-planning
+
+Verified paid work records contribute actor-owned, replay-safe memories. Optional day plans now connect personally completed paid work, sleep and observed local food shortages to later individual choices without overriding world authority. This is a research scaffold, not a general human psychology model. [Paid-work memory](specifications/COMMITTED_WORK_PERSONAL_MEMORY_V1.md) · [Private livelihood plans](specifications/PRIVATE_LIVELIHOOD_PLANS_V1.md)
+
+## Validation across all tracks
 
 - **Causality and transactions.** The world authorizes actions. An accepted proposal changes only the state allowed by the domain rules. Failure and replay preserve consistency.
 - **Limited knowledge and autonomy.** Each inhabitant acts on their own observations, evidence, and locally available choices. Participants can refuse or defer. Global observer reports stay outside decision context.
