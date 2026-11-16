@@ -37,3 +37,9 @@ For each simulated day the raw report records aggregate paid flour carried local
 ## Morning and afternoon flour decisions
 
 With `--compare-two-listing-windows`, each funded early-listing pair gains a matched pair whose flour managers can also act after work. Each window has an independent idempotency key. Both use existing local stock, demand and treasury observations and the ordinary transaction authority. Newly produced flour can enter the afternoon market. Managers may also reprice or list previously owned stock, so the contrast measures a second selling opportunity across the whole schedule. The reports count successful listing or repricing decisions per window and continue to track paid purchases, consumption, work, and severe hunger.
+
+## Afternoon listing of fresh output
+
+The `--compare-fresh-flour-only` study adds a third flour listing schedule alongside morning-only decisions and unrestricted afternoon decisions. The afternoon provider considers only flour stacks that appeared during work and have a committed production record. The provider uses the existing firm quote policy and public local demand. It can list eligible unreserved output or decline. Morning listing still follows the usual policy. An afternoon listing passes through the ordinary transaction and stock-reservation checks.
+
+Both price points and buying schedules retain the same opening cash allocation and stock. The comparison against morning-only measures adding fresh-output sales. The comparison against the unrestricted window measures restricting the afternoon opportunity to new output, including any later consequences for inventory, buying and work. Cross-run UUID tie-breaks can cause small differences.

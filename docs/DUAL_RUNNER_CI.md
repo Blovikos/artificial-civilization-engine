@@ -2,14 +2,15 @@
 
 ## Dedicated runner routing
 
-ACE currently uses one High CPU Ubuntu runner, registered with the labels
-`[self-hosted, linux, x64, ace-heavy]`. Focused tests, full tests and offline
-research use that label set. Runner names may change after reinstallation.
+ACE uses two Ubuntu runners. Focused tests target
+`[self-hosted, linux, x64, ace-vps]`. Full tests and offline research target
+`[self-hosted, linux, x64, ace-heavy]`. Runner names may change after
+reinstallation.
 
-The focused matrix runs Python 3.11 and 3.12 with `max-parallel: 1`.
-The full matrix starts after the focused matrix succeeds and also runs its
-two versions serially. Each pytest job uses four pytest-xdist workers.
-Offline studies share the same runner and can queue between test jobs.
+The focused and full matrices run independently across the two runners.
+Within each matrix, Python 3.11 and 3.12 run serially with `max-parallel: 1`
+and four pytest-xdist workers per job. Offline studies share High CPU with
+the full matrix.
 
 Legacy Windows PowerShell setup and Git-for-Windows PATH steps have been
 removed. Every relevant workflow runs ordinary Ubuntu `bash`, uses

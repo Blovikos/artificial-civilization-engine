@@ -609,3 +609,7 @@ The funded and stocked matched study adds an afternoon flour decision to the ear
 ### Observed 30-day result (2026-11-16)
 
 On both seeds in the [matched Actions study](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43916600244), the extra afternoon seller window at 25 minor RUB gave one additional paid meal, one additional completed shift and one fewer severe-hunger person-day when buyers could shop before work. With afternoon-only buyers, it gave three additional paid meals, three additional shifts and three fewer severe-hunger person-days. At 95 minor RUB, the second window left these totals unchanged under either shopping schedule. The comparison holds starting cash and stock fixed and measures the effect of a second selling opportunity, including any repricing or listing of previously held stock.
+
+## 85. Fresh-output afternoon listing and restored parallel CI
+
+The matched study compares morning-only listing, a fresh-output afternoon opportunity, and the existing unrestricted afternoon opportunity. Fresh flour must have a committed production record and appear during the current work phase. The seller still uses its own stock and local demand. Focused Python checks return to the regular VPS, with the full Python 3.11/3.12 matrix and offline experiments on High CPU. [Study specification](docs/specifications/OPENING_RETAIL_FLOUR_STUDY_V1.md) · [Runner routing](docs/DUAL_RUNNER_CI.md).

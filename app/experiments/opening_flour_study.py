@@ -15,6 +15,7 @@ def compare_opening_flour(
     opening_wallet_minor: int = 0,
     compare_early_listing: bool = False,
     compare_two_listing_windows: bool = False,
+    compare_fresh_flour_only: bool = False,
 ) -> dict:
     if type(flour_per_mill) is not int or not 1 <= flour_per_mill <= 12:
         raise ValueError("The stock arm requires 1–12 opening flour units per mill.")
@@ -32,6 +33,10 @@ def compare_opening_flour(
         compare_two_listing_windows and not compare_early_listing
     ):
         raise ValueError("Two listing windows require an early-listing comparison.")
+    if type(compare_fresh_flour_only) is not bool or (
+        compare_fresh_flour_only and not compare_two_listing_windows
+    ):
+        raise ValueError("Fresh flour comparison requires two listing windows.")
     if output.exists():
         raise FileExistsError("Never overwrite a previous opening flour experiment.")
 
@@ -51,6 +56,7 @@ def compare_opening_flour(
     liquidity_pairs = {}
     listing_pairs = {}
     two_window_pairs = {}
+    fresh_flour_pairs = {}
     if opening_wallet_minor:
         for label, quote in (("stocked", 95), ("stocked_lower_price", lower_price_minor)):
             if quote is None:
@@ -79,6 +85,16 @@ def compare_opening_flour(
                         keep_afternoon_flour_listing=True,
                     )
                     two_window_pairs[early_label] = both_label
+                    if compare_fresh_flour_only:
+                        fresh_label = f"{funded_label}_fresh_flour_only"
+                        studies[fresh_label] = compare_prework_food(
+                            output=output / fresh_label, seed=seed, days=days,
+                            opening_flour_per_mill=flour_per_mill, initial_price_minor=quote,
+                            opening_wallet_minor=opening_wallet_minor,
+                            prework_flour_listing=True, keep_afternoon_flour_listing=True,
+                            afternoon_fresh_flour_only=True,
+                        )
+                        fresh_flour_pairs[both_label] = (early_label, fresh_label)
     arms = ("afternoon_only", "prework_market")
     empty, stocked = studies["empty"], studies["stocked"]
     matched_opening_cash = {
@@ -100,6 +116,7 @@ def compare_opening_flour(
         funded = (
             label in liquidity_pairs.values() or label in listing_pairs.values()
             or label in two_window_pairs.values()
+            or any(label == fresh for _, fresh in fresh_flour_pairs.values())
         )
         expected_transfer = 6 * opening_wallet_minor if funded else 0
         if any(study[arm]["opening_wallet_transfer_minor"] != expected_transfer for arm in arms):
@@ -204,6 +221,23 @@ def compare_opening_flour(
             }
             for early, both in two_window_pairs.items()
         }
+    if fresh_flour_pairs:
+        summary["fresh_flour_comparisons"] = {
+            fresh: {
+                arm: {
+                    "minus_morning_only": {
+                        key: studies[fresh][arm][key] - studies[early][arm][key]
+                        for key in metric_names
+                    },
+                    "minus_unrestricted_afternoon": {
+                        key: studies[fresh][arm][key] - studies[both][arm][key]
+                        for key in metric_names
+                    },
+                }
+                for arm in arms
+            }
+            for both, (early, fresh) in fresh_flour_pairs.items()
+        }
     (output / "opening-flour-comparison.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
     )
@@ -221,6 +255,7 @@ def main() -> None:
     parser.add_argument("--opening-wallet-minor", type=int, default=0)
     parser.add_argument("--compare-early-listing", action="store_true")
     parser.add_argument("--compare-two-listing-windows", action="store_true")
+    parser.add_argument("--compare-fresh-flour-only", action="store_true")
     args = parser.parse_args()
     print(json.dumps(compare_opening_flour(
         output=args.output, seed=args.seed, days=args.days,
@@ -228,6 +263,7 @@ def main() -> None:
         include_postpayroll=args.include_postpayroll, opening_wallet_minor=args.opening_wallet_minor,
         compare_early_listing=args.compare_early_listing,
         compare_two_listing_windows=args.compare_two_listing_windows,
+        compare_fresh_flour_only=args.compare_fresh_flour_only,
     ), indent=2, ensure_ascii=False))
 
 

@@ -26,7 +26,12 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
                          include_postpayroll: bool=False,
                          opening_wallet_minor: int=0,
                          prework_flour_listing: bool=False,
-                         keep_afternoon_flour_listing: bool=False) -> dict:
+                         keep_afternoon_flour_listing: bool=False,
+                         afternoon_fresh_flour_only: bool=False) -> dict:
+    if type(afternoon_fresh_flour_only) is not bool or (
+        afternoon_fresh_flour_only and not keep_afternoon_flour_listing
+    ):
+        raise ValueError("Fresh flour listing requires the afternoon flour window.")
     if type(keep_afternoon_flour_listing) is not bool or (
         keep_afternoon_flour_listing and not prework_flour_listing
     ):
@@ -56,7 +61,8 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         adaptive_flour_price_minor=initial_price_minor,
         opening_wallet_minor=opening_wallet_minor,
         prework_flour_listing=prework_flour_listing,
-        keep_afternoon_flour_listing=keep_afternoon_flour_listing)
+        keep_afternoon_flour_listing=keep_afternoon_flour_listing,
+        afternoon_fresh_flour_only=afternoon_fresh_flour_only)
     arms={}
     labels = ["afternoon_only", "prework_market"]
     if include_postpayroll:
@@ -188,6 +194,7 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         "opening_wallet_minor": opening_wallet_minor,
         "prework_flour_listing": prework_flour_listing,
         "keep_afternoon_flour_listing": keep_afternoon_flour_listing,
+        "afternoon_fresh_flour_only": afternoon_fresh_flour_only,
         "intervention":"Only adds a voluntary purchase from preexisting locally listed food before work, sharing one daily purchase checkpoint.",
         "new_money_minor":0,"free_public_food_units":0,
         "afternoon_only":arms["afternoon_only"],
