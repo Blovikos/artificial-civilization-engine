@@ -117,6 +117,9 @@ class AutonomousHouseholdScheduler:
             c.execute("""CREATE TABLE IF NOT EXISTS household_morning_paid_meals (
                 world_id TEXT NOT NULL,character_id TEXT NOT NULL,local_day INTEGER NOT NULL,
                 result TEXT NOT NULL,PRIMARY KEY(world_id,character_id,local_day))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS household_afternoon_paid_meals (
+                world_id TEXT NOT NULL,character_id TEXT NOT NULL,local_day INTEGER NOT NULL,
+                status TEXT NOT NULL,PRIMARY KEY(world_id,character_id,local_day))""")
             c.execute("""CREATE TABLE IF NOT EXISTS household_choice_outcomes (
                 world_id TEXT NOT NULL,character_id TEXT NOT NULL,local_day INTEGER NOT NULL,
                 status TEXT NOT NULL,offer_id TEXT,
@@ -312,6 +315,81 @@ class AutonomousHouseholdScheduler:
                 c.execute('''INSERT OR IGNORE INTO household_morning_paid_meals
                     VALUES(?,?,?,?)''',(world_id,cid,day,
                     'ate' if consumed else 'declined'))
+        return eaten
+
+
+    def run_afternoon_paid_meals(self,world_id: str,day: int,buyers: list[str],*,
+                                 world: WorldState) -> int:
+        """Independent voluntary paid meal after real afternoon shopping.
+
+        The authoritative consumption record is shared with morning meals,
+        allowing only one paid meal per resident and local day. A separate
+        deterministic action id makes a committed meal replay-safe.
+        """
+        if (type(day) is not int or day < 0 or not isinstance(world,WorldState)
+                or world.world_id != world_id or len(buyers) != len(set(buyers))):
+            raise ValueError("Invalid real-world afternoon meal participants.")
+        eaten = 0
+        for cid in sorted(buyers):
+            action_id = str(uuid5(
+                NAMESPACE_URL, f"ace:paid-food:afternoon:{world_id}:{cid}:{day}"
+            ))
+            with self.store._connect() as c:
+                done = c.execute(
+                    """SELECT 1 FROM household_afternoon_paid_meals
+                       WHERE world_id=? AND character_id=? AND local_day=?""",
+                    (world_id,cid,day),
+                ).fetchone()
+            if done:
+                continue
+            committed = self.store.get_action_result(action_id)
+            if committed is not None:
+                # No provider call after the real work/time/food transaction.
+                status = "ate" if committed.accepted else "rejected"
+            else:
+                with self.store._connect() as c:
+                    already_eaten = c.execute(
+                        """SELECT 1 FROM household_food_consumption
+                           WHERE world_id=? AND buyer_character_id=? AND local_day=?""",
+                        (world_id,cid,day),
+                    ).fetchone()
+                if already_eaten:
+                    status = "already_ate"
+                else:
+                    request = self._request(world_id,cid,day,opportunity="meal")
+                    choice = HouseholdChoice.model_validate(self.provider.decide(request))
+                    if choice.action != "eat" or request.owned_paid_flour <= 0:
+                        status = "declined"
+                    else:
+                        actor = self.store.load_character(cid)
+                        with self.store._connect() as c:
+                            ids = [
+                                row["character_id"] for row in c.execute(
+                                    """SELECT character_id FROM character_snapshots
+                                       WHERE world_id=? ORDER BY character_id""",
+                                    (world_id,),
+                                )
+                            ]
+                        everyone = [self.store.load_character(pid) for pid in ids]
+                        result = self.engine.step(
+                            world,actor,
+                            proposal=ActionProposal(
+                                action_id=action_id,world_id=world_id,
+                                actor_character_id=cid,action_type="eat_owned_flour",
+                                parameters={"local_day":day},
+                                rationale="Chose to consume personally purchased local food.",
+                                proposed_at=world.simulation_time,
+                            ),
+                            world_characters=everyone,
+                        )
+                        status = "ate" if result.result.accepted else "rejected"
+                        eaten += int(result.result.accepted)
+            with self.store._connect() as c:
+                c.execute("BEGIN IMMEDIATE")
+                c.execute(
+                    """INSERT OR IGNORE INTO household_afternoon_paid_meals
+                       VALUES(?,?,?,?)""", (world_id,cid,day,status)
+                )
         return eaten
 
     def run_day(self,world_id: str,day: int,at,buyers: list[str],*,
