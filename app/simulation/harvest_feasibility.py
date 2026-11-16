@@ -16,7 +16,7 @@ def harvest_gates(request, proposed_quantity: int) -> tuple[str, list[str]]:
     blockers = []
     if request.available_quantity <= 0:
         blockers.append("no_local_source_stock")
-    if request.own_local_quantity >= 2:
+    if request.own_local_quantity >= request.desired_local_quantity:
         blockers.append("own_stock_at_target")
     if request.energy < 0.2:
         blockers.append("low_energy")
@@ -52,6 +52,7 @@ class HarvestFeasibilityAudit:
         own = {
             "available_source_quantity": request.available_quantity,
             "own_local_quantity": request.own_local_quantity,
+            "desired_local_quantity": request.desired_local_quantity,
             "energy": request.energy,
             "hunger": request.hunger,
             "initiative": request.initiative,
