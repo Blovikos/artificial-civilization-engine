@@ -445,3 +445,8 @@ The next evidence-led economic stage records worker hunger/energy **before** rea
 ### Voluntary paid food before a shift
 
 ACE households can now opt into `--prework-paid-market` (requires `--individual-households --paid-morning-care --paid-food-world-time` and the existing paid-care dependencies). A worker with real money and a previously listed, local flour offer may voluntarily purchase **before** work and independently eat via the existing time-consuming, personally owned food action. The morning transaction shares the household's same-day idempotency key and purchase checkpoint with afternoon trading, so no double charge or second purchase is possible. No wages, free food or physical recovery are invented. [Specification](docs/specifications/VOLUNTARY_PREWORK_PAID_FOOD_V1.md). A [real paired 30-day offline study](.github/workflows/prework-paid-food-study.yml) compares ordinary afternoon-only trade against opt-in prework access on Ubuntu `ace-heavy`.
+
+
+### Executable work-to-food production gate audit
+
+The opt-in [`work_food_pipeline_audit=True` observer](docs/specifications/WORK_FOOD_EXECUTABLE_PIPELINE_AUDIT_V1.md) counts actual pre-work contracts, local staffing, real payroll, own-firm recipe input reservations, production permissions and worker readiness without changing choices. Aggregate snapshots are connected to committed work, listings, locally affordable offers and genuine paid food. Reproduce the four-world 30-day observational comparison with `python -m app.experiments.work_food_continuity_study --output work-food-results --days 30` or use the [offline Actions study](.github/workflows/work-food-pipeline-study.yml). No favorable result is assumed in advance.
