@@ -219,6 +219,8 @@ class AutonomousHouseholdScheduler:
             if not local:
                 if experience is not None and request.hunger >= 0.4 and not request.owned_paid_flour:
                     experience.record_shortage(world_id, cid, request.location_id, day, at)
+                if callable(getattr(provider, "observe_local_shortage", None)):
+                    provider.observe_local_shortage(request, at)
                 record("no_local_flour_offer")
                 continue
             eligible=tuple(o for o in local if o.unit_price_minor<=request.wallet_minor)
