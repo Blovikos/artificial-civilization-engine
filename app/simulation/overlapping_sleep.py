@@ -204,10 +204,10 @@ class OverlappingSleepScheduler:
                 events.append(execution.event)
                 experience = MemoryEntry(
                     character_id=cid, source=MemorySource.EXPERIENCED,
-                    content="I chose sleep and rested through one shared world interval.",
+                    content="I chose to sleep and felt rested afterward.",
                     event_id=execution.event.event_id, occurred_at=completed_at,
                     recorded_at=completed_at,
-                    tags=["action:sleep", "experience:overlapping-rest"],
+                    tags=["action:sleep"],
                 )
                 current[cid].memory_ids.append(experience.memory_id)
                 memories.append(experience)
