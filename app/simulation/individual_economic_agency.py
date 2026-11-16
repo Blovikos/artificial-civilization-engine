@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.domain.models import CharacterState
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.renewable_resources import RenewableResourceEngine, RenewableResourceError
+from app.simulation.harvest_feasibility import HarvestFeasibilityAudit
 
 
 class WorkOpportunity(BaseModel):
@@ -95,7 +96,11 @@ class IndividualHarvestScheduler:
     Checkpoint is stored only AFTER a successful domain decision; duplicate
     evaluation returns a bounded no-op without harvesting twice.
     """
-    def __init__(self,store: SQLiteStore,provider: HarvestChoiceProvider | None=None):
+    def __init__(self,store: SQLiteStore,provider: HarvestChoiceProvider | None=None,*,
+                 audit: bool=False):
+        if type(audit) is not bool:
+            raise ValueError('Harvest audit flag must be boolean.')
+        self.audit=HarvestFeasibilityAudit(store) if audit else None
         self.store=store
         self.nature=RenewableResourceEngine(store)
         self.provider=provider or NeedsAwareHarvestProvider()
@@ -134,6 +139,11 @@ class IndividualHarvestScheduler:
                 c.execute("""INSERT OR IGNORE INTO individual_harvest_decisions
                     VALUES(?,?,?,?,?,?,?)""",(source.world_id,source_id,organization_id,
                     actor_id,day,receipt.quantity,"harvested"))
+                if self.audit is not None:
+                    self.audit.recovered_receipt(
+                        c,source.world_id,source_id,organization_id,actor_id,
+                        day,receipt.quantity,
+                    )
                 return 0
             row=c.execute("""SELECT state_json FROM character_snapshots
                 WHERE world_id=? AND character_id=?""",
@@ -168,4 +178,6 @@ class IndividualHarvestScheduler:
                 VALUES(?,?,?,?,?,?,?)""",(source.world_id,source_id,organization_id,
                     actor_id,day,choice.quantity,
                     "harvested" if choice.quantity else "declined"))
+            if self.audit is not None:
+                self.audit.record(c,source.world_id,day,req,choice.quantity)
         return choice.quantity
