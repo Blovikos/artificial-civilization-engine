@@ -23,7 +23,7 @@ harvest scheduler:
   co-occurring threshold barriers.
 
 The baseline provider's gate thresholds are read without changing them:
-source quantity zero, own stock at target (2), energy below 0.2, hunger
+source quantity zero, own stock at the manager's own finite local target (one or two recipe batches), energy below 0.2, hunger
 above 0.95, and initiative below 0.12. A nonzero proposal is separately
 classified, even if a custom provider would disregard one of these
 thresholds. The audit is an **observer measurement**, not a claim that every
@@ -39,6 +39,30 @@ Duplicate decision checkpoints cannot create new materials or memories.
 Only daily aggregate counts are added to public experiment reports.
 The per-actor journal remains in SQLite and is **never included** in
 enterprise or other resident provider contexts.
+
+## Targeted finite local input buffer counterfactual
+
+The first 30-day readiness-audit run recorded **90 out of 90** manager
+opportunities at the existing two-unit own-stock target, so the baseline
+could not justify a new harvest under its own policy even when ecology
+renewed. Co-occurring severe hunger and fatigue were also present. This
+observation motivated an explicit **second** counterfactual, rather than
+removing bodily safety checks.
+
+With `harvest_reserve_batches=2`, the decision provider receives the
+verified current firm's own production recipe input requirement multiplied
+by two (four units in the current scenario) as its desired local stock.
+This is a legitimate fact known to the firm's manager, not a forecast of
+another firm's needs or global inventory. The resident may still decline
+due to severe hunger, low energy or low initiative. Harvest remains capped
+by actually available local renewable source stock, the ten-unit proposal
+limit, and the regular authoritative organization/source transfer. No
+resources are created. A larger buffer can cause unused extraction or
+ecological pressure; improved sustainability is not assumed.
+
+The default remains one recipe batch (two units), preserving existing
+deterministic behavior. New world-level intent is opt-in and measured
+against the unchanged reactive baseline.
 
 ## An explicit timing counterfactual
 
@@ -69,7 +93,7 @@ python -m app.experiments.harvest_recovery_order_study \
   --seed 77 --days 30 --output harvest-order-77
 ```
 
-The paired study repeats both recovery-order policies on seeds 77 and 88,
+The matched study repeats sorted care, workers-first care, and a two-batch local input buffer on seeds 77 and 88,
 with the original tired initial condition and a separate rested-initially
 counterfactual. For each matched pair the initial endowment is identical.
 The fixture uses the same finite public food (zero), local stock, paid
