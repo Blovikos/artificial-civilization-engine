@@ -9,7 +9,7 @@ from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.daily_personal_recovery import DailyPersonalRecovery
 from app.simulation.harvest_feasibility import HarvestFeasibilityAudit, harvest_gates
 from app.simulation.individual_economic_agency import (
-    HarvestOpportunity, IndividualHarvestScheduler,
+    HarvestOpportunity, IndividualHarvestScheduler, NeedsAwareHarvestProvider,
 )
 from app.simulation.renewable_resources import RenewableResourceEngine
 from test_enterprise_operations import scenario
@@ -34,6 +34,9 @@ def test_harvest_gate_audit_keeps_cooccurring_observed_causes():
         "low_energy", ["low_energy", "severe_hunger", "low_initiative"])
     assert harvest_gates(_view(own_local_quantity=2), 0) == (
         "own_stock_at_target", ["own_stock_at_target"])
+    buffered = _view(own_local_quantity=2, desired_local_quantity=4)
+    assert NeedsAwareHarvestProvider().decide(buffered).quantity == 2
+    assert harvest_gates(buffered, 2) == ("positive_proposal", [])
 
 
 def test_actor_harvest_audit_commits_once_and_does_not_mutate_real_quantity(tmp_path):
@@ -57,6 +60,25 @@ def test_actor_harvest_audit_commits_once_and_does_not_mutate_real_quantity(tmp_
     assert restarted.run(
         source.source_id, seller.organization_id, "seller", sfac.facility_id, 0, now) == 0
     assert restarted.audit.summarize_day(world.world_id, 0) == summary
+
+
+def test_two_recipe_batches_can_harvest_real_finite_extra_stock(tmp_path):
+    store, world, now, people, econ, system, wallet, orgs, seller, buyer, sfac, bfac, goods, market = scenario(tmp_path)
+    nature = RenewableResourceEngine(store)
+    source = nature.create_source(world.world_id, "town", "ore", "kg", 5, 3, 0)
+    nature.advance_day(source.source_id, 0, now)
+    scheduler = IndividualHarvestScheduler(store, audit=True)
+    assert scheduler.run(
+        source.source_id, seller.organization_id, "seller", sfac.facility_id,
+        0, now, desired_local_quantity=4,
+    ) == 3
+    assert nature.audit_source(source.source_id)["closing_quantity"] == 0
+    assert scheduler.audit.summarize_day(world.world_id, 0)["proposed_units"] == 3
+    with store._connect() as c:
+        row = c.execute(
+            "SELECT observation_json FROM individual_harvest_opportunity_audit"
+        ).fetchone()
+    assert json.loads(row["observation_json"])["desired_local_quantity"] == 4
 
 
 def test_prior_committed_harvest_is_audited_as_unknown_not_reinvented(tmp_path):
@@ -114,7 +136,7 @@ def test_three_day_matched_harvest_study_preserves_cash_under_both_orders(tmp_pa
     summary = compare_harvest_recovery_order(
         output=tmp_path / "paired", seed=77, days=3, initial_fatigue=True,
     )
-    for mode in ("sorted", "workers_first"):
+    for mode in ("sorted", "workers_first", "buffered_local_supply"):
         row = summary["arms"][mode]
         assert sum(row["primary_harvest_reasons"].values()) == 9
         assert row["closing_firm_cash_minor"] >= 0
