@@ -35,6 +35,10 @@ Run the current demo with `python -m app.main` after installing the project depe
 - Not a claim that simulated inhabitants are conscious.
 - Not a literal, atom-by-atom simulation of reality.
 
+## Current individual livelihood experiments
+
+ACE now supports an opt-in, deterministic, actor-private daily livelihood plan. Personally committed wages, actual sleep, and firsthand local food shortages can affect later choices without giving the plan authority over payroll, stocks, or simulated physiology. Try `python -m app.experiments.livelihood_plan_study --seed 77 --days 30 --output personal-plans-study` to compare reactive and planning arms; see [the specification](docs/specifications/PRIVATE_LIVELIHOOD_PLANS_V1.md). This is not a full human psychology simulator.
+
 ## First engineering milestone
 
 Build a small, testable vertical slice:
