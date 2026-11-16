@@ -191,3 +191,20 @@ def test_single_sleep_has_same_physical_effects_as_authoritative_serial_sleep(tm
         assert aa.hunger==pytest.approx(bb.hunger)
         assert aa.thirst==pytest.approx(bb.thirst)
         assert aa.age_days==pytest.approx(bb.age_days)
+
+
+
+def test_crash_after_sleep_commit_reconciles_stale_caller_clock(tmp_path):
+    data=_fatigued(tmp_path)
+    store,world,now,*_=data
+    stale=world.model_copy(deep=True)
+    recovery=DailyPersonalRecovery(store)
+    assert recovery.run_day(world,0,["customer","seller"],overlap_sleep=True).slept==2
+    authoritative=store.load_world(world.world_id)
+    assert stale.simulation_time==now
+    assert recovery.run_day(stale,0,["seller","customer"],overlap_sleep=True).slept==2
+    assert stale.simulation_time==authoritative.simulation_time
+    assert stale.simulation_tick==authoritative.simulation_tick
+    assert stale.simulation_time==now+timedelta(hours=8)
+    with store._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) n FROM action_results").fetchone()["n"]==2

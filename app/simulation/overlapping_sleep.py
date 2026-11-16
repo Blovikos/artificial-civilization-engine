@@ -65,6 +65,16 @@ class OverlappingSleepScheduler:
                 if json.loads(prior["invited_json"]) != invited:
                     raise OverlappingSleepError("A replay cannot change the invited population.")
                 slept = json.loads(prior["slept_json"])
+                # The authoritative group may commit before its caller receives
+                # a result. On replay, publish the latest persisted world time
+                # rather than allowing a stale caller to rewind the shared clock.
+                committed_world = self.store.load_world(world.world_id)
+                if committed_world is None:
+                    raise OverlappingSleepError("A committed cohort needs a persisted world.")
+                world.simulation_time = committed_world.simulation_time
+                world.simulation_tick = committed_world.simulation_tick
+                world.objects = committed_world.objects
+                world.properties = committed_world.properties
                 return RecoveryDay(slept=len(slept), ate=0,
                                    declined=len(invited)-len(slept), rejected=0)
             world_row = connection.execute(
