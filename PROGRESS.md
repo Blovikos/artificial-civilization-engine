@@ -1,7 +1,7 @@
 # ACE — Project Progress & Working Context
 
 > Living handoff document for ChatGPT Projects and future development sessions.
-> Last verified against GitHub `main`: **2026-11-11**.
+> Last verified against GitHub `main`: **2026-11-16** (latest stage in section 91; older status snapshots are historical).
 > Repository: https://github.com/Blovikos/artificial-civilization-engine
 
 ## 1. What this project is
@@ -657,3 +657,9 @@ for an active object goal using only the resident's learned routes. Direct
 evidence and checks of the reported location can retire the lead. The
 integration scenarios compare two residents who heard the same report but
 have different personal trust histories. [Specification](docs/specifications/SOCIAL_COGNITION_V0.md).
+
+## 91. Actor-private paid-work experience from committed payroll — merged
+
+PR [#81](https://github.com/Blovikos/artificial-civilization-engine/pull/81), merged at `7d26a554da9440c966588f2203a6a490bbc9e3f9`, adds private, replay-safe experienced memories for personally completed paid work. Only work records with positive wages and a matching committed transaction in the same world qualify. Personal work intention is still advisory; the simulation's existing authoritative labor, payroll and physiology checks govern actions. See [specification](docs/specifications/COMMITTED_WORK_PERSONAL_MEMORY_V1.md).
+
+A first CI attempt found an omitted `work` category in the intention priority tuple; it was fixed before merge. The final [full Actions run](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43956691884) completed successfully with **546 passed on Python 3.11 and 546 passed on Python 3.12**, including the separate fast checks. [Food-access experiment CI](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43956691777) also passed. More human-like error, stubbornness, rejection of advice and contradictory beliefs remain future psychology work, not implemented by this stage.
