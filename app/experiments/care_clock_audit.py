@@ -100,6 +100,42 @@ class CareClockAudit:
             elif not was_ready and now_ready:
                 self.crossings["regained_readiness_" + suffix] += 1
 
+    def record_overlap(self, *, batch_id: str, actors: set[str],
+                       started_at: datetime, completed_at: datetime,
+                       before: dict[str,tuple[float,float]]) -> None:
+        """One genuine committed interval for N simultaneous personal sleeps."""
+        if (not batch_id or not actors or set(before) != self._workers
+                or any(not isinstance(a,str) or not a for a in actors)):
+            raise ValueError("Overlapping recovery observation is invalid.")
+        elapsed=(completed_at-started_at).total_seconds()
+        if elapsed <= 0 or not elapsed.is_integer():
+            raise ValueError("Overlapping sleep must advance one real positive interval.")
+        if batch_id in self._seen:
+            return
+        after=self.snapshot()
+        self._seen.add(batch_id)
+        seconds=int(elapsed)
+        self.elapsed_seconds+=seconds
+        self.by_stage_seconds["recovery"]+=seconds
+        self.by_stage_steps["recovery"]+=len(actors)
+        self.by_stage_accepted["recovery"]+=len(actors)
+        self.worker_exposure_seconds+=seconds*len(self._workers)
+        self.bystander_exposure_seconds+=seconds*(len(self._workers)-len(actors & self._workers))
+        for cid in self._workers:
+            previous=before[cid]
+            current=after[cid]
+            was_ready=ready_for_work(previous)
+            now_ready=ready_for_work(current)
+            suffix="own" if cid in actors else "bystander"
+            if was_ready and not now_ready:
+                self.crossings["lost_readiness_"+suffix]+=1
+                if previous[0]>=0.2 and current[0]<0.2:
+                    self.crossings["crossed_energy_gate_"+suffix]+=1
+                if previous[1]<=0.9 and current[1]>0.9:
+                    self.crossings["crossed_hunger_gate_"+suffix]+=1
+            elif not was_ready and now_ready:
+                self.crossings["regained_readiness_"+suffix]+=1
+
     def summary(self, *, ready_at_start: int, ready_after_recovery: int,
                 ready_before_work: int) -> dict:
         workers = len(self._workers)

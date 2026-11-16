@@ -75,9 +75,16 @@ class DailyPersonalRecovery:
 
     def run_day(self,world: WorldState,day: int,actors: list[str],*,
                 sequential_care: bool=False, actor_order: str='sorted',
-                clock_audit=None) -> RecoveryDay:
+                clock_audit=None, overlap_sleep: bool=False) -> RecoveryDay:
         if type(day) is not int or day<0 or len(actors)!=len(set(actors)):
             raise ValueError("Recovery day and actor IDs must be unique and valid.")
+        if type(overlap_sleep) is not bool:
+            raise ValueError("Overlapping sleep option must be a boolean.")
+        if overlap_sleep:
+            from app.simulation.overlapping_sleep import OverlappingSleepScheduler
+            return OverlappingSleepScheduler(self.store,self.provider).run_day(
+                world,day,actors,clock_audit=clock_audit
+            )
         if type(sequential_care) is not bool:
             raise ValueError('Sequential care must be a boolean.')
         if actor_order not in ('sorted','provided'):

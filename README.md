@@ -469,3 +469,8 @@ An opt-in [serial care-clock audit](docs/specifications/SHARED_CARE_CLOCK_AND_RO
 
 
 The [completed sixteen-world care ordering study](docs/experiments/ANALYSIS_SHARED_CARE_CLOCK_ROTATION_30DAY.md) found no improved food or labor from daily rotation: in the initially fatigued, next-morning case completed shifts fell 8→3, paid meals 19→14, and severe hunger increased from 155 to 160 person-days per world. Other matched cases were unchanged. This motivates a separate, strictly validated transactional overlapping-sleep prototype rather than deleting elapsed time or forcing choices. [Python 3.11/3.12 Actions](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43979492833): 579 tests passed per version.
+
+
+### Atomic independent overlapping sleep (opt-in)
+
+An experimental `overlapping_sleep=True` care scheduler now collects each resident's own sleep/no-action choice at the same committed moment. Sleep is validated through the ordinary `ActionExecutor`; consented independent sleeps share a **single real global interval** in one SQLite transaction. Every resident's needs and age still advance once; only sleepers receive sleep recovery, and ordinary personally paid meals, labor and market actions remain serial and authorized. The commit atomically persists all sleeper results, private memories, bodies, time and replay markers, with stale-snapshot and conflicting-action protection. See [transactional sleep specification](docs/specifications/ATOMIC_OVERLAPPING_SLEEP_V1.md) and [16-world controlled study](.github/workflows/overlapping-sleep-study.yml). Measured results must be recorded after CI; overlap is not automatically evidence of sustainable economics.

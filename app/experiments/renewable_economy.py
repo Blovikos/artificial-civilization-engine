@@ -74,6 +74,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     work_food_pipeline_audit: bool=False,
                     nutrition_readiness_audit: bool=False,
                     care_clock_audit: bool=False,
+                    overlapping_sleep: bool=False,
                     harvest_reserve_batches: int=1,
                     recovery_order: str='sorted',
                     enforce_attendance: bool=False, individual_recovery: bool=False,
@@ -225,6 +226,16 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         and paid_morning_care and paid_food_world_time
     )):
         raise ValueError('Care-clock audit needs individual work and real timed personal care.')
+    if type(overlapping_sleep) is not bool or (
+        overlapping_sleep and not (
+            individual_work_and_harvest and individual_recovery
+            and sequential_care and individual_households and paid_morning_care
+            and paid_food_world_time and finite_community_food
+            and community_meals_per_location == 0
+            and recovery_order == 'sorted' and not paid_food_postmeal_rest
+        )
+    ):
+        raise ValueError("Overlapping sleep requires private timed care, zero public food and sorted cohort.")
     if (type(harvest_reserve_batches) is not int or
         not 1<=harvest_reserve_batches<=3 or
         (harvest_reserve_batches!=1 and not individual_work_and_harvest)):
@@ -452,7 +463,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             care=recovery.run_day(
                 world,day,recovery_actors,sequential_care=sequential_care,
                 actor_order='provided' if recovery_order != 'sorted' else 'sorted',
-                clock_audit=clock_audit,
+                clock_audit=clock_audit, overlap_sleep=overlapping_sleep,
             )
         else:
             from app.simulation.daily_personal_recovery import RecoveryDay
@@ -860,6 +871,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "work_food_pipeline_audit": work_food_pipeline_audit,
         "nutrition_readiness_audit": nutrition_readiness_audit,
         "care_clock_audit": care_clock_audit,
+        "overlapping_sleep": overlapping_sleep,
         "harvest_reserve_batches": harvest_reserve_batches,
         "recovery_order": recovery_order,
         "enforce_attendance":enforce_attendance,
