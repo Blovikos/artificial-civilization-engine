@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from app.domain.models import MemoryEntry, MemorySource
+from app.domain.models import CharacterState, MemoryEntry, MemorySource
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.autonomous_households import (
     FoodReservePlanningProvider, HouseholdChoice, HouseholdRequest,
@@ -17,6 +17,7 @@ from app.simulation.autonomous_households import (
 from app.simulation.daily_personal_recovery import (
     FatigueRecoveryProvider, RecoveryChoice, RecoveryRequest,
 )
+from app.simulation.resident_experience import FoodAccessExperience
 from app.simulation.individual_economic_agency import (
     NeedsAwareWorkProvider, WorkChoice, WorkOpportunity,
 )
@@ -57,6 +58,7 @@ class PrivateLivelihoodPlanner:
         self.food_baseline = NeedsBasedHouseholdProvider()
         self.recovery_baseline = FatigueRecoveryProvider()
         self.food_reserve = FoodReservePlanningProvider(reserve_days=1)
+        self.shortages = FoodAccessExperience(store)
         with self.store._connect() as c:
             c.execute("""CREATE TABLE IF NOT EXISTS resident_daily_livelihood_plans (
                 world_id TEXT NOT NULL, actor_id TEXT NOT NULL, local_day INTEGER NOT NULL,
@@ -71,7 +73,7 @@ class PrivateLivelihoodPlanner:
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
             actor = c.execute(
-                "SELECT 1 FROM character_snapshots WHERE world_id=? AND character_id=?",
+                "SELECT state_json FROM character_snapshots WHERE world_id=? AND character_id=?",
                 (self.world_id, actor_id),
             ).fetchone()
             if actor is None:
@@ -105,6 +107,27 @@ class PrivateLivelihoodPlanner:
                         and tags.intersection(_EVIDENCE[candidate_focus])):
                     focus = candidate_focus
                     evidence_id = memory.memory_id
+            # Two witnessed offer-free hungry mornings at THIS location can
+            # supersede a previously paid-work plan with a near-term provision
+            # plan. The record IDs are scoped to world, actor, place and day.
+            location = CharacterState.model_validate_json(actor["state_json"]).body.location_id
+            witnessed = []
+            for prior_day in range(max(0, day - 3), day):
+                memory_id = self.shortages._memory_id(
+                    self.world_id, actor_id, location, prior_day,
+                )
+                observed = c.execute(
+                    "SELECT memory_json FROM character_memories WHERE memory_id=? AND character_id=?",
+                    (memory_id, actor_id),
+                ).fetchone()
+                if observed is not None:
+                    memory = MemoryEntry.model_validate_json(observed["memory_json"])
+                    if (memory.source == MemorySource.OBSERVED
+                            and {"food", "local-offer-gap"} <= set(memory.tags)):
+                        witnessed.append((prior_day, memory_id))
+            if len(witnessed) >= 2:
+                focus = "food"
+                evidence_id = witnessed[-1][1]
             c.execute(
                 """INSERT INTO resident_daily_livelihood_plans
                    (world_id,actor_id,local_day,focus,evidence_memory_id)
@@ -126,6 +149,15 @@ class PrivateLivelihoodPlanner:
             return WorkChoice(action="decline",
                               reason="Protect own recovery after prior completed rest.")
         return baseline
+
+    def observe_local_shortage(self, request: HouseholdRequest, at) -> None:
+        """Witnessed only after the scheduler verified an absent local offer."""
+        if (request.hunger >= 0.4 and request.owned_paid_flour == 0
+                and request.opportunity == "purchase"):
+            self.shortages.record_shortage(
+                self.world_id, request.character_id,
+                request.location_id, request.day, at,
+            )
 
     def allows_early_purchase(self, request: HouseholdRequest) -> bool:
         """Expose only a limited private reserve exception to the market gate."""
