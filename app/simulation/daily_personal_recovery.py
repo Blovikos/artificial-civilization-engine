@@ -74,13 +74,15 @@ class DailyPersonalRecovery:
                 PRIMARY KEY(world_id,actor_id,local_day))""")
 
     def run_day(self,world: WorldState,day: int,actors: list[str],*,
-                sequential_care: bool=False) -> RecoveryDay:
+                sequential_care: bool=False, actor_order: str='sorted') -> RecoveryDay:
         if type(day) is not int or day<0 or len(actors)!=len(set(actors)):
             raise ValueError("Recovery day and actor IDs must be unique and valid.")
         if type(sequential_care) is not bool:
             raise ValueError('Sequential care must be a boolean.')
+        if actor_order not in ('sorted','provided'):
+            raise ValueError('Recovery actor ordering must be sorted or provided.')
         slept=ate=declined=rejected=0
-        for actor_id in sorted(actors):
+        for actor_id in (sorted(actors) if actor_order=='sorted' else actors):
             action_id=str(uuid5(NAMESPACE_URL,
                 f"ace:recovery:{world.world_id}:{actor_id}:{day}"))
             with self.store._connect() as c:
