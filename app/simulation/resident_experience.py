@@ -175,7 +175,7 @@ class ResidentExperienceEngine:
                     # first-hand evidence changes the individual's focus.
                     focus, evidence_id = min(
                         candidates, key=lambda x: (
-                            ("food", "recovery", "harvest").index(x[0]), x[1]))
+                            ("food", "recovery", "harvest", "work").index(x[0]), x[1]))
                     c.execute(
                         """INSERT INTO resident_private_intentions
                            (world_id,character_id,focus,evidence_memory_id,updated_day)
