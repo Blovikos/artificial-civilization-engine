@@ -151,7 +151,7 @@ def test_local_care_snapshot_does_not_export_private_actor_state(tmp_path):
 def test_short_matched_economy_reconciles_real_money_and_food(tmp_path):
     study=compare_same_day_nutrition(
         output=tmp_path/"paired",days=2,seeds=(77,))
-    assert len(study["groups"])==2
+    assert len(study["groups"])==4
     for group in study["groups"].values():
         before,after=group["next_morning"],group["voluntary_same_day"]
         assert before["opening_world_cash_minor"]==after["opening_world_cash_minor"]
