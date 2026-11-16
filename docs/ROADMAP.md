@@ -1,6 +1,6 @@
 # Artificial Civilization Engine roadmap
 
-**Status reviewed on 2026-11-17** against [main at 49d303f](https://github.com/Blovikos/artificial-civilization-engine/commit/49d303f36ef9d9aef3ad4b45f210f5e4f960dec9).
+**Status reviewed on 2026-11-17** against [main at afe1ded](https://github.com/Blovikos/artificial-civilization-engine/commit/afe1dedce13b74bb6dc59c759febf512764f6d18).
 
 ACE is a persistent simulation of people and their societies. An inhabitant's body, memories, beliefs, goals, emotions, and relationships should shape their choices over time. The developer sets initial conditions and rules. Inhabitants' actions and interactions determine what happens next. The [product charter](PRODUCT_CHARTER.md) describes the full ambition, the [architecture](ARCHITECTURE.md) defines system boundaries, and [PROGRESS.md](../PROGRESS.md) records implementation history.
 
@@ -33,7 +33,7 @@ Selected implementation references are available for the [world scheduler](speci
 
 Work on the economic and psychological tracks can proceed together:
 
-1. **Close the remaining food and livelihood questions.** A matched study shows unused food plans alongside zero new natural harvest and late-period economic activity. Audit personally visible resource opportunities, co-occurring body and initiative constraints, and the order of real recovery actions. Use the findings to choose a matched intervention that addresses a demonstrated binding barrier. Measure nourishment, paid work, renewed inputs, and firm cash over time so shifts in the timing of purchases can be distinguished from changes in overall access or recovery.
+1. **Locate the actual work-to-food continuity failure.** Matched tests show abundant private food plans but no changed purchases; a second audit found firms already held their locally targeted recipe inputs at all observed harvest opportunities. Neither a two-batch input buffer nor earlier worker care restored harvesting or late-period work, and worker-first care worsened nutrition in fatigued worlds. Next audit real production opportunities, worker attendance and health, cash-backed payroll, actual output and accessible offers together; test only a demonstrated binding intervention. Track nourishment, paid work, firm cash, resources and world time without scripting a successful outcome.
 2. **Extend personal planning beyond bounded livelihoods.** An opt-in day plan now links firsthand work/pay, physical rest, and local food-gap experience to distinct next-day choices, with restart-safe actor-scoped provenance. Expand toward seeking work after dismissal, revising social commitments and plans under conflicting testimony, and negotiating goals across longer horizons without hidden global knowledge. Measure differences between agents with distinct firsthand evidence.
 3. **Run the integrated comparison.** Combine the validated mechanisms in the community scenario, define viability and recovery measures before running it, and run multiple seeds with ordinary conditions, resource scarcity, and a workforce shock. Track actual virtual time, late-period work and nutrition, household and firm balances, replenishment, recovery, and actor-level decision traces. Publish the parameters, raw reports and outcomes.
 
@@ -54,7 +54,7 @@ These tracks describe the full ACE scope. Small mechanisms can be prototyped ear
 
 ### Harvest feasibility and real recovery timing
 
-An optional harvest journal now records only the manager's local source, own inventory and own body state at an actual decision, with observer-only aggregate refusal reasons. Controlled workers-first versus sorted voluntary care, plus a finite two-batch own-recipe raw-stock buffer, test whether timing or perceived local production needs affect later resource extraction without granting free energy or changing world authority. [Specification](specifications/HARVEST_READINESS_AND_RECOVERY_ORDER_V1.md)
+An optional harvest journal records only the manager's local source, own inventory and own body state at an actual decision, with observer-only aggregate refusal reasons. In two 30-day seeds, all 90 observed opportunities per world were already at own-stock target; raising that target did nothing, and scheduling workers' voluntary care first reduced work and meals in fatigued worlds. These negative results redirect the next study toward production, payroll and retail reachability instead of forcing harvest or sleep. [Specification](specifications/HARVEST_READINESS_AND_RECOVERY_ORDER_V1.md) · [Measured experiment](experiments/ANALYSIS_HARVEST_READINESS_BUFFER_30DAY_SEEDS77_88.md)
 
 ### Private experience and day-planning
 
