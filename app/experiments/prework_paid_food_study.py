@@ -27,7 +27,10 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
                          opening_wallet_minor: int=0,
                          prework_flour_listing: bool=False,
                          keep_afternoon_flour_listing: bool=False,
-                         afternoon_fresh_flour_only: bool=False) -> dict:
+                         afternoon_fresh_flour_only: bool=False,
+                         household_food_reserve_days: int=0) -> dict:
+    if type(household_food_reserve_days) is not int or not 0 <= household_food_reserve_days <= 3:
+        raise ValueError("Household food reserve must be 0–3 days.")
     if type(afternoon_fresh_flour_only) is not bool or (
         afternoon_fresh_flour_only and not keep_afternoon_flour_listing
     ):
@@ -62,7 +65,8 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         opening_wallet_minor=opening_wallet_minor,
         prework_flour_listing=prework_flour_listing,
         keep_afternoon_flour_listing=keep_afternoon_flour_listing,
-        afternoon_fresh_flour_only=afternoon_fresh_flour_only)
+        afternoon_fresh_flour_only=afternoon_fresh_flour_only,
+        household_food_reserve_days=household_food_reserve_days)
     arms={}
     labels = ["afternoon_only", "prework_market"]
     if include_postpayroll:
@@ -165,6 +169,10 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
             "postpayroll_paid_orders": postpayroll_paid,
             "postpayroll_market_outcomes": dict(postpayroll_outcomes) if postpayroll else None,
             "paid_morning_meals":sum(d["paid_morning_meals"] for d in report["daily"]),
+            "paid_meals_on_offer_free_mornings": sum(
+                d["paid_morning_meals"] for d in report["daily"]
+                if d["flour_supply_phases"]["before_prework"]["active_offer_units"] == 0
+            ),
             "severe_hunger_person_days":report["household_access_summary"]["person_days_severe_hunger"],
             "no_local_flour_offer_person_days":reach["no_local_flour_offer"],
             "affordable_local_flour_person_days":reach["affordable_local_flour"],
@@ -191,6 +199,7 @@ def compare_prework_food(*, output: Path, seed: int=77, days: int=30,
         "seed":seed,"days":days,"initial_fatigue":initial_fatigue,
         "opening_flour_per_mill": opening_flour_per_mill,
         "initial_price_minor": initial_price_minor,
+        "household_food_reserve_days": household_food_reserve_days,
         "opening_wallet_minor": opening_wallet_minor,
         "prework_flour_listing": prework_flour_listing,
         "keep_afternoon_flour_listing": keep_afternoon_flour_listing,

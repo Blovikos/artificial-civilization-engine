@@ -617,3 +617,7 @@ The matched study compares morning-only listing, a fresh-output afternoon opport
 ### Observed 30-day result (2026-11-16)
 
 In the [paired seed-77 and seed-88 runs](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43920779474), the fresh-output window matched the unrestricted afternoon window on paid meals, completed shifts and severe-hunger person-days at both quotes and both buying schedules. At 25 minor RUB, adding the fresh-output window to morning listing produced one more paid meal and shift and one fewer severe-hunger person-day with prework buying enabled. With afternoon-only buying, the improvement was two to three on each measure. At 95 minor RUB, those outcomes matched morning-only listing. This bounds the role of old-stock listing and repricing in these runs. The comparison remains limited to the funded, stocked scenario and two seeds.
+
+## 86. Paid reserve planning in the stocked two-window flour market
+
+The two-unit household reserve policy can shop before work while sated or carrying a partial reserve. The matched study compares afternoons alone and morning access at both price points with fixed opening money, stock, and listing policy. It tracks carried reserves and real meals on mornings without offers. [Specification](docs/specifications/PRIVATE_FOOD_RESERVE_PLANNING_V1.md).

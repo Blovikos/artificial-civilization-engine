@@ -7,7 +7,9 @@ import pytest
 from app.experiments.opening_flour_study import compare_opening_flour
 from app.experiments.prework_paid_food_study import compare_prework_food
 from app.experiments.renewable_economy import renewable_trial
-from app.simulation.autonomous_households import AutonomousHouseholdScheduler
+from app.simulation.autonomous_households import (
+    AutonomousHouseholdScheduler, FoodReservePlanningProvider,
+)
 from test_enterprise_operations import scenario
 
 
@@ -415,3 +417,35 @@ def test_two_listing_windows_cannot_run_without_morning_listing(tmp_path):
     with pytest.raises(ValueError, match="requires prework flour listing"):
         renewable_trial(output=output, days=2, keep_afternoon_flour_listing=True)
     assert not output.exists()
+
+
+def test_prework_reserve_can_buy_while_sated_and_carry_food_to_later_mornings(tmp_path):
+    data, offer = _market(tmp_path)
+    store, world, now, _, economy, _, wallet, *_rest, market = data
+    customer = store.load_character("customer")
+    customer.body.hunger = 0.1
+    store.save_character(customer)
+    buyer = ["customer"]
+
+    reactive = AutonomousHouseholdScheduler(store)
+    assert reactive.run_prework_paid_market(world.world_id, 0, now, buyer).fulfilled == 0
+    planner = AutonomousHouseholdScheduler(store, provider=FoodReservePlanningProvider(2))
+    opening_cash = economy.get_account(wallet.account_id).balance_minor
+    for day in (0, 1):
+        result = planner.run_prework_paid_market(world.world_id, day, now, buyer)
+        assert result.fulfilled == 1
+        assert planner.run_day(world.world_id, day, now, buyer, retain_paid_food=True).fulfilled == 0
+    outcomes = []
+    assert planner.run_prework_paid_market(
+        world.world_id, 2, now, buyer, observe=outcomes.append,
+    ).fulfilled == 0
+    assert outcomes == ["food_reserve_full"]
+    assert economy.get_account(wallet.account_id).balance_minor == opening_cash - 190
+    assert market.get_offer(offer.offer_id).remaining_quantity == 1
+    market.cancel_offer(offer.offer_id, "seller", now)
+
+    customer = store.load_character("customer")
+    customer.body.hunger = 0.8
+    store.save_character(customer)
+    assert planner.run_morning_paid_meals(world.world_id, 2, now, buyer, world=world) == 1
+    assert planner._request(world.world_id, "customer", 2).owned_paid_flour == 1

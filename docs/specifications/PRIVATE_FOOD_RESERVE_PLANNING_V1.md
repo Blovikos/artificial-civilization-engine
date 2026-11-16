@@ -17,3 +17,9 @@ Two independently seeded 90-day ecological worlds (scarcity seed 77 regeneration
 ## Tests and release
 
 The fast Python 3.11/3.12 gate checks anticipatory buying before hunger, real offer stock and cash debits, positive reserve limits, cash preservation, separate meal/shop opportunities, no wallet leaks, replay, and a small paired zero-pantry integration. Full matrix then runs once for each Python version, before PR merge and again on main. Record the measured result, including a possible lack of improvement. Successful full Actions status is required to mark this stage complete.
+
+## Stocked market with morning and afternoon listings
+
+The existing two-unit reserve policy can use the early buying window even while sated or already carrying one paid unit. The same daily acquisition checkpoint applies across both windows. Meals still require the actor's independent choice and debit of physically owned flour.
+
+Run `python -m app.experiments.food_reserve_window_study --output reserve-study --seed 77 --days 30`. At each quote (25 and 95 minor RUB), compare reactive buying and two-unit reserves with afternoon-only access and with prework access. Arms share the opening stock, zero public meals, opening wallet allocation and fresh-output afternoon listing policy. The comparison reports completed work, hunger, spending outcomes, carried reserves and actual paid meals on mornings with no offer anywhere in the world. The global no-offer measure is conservative and does not count every morning in which an individual lacked a local offer. The two seeds run offline in Actions.
