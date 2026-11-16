@@ -26,7 +26,7 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install project for offline study
         run: python -m pip install -e .
-      - name: Compare eight 30-day worlds with real food and world time
+      - name: Compare sixteen 30-day worlds across morning-first and afternoon-first markets
         run: python -m app.experiments.same_day_nutrition_study --output same-day-nutrition --days 30
       - uses: actions/upload-artifact@v4
         if: always()
