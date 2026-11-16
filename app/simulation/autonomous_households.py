@@ -196,11 +196,14 @@ class AutonomousHouseholdScheduler:
                 world_id, cid, request.location_id, day,
             )
             provider = self.experience_reserve if reserve_learned else self.provider
+            private_reserve = callable(getattr(provider, "allows_early_purchase", None)) and (
+                provider.allows_early_purchase(request)
+            )
             if isinstance(provider, FoodReservePlanningProvider):
                 if request.owned_paid_flour >= provider.reserve_days:
                     record("food_reserve_full")
                     continue
-            else:
+            elif not private_reserve:
                 if request.hunger < 0.4:
                     record("not_hungry")
                     continue
