@@ -68,6 +68,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     learn_paid_work: bool=False,
                     learn_livelihood_plans: bool=False,
                     harvest_feasibility_audit: bool=False,
+                    harvest_reserve_batches: int=1,
                     recovery_order: str='sorted',
                     enforce_attendance: bool=False, individual_recovery: bool=False,
                     initial_fatigue: bool=False, finite_community_food: bool=False,
@@ -196,6 +197,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         harvest_feasibility_audit and not individual_work_and_harvest
     ):
         raise ValueError('Harvest opportunity audit requires individual harvesting.')
+    if (type(harvest_reserve_batches) is not int or
+        not 1<=harvest_reserve_batches<=3 or
+        (harvest_reserve_batches!=1 and not individual_work_and_harvest)):
+        raise ValueError('Finite recipe buffer needs individual harvest and 1-3 batches.')
     if recovery_order not in ('sorted', 'workers-first') or (
         recovery_order == 'workers-first' and not individual_recovery
     ):
@@ -428,7 +433,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             amount=2
             if own_harvest is not None:
                 amount=own_harvest.run(source_id,job.organization_id,job.manager_id,
-                    job.facility_id,day,world.simulation_time)
+                    job.facility_id,day,world.simulation_time,
+                    desired_local_quantity=(job.recipe.inputs[0].quantity * harvest_reserve_batches))
                 harvested+=amount
                 if not amount:
                     skipped_extraction+=1
@@ -765,6 +771,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "learn_paid_work": learn_paid_work,
         "learn_livelihood_plans": learn_livelihood_plans,
         "harvest_feasibility_audit": harvest_feasibility_audit,
+        "harvest_reserve_batches": harvest_reserve_batches,
         "recovery_order": recovery_order,
         "enforce_attendance":enforce_attendance,
         "individual_recovery":individual_recovery,
@@ -830,6 +837,7 @@ def main():
     parser.add_argument("--learn-paid-work", action="store_true")
     parser.add_argument("--learn-livelihood-plans", action="store_true")
     parser.add_argument("--audit-harvest-feasibility", action="store_true")
+    parser.add_argument("--harvest-reserve-batches", type=int, default=1)
     parser.add_argument("--recovery-order", choices=("sorted", "workers-first"), default="sorted")
     parser.add_argument("--enforce-attendance",action="store_true")
     parser.add_argument("--individual-recovery",action="store_true")
@@ -886,6 +894,7 @@ def main():
         learn_paid_work=args.learn_paid_work,
         learn_livelihood_plans=args.learn_livelihood_plans,
         harvest_feasibility_audit=args.audit_harvest_feasibility,
+        harvest_reserve_batches=args.harvest_reserve_batches,
         recovery_order=args.recovery_order,
         enforce_attendance=args.enforce_attendance,
         individual_recovery=args.individual_recovery,
