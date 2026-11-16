@@ -1,0 +1,36 @@
+name: ACE work-to-food executable opportunity observation
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/experiments/work_food_pipeline.py'
+      - 'app/experiments/work_food_continuity_study.py'
+      - 'app/experiments/renewable_economy.py'
+      - 'app/experiments/economic_activity.py'
+      - '.github/workflows/work-food-pipeline-study.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  paired-observation:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install project
+        run: python -m pip install -e .
+      - name: Run genuine matched four-world 30-day study
+        run: python -m app.experiments.work_food_continuity_study --output work-food-results --days 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: work-food-anonymous-summary
+          path: work-food-results/summary.json
+          if-no-files-found: warn

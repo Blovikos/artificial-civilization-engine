@@ -88,7 +88,7 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
                        work_provider=None, discipline: LaborDiscipline | None=None,
                        manager_pay=None,
                        paid_work_commitment: PaidWorkCommitment | None=None,
-                       livelihood_planner=None) -> dict[str,int]:
+                       livelihood_planner=None, work_audit=None) -> dict[str,int]:
     """Select bounded opportunities from observed local worker and owned inventory.
 
     This is an explicit, deterministic scenario policy. It cannot force absent
@@ -109,6 +109,8 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
               "work_choices_reinforced_by_pay":0,"reinforced_work_committed":0,
               "livelihood_work_overrides":0,"livelihood_work_committed":0}
     for job in workplaces:
+        if work_audit is not None:
+            work_audit.observe(job, person_by_id, world.simulation_time)
         contract=engine.employment_engine.get_contract(job.contract_id)
         if contract is None or contract.status!=EmploymentStatus.ACTIVE:
             outcomes["work_skipped"]+=1

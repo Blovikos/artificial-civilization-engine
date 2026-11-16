@@ -264,3 +264,8 @@ An opt-in `PrivateLivelihoodPlanner` consults only one resident's private intent
 ## Auditing actor-local resource constraints without creating authority
 
 The opt-in harvest-feasibility journal records real manager-local resource and personal condition snapshots only at actual harvesting opportunities and in the same observational transaction as the actor-choice checkpoint. Recovery from a committed harvest but missing checkpoint reports unknown historical opportunity details, rather than fabricating personal state. Aggregate reports never become another actor's decision input. An explicit workers-first voluntary recovery order tests timing within the existing serial-world-time model: it does not invent simultaneous sleep or bypass the authoritative sleep, harvest, cash and resource services. [Specification](specifications/HARVEST_READINESS_AND_RECOVERY_ORDER_V1.md).
+
+
+## Observer-only work-to-food gate sequence
+
+An optional read-only snapshot is taken at real per-workplace decision time. Only anonymized day-level counts of active contracts, matched facilities, co-location, company payroll cash, production permission, free recipe stock, parallel capacity and physiological readiness are retained. No observation authorizes payroll or work, and a fully ready worker can refuse. Real output, market and household purchase/meal stages continue through their existing authoritative services. Aggregate observer reports never enter other residents' or enterprise providers' contexts. [Specification](specifications/WORK_FOOD_EXECUTABLE_PIPELINE_AUDIT_V1.md).

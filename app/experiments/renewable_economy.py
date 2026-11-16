@@ -26,6 +26,7 @@ from app.simulation.enterprise_cash_bridge import enterprise_cash_bridge
 from app.simulation.firm_cash_resilience import FirmCashHistory, OwnCashAdaptiveProvider
 from app.simulation.own_firm_recovery import OwnFirmRecoveryProvider
 from app.experiments.circulation_diagnostics import food_purchase_reachability, summarize_circulation
+from app.experiments.work_food_pipeline import WorkFoodPipelineAudit, summarize_work_food_pipeline
 from app.experiments.food_supply_phases import flour_supply_snapshot, summarize_flour_supply_phases
 from app.experiments.physiology_supply_audit import workforce_snapshot, summarize_physiology_supply
 from app.simulation.enterprise_production_continuity import ProductionContinuity
@@ -68,6 +69,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     learn_paid_work: bool=False,
                     learn_livelihood_plans: bool=False,
                     harvest_feasibility_audit: bool=False,
+                    work_food_pipeline_audit: bool=False,
                     harvest_reserve_batches: int=1,
                     recovery_order: str='sorted',
                     enforce_attendance: bool=False, individual_recovery: bool=False,
@@ -197,6 +199,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         harvest_feasibility_audit and not individual_work_and_harvest
     ):
         raise ValueError('Harvest opportunity audit requires individual harvesting.')
+    if type(work_food_pipeline_audit) is not bool or (
+        work_food_pipeline_audit and not individual_work_and_harvest
+    ):
+        raise ValueError('Work-food observer requires individual work decisions.')
     if (type(harvest_reserve_batches) is not int or
         not 1<=harvest_reserve_batches<=3 or
         (harvest_reserve_batches!=1 and not individual_work_and_harvest)):
@@ -524,12 +530,13 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         persons=[store.load_character(f"resident-{i:03d}") for i in range(12)]
         prework_capacity=workforce_snapshot(persons,jobs)
         flour_before_labor = produced_flour_stacks() if afternoon_fresh_flour_only else set()
+        work_audit = WorkFoodPipelineAudit(store, world.world_id) if work_food_pipeline_audit else None
         labor=work_opportunities(store,world,persons,jobs,day=day,
             individual_work=individual_work_and_harvest,
             work_provider=resident_provider,discipline=discipline,
             paid_work_commitment=paid_work_commitment,
             livelihood_planner=livelihood_planner,
-            manager_pay=management)
+            manager_pay=management, work_audit=work_audit)
         fresh_flour_stacks = (
             produced_flour_stacks() - flour_before_labor if afternoon_fresh_flour_only else None
         )
@@ -685,6 +692,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "postpayroll_market_outcomes": dict(early_market_outcomes) if postpayroll_paid_market else None,
                       "postpayroll_flour_supply": postpayroll_flour,
                       "prework_capacity":prework_capacity,
+                      "work_food_feasibility":work_audit.summary() if work_audit else None,
                       "food_reserve_units":food_reserve_units,
                       "opening_carried_paid_flour_units": opening_paid_flour,
                       "closing_carried_paid_flour_units": closing_paid_flour,
@@ -765,12 +773,14 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "wage_food_circulation":(summarize_circulation(daily)
             if individual_households else None),
         "physiology_supply_chain":summarize_physiology_supply(daily),
+        "work_food_pipeline":summarize_work_food_pipeline(daily) if work_food_pipeline_audit else None,
         "flour_supply_phase_summary":summarize_flour_supply_phases(daily),
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
         "learn_paid_work": learn_paid_work,
         "learn_livelihood_plans": learn_livelihood_plans,
         "harvest_feasibility_audit": harvest_feasibility_audit,
+        "work_food_pipeline_audit": work_food_pipeline_audit,
         "harvest_reserve_batches": harvest_reserve_batches,
         "recovery_order": recovery_order,
         "enforce_attendance":enforce_attendance,
