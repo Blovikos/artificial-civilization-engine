@@ -14,6 +14,7 @@ from app.domain.models import (
 )
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.social_reactions import SocialReactionEngine
+from app.simulation.social import SocialClaim, SocialInformationEngine
 from app.simulation.social_conflicts import SocialConflictEngine
 from app.simulation.conflict_dynamics import ConflictDynamicsEngine
 from app.domain.models import ConflictPerspective
@@ -56,6 +57,7 @@ class CommunicationEngine:
         conversation: ConversationSession | None = None,
         occurred_at=None,
         source_motivation_id: str | None = None,
+        claim: SocialClaim | None = None,
     ) -> MessageDelivery:
         if sender.world_id != recipient.world_id:
             raise CommunicationError("Characters belong to different worlds.")
@@ -88,6 +90,13 @@ class CommunicationEngine:
             recorded_at=now,
             tags=["social:message", f"message:{message.message_id}"],
         )
+        if claim is not None:
+            memory = SocialInformationEngine().receive(
+                recipient, sender.character_id, claim, testimony_id=message.message_id,
+                occurred_at=now,
+            )
+            memory.recorded_at = now
+            memory.tags.extend(["social:message", f"message:{message.message_id}", f"world:{message.world_id}"])
         sender_working = sender.model_copy(deep=True)
         recipient_working = recipient.model_copy(deep=True)
         sender_relationship = sender_working.relationships.get(recipient.character_id)
@@ -126,6 +135,8 @@ class CommunicationEngine:
                 "source_motivation_id": source_motivation_id,
             },
         )
+        if claim is not None:
+            memory.event_id = event.event_id
         additional_memories = []
         additional_events = []
         if self.reaction_engine is not None:
@@ -360,6 +371,7 @@ class CommunicationEngine:
         self, conversation_id: str, sender: CharacterState, recipient: CharacterState,
         content: str, *, message_id: str | None = None,
         source_motivation_id: str | None = None, occurred_at=None,
+        claim: SocialClaim | None = None,
     ) -> MessageDelivery:
         session = self.store.load_conversation(conversation_id)
         if session is None or not session.is_active:
@@ -376,7 +388,7 @@ class CommunicationEngine:
         return self.send(
             sender, recipient, content, message_id=message_id, occurred_at=occurred_at,
             conversation_id=conversation_id, turn_number=updated.turn_count,
-            conversation=updated, source_motivation_id=source_motivation_id,
+            conversation=updated, source_motivation_id=source_motivation_id, claim=claim,
         )
 
     def get_context(self, conversation_id: str, *, limit: int = 10) -> list[SocialMessage]:
