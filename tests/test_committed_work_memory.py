@@ -17,7 +17,7 @@ def test_verified_wages_become_private_replay_safe_memory(tmp_path):
     assert history.record_day(world.world_id, 0, start, [worker.character_id]) == 1
     own = history.private_context(world.world_id, worker.character_id)
     assert own["personal_intention"] == "Reconsider paid work using personally completed, verified shifts."
-    assert own["recent_experiences"][0]["tags"] == ["success", "work", "paid"]
+    assert own["recent_experiences"][0]["tags"] == ["work", "paid", "success"]
     assert history.private_context(world.world_id, outsider.character_id)["recent_experiences"] == []
     assert history.private_context(world.world_id, manager.character_id)["recent_experiences"] == []
 
