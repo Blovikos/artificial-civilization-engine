@@ -621,3 +621,9 @@ In the [paired seed-77 and seed-88 runs](https://github.com/Blovikos/artificial-
 ## 86. Paid reserve planning in the stocked two-window flour market
 
 The two-unit household reserve policy can shop before work while sated or carrying a partial reserve. The matched study compares afternoons alone and morning access at both price points with fixed opening money, stock, and listing policy. It tracks carried reserves and real meals on mornings without offers. [Specification](docs/specifications/PRIVATE_FOOD_RESERVE_PLANNING_V1.md).
+
+### Observed 30-day result (2026-11-16)
+
+Across both seeds in the [reserve-window study](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43925048481), the two-unit policy matched reactive households at both quotes and in both buying schedules. Paid purchases, carried reserve unit-days, meals on offer-free mornings, completed shifts and severe-hunger person-days were identical in all eight comparisons. In the 25-minor-RUB afternoon-only arm, both policies ate three paid meals on mornings without offers; with morning shopping at that quote, both used all 17 paid units without any closing carried stock. The integration regression separately demonstrates real prework reserve accumulation while sated and consumption after the local offer is withdrawn.
+
+This result applies to the funded, stocked, one-unit-per-day scenario. A follow-up should measure how often a resident could afford to build a reserve while sated or partly stocked, before choosing a supply or liquidity intervention.
