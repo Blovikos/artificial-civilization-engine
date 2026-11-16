@@ -17,7 +17,7 @@ from app.simulation.autonomous_households import (
 from app.simulation.daily_personal_recovery import (
     FatigueRecoveryProvider, RecoveryChoice, RecoveryRequest,
 )
-from app.simulation.resident_experience import FoodAccessExperience
+from app.simulation.resident_experience import FoodAccessExperience, ResidentExperienceEngine
 from app.simulation.individual_economic_agency import (
     NeedsAwareWorkProvider, WorkChoice, WorkOpportunity,
 )
@@ -57,6 +57,9 @@ class PrivateLivelihoodPlanner:
         self.work_baseline = NeedsAwareWorkProvider()
         self.food_baseline = NeedsBasedHouseholdProvider()
         self.recovery_baseline = FatigueRecoveryProvider()
+        # Direct clients also need the private-intention schema, not just the
+        # renewable experiment that normally initializes the memory engine.
+        ResidentExperienceEngine(store)
         self.food_reserve = FoodReservePlanningProvider(reserve_days=1)
         self.shortages = FoodAccessExperience(store)
         with self.store._connect() as c:
