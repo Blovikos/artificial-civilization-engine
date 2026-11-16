@@ -58,6 +58,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     paid_food_postmeal_rest: bool=False,
                     prework_paid_market: bool=False,
                     prework_flour_listing: bool=False,
+                    keep_afternoon_flour_listing: bool=False,
                     postpayroll_paid_market: bool=False,
                     household_food_reserve_days: int=0,
                     household_protected_cash_minor: int=0,
@@ -97,6 +98,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 individual_households and paid_morning_care and paid_food_world_time)) or
             (household_food_reserve_days==0 and household_protected_cash_minor!=0)):
         raise ValueError("Food reserve planning needs paid timed morning care, 0-3 reserve days and valid cash.")
+    if type(keep_afternoon_flour_listing) is not bool or (
+        keep_afternoon_flour_listing and not prework_flour_listing
+    ):
+        raise ValueError("Keeping afternoon flour listing requires prework flour listing.")
     if type(prework_flour_listing) is not bool or (prework_flour_listing and not (
         adaptive and paid_morning_care and enterprise_provider is None
         and not firm_crisis_management
@@ -276,7 +281,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 )
     market=EnterpriseEngine(store)
     firm_history=FirmCashHistory(store) if firm_cash_discipline else None
-    def decide_adaptive(job, day):
+    def decide_adaptive(job, day, *, before_work=False):
         initial_quote = (
             adaptive_flour_price_minor
             if job.recipe.output_resource_type == "flour"
@@ -295,7 +300,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         manager = store.load_character(job.manager_id)
         return market.decide(
             job.organization_id, job.manager_id, manager.body.location_id,
-            world.simulation_time, provider, f"adaptive:{day}:{job.organization_id}",
+            world.simulation_time, provider,
+            (f"prework-adaptive:{day}:{job.organization_id}"
+             if before_work and keep_afternoon_flour_listing
+             else f"adaptive:{day}:{job.organization_id}"),
         )
 
     firm_closes=[]
@@ -372,7 +380,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 if job.recipe.output_resource_type != "flour":
                     continue
                 try:
-                    if decide_adaptive(job, day) is not None:
+                    if decide_adaptive(job, day, before_work=True) is not None:
                         offers += 1
                         prework_offer_decisions += 1
                 except ValueError:
@@ -458,9 +466,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                         max_price_minor=125)
         else:
             recruiting=None
+        afternoon_flour_offer_decisions = 0
         for job in jobs:
             if adaptive:
-                if prework_flour_listing and job.recipe.output_resource_type == "flour":
+                flour_retailer = job.recipe.output_resource_type == "flour"
+                if flour_retailer and prework_flour_listing and not keep_afternoon_flour_listing:
                     continue
                 try:
                     result = decide_adaptive(job, day)
@@ -471,6 +481,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                             "revision":result.revision})
                     elif result is not None:
                         offers += 1
+                        afternoon_flour_offer_decisions += int(flour_retailer)
                 except ValueError:
                     rejected_offers += 1
                 continue
@@ -576,6 +587,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "opening_carried_paid_flour_units": opening_paid_flour,
                       "closing_carried_paid_flour_units": closing_paid_flour,
                       "prework_offer_decisions": prework_offer_decisions,
+                      "afternoon_flour_offer_decisions": afternoon_flour_offer_decisions,
                       "household_access":access,
                       "skipped_extraction":skipped_extraction,
                       "personal_sleep_actions":care.slept,
@@ -650,6 +662,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "paid_food_postmeal_rest":paid_food_postmeal_rest,
         "prework_paid_market":prework_paid_market,
         "prework_flour_listing":prework_flour_listing,
+        "keep_afternoon_flour_listing": keep_afternoon_flour_listing,
         "postpayroll_paid_market":postpayroll_paid_market,
         "household_food_reserve_days":household_food_reserve_days,
         "household_protected_cash_minor":household_protected_cash_minor,
@@ -706,6 +719,7 @@ def main():
     parser.add_argument("--sequential-care",action="store_true")
     parser.add_argument("--paid-morning-care",action="store_true")
     parser.add_argument("--prework-flour-listing", action="store_true")
+    parser.add_argument("--keep-afternoon-flour-listing", action="store_true")
     parser.add_argument("--paid-food-world-time",action="store_true")
     parser.add_argument("--paid-food-postmeal-rest",action="store_true")
     early_market = parser.add_mutually_exclusive_group()
@@ -758,6 +772,7 @@ def main():
         paid_food_postmeal_rest=args.paid_food_postmeal_rest,
         prework_paid_market=args.prework_paid_market,
         prework_flour_listing=args.prework_flour_listing,
+        keep_afternoon_flour_listing=args.keep_afternoon_flour_listing,
         postpayroll_paid_market=args.postpayroll_paid_market,
         household_food_reserve_days=args.household_food_reserve_days,
         household_protected_cash_minor=args.household_protected_cash_minor,

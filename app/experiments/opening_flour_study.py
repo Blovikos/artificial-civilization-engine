@@ -14,6 +14,7 @@ def compare_opening_flour(
     include_postpayroll: bool = False,
     opening_wallet_minor: int = 0,
     compare_early_listing: bool = False,
+    compare_two_listing_windows: bool = False,
 ) -> dict:
     if type(flour_per_mill) is not int or not 1 <= flour_per_mill <= 12:
         raise ValueError("The stock arm requires 1–12 opening flour units per mill.")
@@ -27,6 +28,10 @@ def compare_opening_flour(
         raise ValueError("Opening wallet allocation must be 0–125 minor RUB.")
     if type(compare_early_listing) is not bool or (compare_early_listing and not opening_wallet_minor):
         raise ValueError("Early listing comparison requires matched opening wallet allocations.")
+    if type(compare_two_listing_windows) is not bool or (
+        compare_two_listing_windows and not compare_early_listing
+    ):
+        raise ValueError("Two listing windows require an early-listing comparison.")
     if output.exists():
         raise FileExistsError("Never overwrite a previous opening flour experiment.")
 
@@ -45,6 +50,7 @@ def compare_opening_flour(
         )
     liquidity_pairs = {}
     listing_pairs = {}
+    two_window_pairs = {}
     if opening_wallet_minor:
         for label, quote in (("stocked", 95), ("stocked_lower_price", lower_price_minor)):
             if quote is None:
@@ -64,6 +70,15 @@ def compare_opening_flour(
                     opening_wallet_minor=opening_wallet_minor, prework_flour_listing=True,
                 )
                 listing_pairs[funded_label] = early_label
+                if compare_two_listing_windows:
+                    both_label = f"{funded_label}_two_windows"
+                    studies[both_label] = compare_prework_food(
+                        output=output / both_label, seed=seed, days=days,
+                        opening_flour_per_mill=flour_per_mill, initial_price_minor=quote,
+                        opening_wallet_minor=opening_wallet_minor, prework_flour_listing=True,
+                        keep_afternoon_flour_listing=True,
+                    )
+                    two_window_pairs[early_label] = both_label
     arms = ("afternoon_only", "prework_market")
     empty, stocked = studies["empty"], studies["stocked"]
     matched_opening_cash = {
@@ -82,7 +97,10 @@ def compare_opening_flour(
         raise AssertionError("Opening flour and cash do not match the study design.")
 
     for label, study in studies.items():
-        funded = label in liquidity_pairs.values() or label in listing_pairs.values()
+        funded = (
+            label in liquidity_pairs.values() or label in listing_pairs.values()
+            or label in two_window_pairs.values()
+        )
         expected_transfer = 6 * opening_wallet_minor if funded else 0
         if any(study[arm]["opening_wallet_transfer_minor"] != expected_transfer for arm in arms):
             raise AssertionError("Opening wallet transfers do not match the study design.")
@@ -99,6 +117,7 @@ def compare_opening_flour(
         "lower_price_minor": lower_price_minor,
         "opening_wallet_minor": opening_wallet_minor,
         "compare_early_listing": compare_early_listing,
+        "compare_two_listing_windows": compare_two_listing_windows,
         "new_money_minor": 0,
         "free_public_food_units": 0,
         "arms": {
@@ -109,6 +128,7 @@ def compare_opening_flour(
                     "no_local_offer_with_world_offers": study[arm]["no_local_offer_with_world_offers"],
                     "opening_wallet_transfer_minor": study[arm]["opening_wallet_transfer_minor"],
                     "prework_offer_decisions": study[arm]["prework_offer_decisions"],
+                    "afternoon_flour_offer_decisions": study[arm]["afternoon_flour_offer_decisions"],
                     "carried_paid_flour_at_opening_unit_days": study[arm]["carried_paid_flour_at_opening_unit_days"],
                     "carried_paid_flour_at_close_unit_days": study[arm]["carried_paid_flour_at_close_unit_days"],
                     "offer_free_mornings": study[arm]["flour_supply_by_phase"][
@@ -173,6 +193,17 @@ def compare_opening_flour(
             }
             for baseline, early in listing_pairs.items()
         }
+    if two_window_pairs:
+        summary["two_windows_minus_early_only"] = {
+            early: {
+                arm: {
+                    metric: studies[both][arm][metric] - studies[early][arm][metric]
+                    for metric in metric_names
+                }
+                for arm in arms
+            }
+            for early, both in two_window_pairs.items()
+        }
     (output / "opening-flour-comparison.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
     )
@@ -189,12 +220,14 @@ def main() -> None:
     parser.add_argument("--include-postpayroll", action="store_true")
     parser.add_argument("--opening-wallet-minor", type=int, default=0)
     parser.add_argument("--compare-early-listing", action="store_true")
+    parser.add_argument("--compare-two-listing-windows", action="store_true")
     args = parser.parse_args()
     print(json.dumps(compare_opening_flour(
         output=args.output, seed=args.seed, days=args.days,
         flour_per_mill=args.flour_per_mill, lower_price_minor=args.lower_price_minor,
         include_postpayroll=args.include_postpayroll, opening_wallet_minor=args.opening_wallet_minor,
         compare_early_listing=args.compare_early_listing,
+        compare_two_listing_windows=args.compare_two_listing_windows,
     ), indent=2, ensure_ascii=False))
 
 

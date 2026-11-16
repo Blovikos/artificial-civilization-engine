@@ -354,3 +354,34 @@ def test_invalid_early_listing_settings_leave_no_experiment(tmp_path):
     with pytest.raises(ValueError, match="Early listing comparison"):
         compare_opening_flour(output=out, days=2, compare_early_listing=True)
     assert not out.exists()
+
+
+def test_two_listing_windows_preserve_morning_sales_and_consider_after_work_stock(tmp_path):
+    output = tmp_path / "two-windows"
+    study = compare_opening_flour(
+        output=output, days=3, opening_wallet_minor=95, compare_early_listing=True,
+        compare_two_listing_windows=True,
+    )
+    both = "stocked_opening_wallets_two_windows"
+    early = "stocked_opening_wallets_early_listing"
+    morning = study["arms"][both]["prework_market"]
+    early_only = study["arms"][early]["prework_market"]
+    assert morning["prework_paid_orders"] > 0
+    assert morning["prework_offer_decisions"] > 0
+    assert morning["afternoon_flour_offer_decisions"] > 0
+    assert early_only["afternoon_flour_offer_decisions"] == 0
+    assert study["two_windows_minus_early_only"][early]["prework_market"]["paid_orders"] == (
+        morning["paid_orders"] - early_only["paid_orders"]
+    )
+    raw = json.loads(
+        (output / both / "prework_market" / "renewable-report.json").read_text(encoding="utf-8")
+    )
+    assert raw["money_conserved"] and raw["funding_during_run_minor"] == 0
+    assert all(day["paid_orders"] <= 6 for day in raw["daily"])
+
+
+def test_two_listing_windows_cannot_run_without_morning_listing(tmp_path):
+    output = tmp_path / "invalid"
+    with pytest.raises(ValueError, match="requires prework flour listing"):
+        renewable_trial(output=output, days=2, keep_afternoon_flour_listing=True)
+    assert not output.exists()
