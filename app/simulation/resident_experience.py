@@ -29,6 +29,7 @@ _FOCUS = {
     "food": "Maintain local access to paid food using available personal resources.",
     "recovery": "Balance physical recovery with future voluntary activity.",
     "harvest": "Review accessible local resources before another extraction.",
+    "work": "Reconsider paid work using personally completed, verified shifts.",
 }
 
 
@@ -113,10 +114,62 @@ class ResidentExperienceEngine:
                         )
                         inserted += cursor.rowcount
                         if cursor.rowcount:
-                            focus = next((t for t in ("food", "recovery", "harvest")
+                            focus = next((t for t in ("food", "recovery", "harvest", "work")
                                           if t in tags), None)
                             if focus:
                                 candidates.append((focus, memory.memory_id))
+                # Work is an authoritative, independently committed action.
+                # Only verified paid records, not offers or provider rationales,
+                # constitute first-hand evidence. The transaction must exist.
+                if c.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='work_records'"
+                ).fetchone() and c.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='economic_transactions'"
+                ).fetchone():
+                    work_rows = c.execute(
+                        """SELECT record_json FROM work_records
+                           WHERE world_id=?
+                             AND json_extract(record_json, '$.worker_character_id')=?
+                             AND julianday(json_extract(record_json, '$.occurred_at')) <= julianday(?)
+                           ORDER BY json_extract(record_json, '$.occurred_at'),
+                                    work_record_id""",
+                        (world_id, cid, at.isoformat()),
+                    ).fetchall()
+                    for row in work_rows:
+                        record = json.loads(row["record_json"])
+                        transaction_id = record.get("transaction_id")
+                        wage = record.get("wage_paid_minor")
+                        if (not isinstance(transaction_id, str) or not transaction_id
+                                or type(wage) is not int or wage <= 0):
+                            continue
+                        paid = c.execute(
+                            """SELECT 1 FROM economic_transactions
+                               WHERE transaction_id=? AND world_id=?""",
+                            (transaction_id, world_id),
+                        ).fetchone()
+                        if paid is None:
+                            continue
+                        occurred = datetime.fromisoformat(record["occurred_at"])
+                        key = ("ace:resident-paid-work:"
+                               + json.dumps([world_id, cid, record["work_record_id"]]))
+                        memory = MemoryEntry(
+                            memory_id=str(uuid5(NAMESPACE_URL, key)),
+                            character_id=cid, source=MemorySource.EXPERIENCED,
+                            content=f"Completed paid work and received {wage} minor currency units.",
+                            occurred_at=occurred, recorded_at=at,
+                            tags=["ace:economy", "kind:work", "outcome:paid",
+                                  "work", "paid", "success"],
+                        )
+                        cursor = c.execute(
+                            """INSERT OR IGNORE INTO character_memories
+                               (memory_id,character_id,occurred_at,memory_json)
+                               VALUES(?,?,?,?)""",
+                            (memory.memory_id, cid, occurred.isoformat(),
+                             memory.model_dump_json()),
+                        )
+                        inserted += cursor.rowcount
+                        if cursor.rowcount:
+                            candidates.append(("work", memory.memory_id))
                 if candidates:
                     # Personal guidance is carried across days until new
                     # first-hand evidence changes the individual's focus.
@@ -171,6 +224,7 @@ class ResidentExperienceEngine:
                  "tags": [t for t in m.tags if t in (
                      "food", "purchase", "meal", "success", "rejected",
                      "unavailable", "reserve", "recovery", "sleep", "harvest",
+                     "work", "paid",
                  )]}
                 for m in memories
             ],
