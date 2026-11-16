@@ -83,3 +83,11 @@ The concrete post-market scheduling gap is now addressed with a voluntary same-d
 
 
 **Measured negative result (2026-11-17):** [Sixteen 30-day worlds](experiments/ANALYSIS_SAME_DAY_PAID_NUTRITION_30DAY.md) show that the new same-day option had no uptake under prework-first shopping; under afternoon-first selling it did execute real paid meals, but work, total nutrition and severe hunger worsened relative to the matched next-morning baseline. The next evidence-led milestone should examine time-bearing **interference between serial care actions**, not assume that offering a meal earlier is inherently beneficial. Respect existing worker consent and resource/accounting constraints.
+
+
+### Quantifying serialized care interference before parallel action design
+
+After negative same-day food results, the next integrated research stage instruments exact world-time exposure of each genuine sleep/paid-meal step, records anonymous worker readiness transitions during the actor's own and another's action, and studies daily rotating *voluntary* care invitation order against the fixed-order baseline. It never shortens action durations or creates simultaneous care. [Specification](specifications/SHARED_CARE_CLOCK_AND_ROTATION_V1.md) · [Paired offline workflow](../.github/workflows/care-clock-order-study.yml). True concurrent individual actions remain a separate transactional architecture milestone, to be pursued only after measuring an actionable interference mechanism.
+
+
+**Measured 30-day result:** [16-world shared-clock experiment](experiments/ANALYSIS_SHARED_CARE_CLOCK_ROTATION_30DAY.md) found that rotating voluntary sleep order does not restore food/work. For fatigued residents with next-morning meals, shifts dropped 8→3, paid meals 19→14 and severe hunger rose 155→160; three other pairs were unchanged, with identical aggregates across seeds. Evidence now justifies an opt-in, atomic **overlap of independently consented sleep** only, not simultaneous markets, payroll or consumption; verify single-clock duration, replay, rollback, and nonparticipant needs before considering wider concurrent scheduling.

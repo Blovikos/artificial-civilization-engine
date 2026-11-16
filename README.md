@@ -461,3 +461,11 @@ A resident may now opt to independently eat real, locally purchased flour **afte
 
 
 The [sixteen-world study](docs/experiments/ANALYSIS_SAME_DAY_PAID_NUTRITION_30DAY.md) found **no uptake** of afternoon meals in prework-first worlds. With real after-work shopping, afternoon meals occurred but reduced subsequent work and total nutrition while raising severe hunger in the matched 30-day fixture. This negative result is retained as evidence: additional voluntary choices must still account for shared, serialized time rather than inventing food or claiming better welfare.
+
+
+### Real shared-clock care exposure and rotating voluntary recovery
+
+An opt-in [serial care-clock audit](docs/specifications/SHARED_CARE_CLOCK_AND_ROTATION_V1.md) measures every instrumented real sleep or paid-food action's globally elapsed seconds, resulting worker-person time exposure, and crossings of the work-readiness thresholds. It reports anonymous aggregates only, never feeds global views to any resident or LLM, and makes no changes to physiology, payroll or inventories. A second opt-in policy, `recovery_order='rotating'`, rotates who receives the first *voluntary* rest opportunity each day, while retaining **all** serialized authoritative action duration. An [offline matched sixteen-world study](.github/workflows/care-clock-order-study.yml) compares sorted and rotating opportunities with and without same-day paid food. It does **not** implement parallel sleep or claim a beneficial effect before the study is measured.
+
+
+The [completed sixteen-world care ordering study](docs/experiments/ANALYSIS_SHARED_CARE_CLOCK_ROTATION_30DAY.md) found no improved food or labor from daily rotation: in the initially fatigued, next-morning case completed shifts fell 8→3, paid meals 19→14, and severe hunger increased from 155 to 160 person-days per world. Other matched cases were unchanged. This motivates a separate, strictly validated transactional overlapping-sleep prototype rather than deleting elapsed time or forcing choices. [Python 3.11/3.12 Actions](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43979492833): 579 tests passed per version.

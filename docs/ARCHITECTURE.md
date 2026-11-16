@@ -274,3 +274,8 @@ An optional read-only snapshot is taken at real per-workplace decision time. Onl
 ## Same-day paid nutrition and actor-private risk observation
 
 The paid household scheduler can offer an independent evening meal after settled local purchases. Every accepted meal still goes through the existing `SimulationEngine.step` authority and transactional one-meal-per-resident/day ledger, with an afternoon-specific deterministic action ID for restart-safe replay. Real action time affects all inhabitants; no private food or hunger is invented. A separate two-phase observer aggregates only counts of personally owned paid stock, reachable affordable offers, hungry worker readiness and existing energy restrictions. It never grants cross-actor knowledge to decision providers. [Same-day paid nutrition v1](specifications/SAME_DAY_PAID_NUTRITION_V1.md).
+
+
+## Observer-only shared-clock care and explicit invitation scheduling
+
+Real individual care actions advance everyone through one committed world interval. The opt-in `CareClockAudit` samples worker bodies immediately before and after the existing authoritative steps, counting anonymous actor/bystander exposure and work-gate crossings, without persisting private per-person snapshots or adding information to any provider. A scenario-only daily rotating invitation order changes *when* a voluntary care decision is offered, not whether one occurs or how long it lasts. Multi-actor overlap remains a future architecture decision and must settle all validated action effects and world time transactionally. [Specification](specifications/SHARED_CARE_CLOCK_AND_ROTATION_V1.md).
