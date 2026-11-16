@@ -65,6 +65,7 @@ class HarvestOpportunity(BaseModel):
     resource_type: str
     available_quantity: int = Field(ge=0)
     own_local_quantity: int = Field(ge=0)
+    desired_local_quantity: int = Field(default=2,ge=1,le=30)
     hunger: float = Field(ge=0,le=1)
     energy: float = Field(ge=0,le=1)
     initiative: float = Field(ge=0,le=1)
@@ -84,7 +85,7 @@ class NeedsAwareHarvestProvider:
     def decide(self,request: HarvestOpportunity) -> HarvestChoice:
         if request.energy<0.2 or request.hunger>0.95 or request.initiative<0.12:
             return HarvestChoice(quantity=0,reason="Individual declines extraction.")
-        need=max(0,2-request.own_local_quantity)
+        need=max(0,request.desired_local_quantity-request.own_local_quantity)
         return HarvestChoice(quantity=min(need,request.available_quantity),
             reason="Replenish firm's depleted local raw material.")
 
@@ -112,7 +113,10 @@ class IndividualHarvestScheduler:
                 status TEXT NOT NULL,
                 PRIMARY KEY(world_id,source_id,organization_id,local_day))""")
 
-    def run(self,source_id,organization_id,actor_id,facility_id,day,at):
+    def run(self,source_id,organization_id,actor_id,facility_id,day,at,*,
+            desired_local_quantity: int=2):
+        if type(desired_local_quantity) is not int or not 1<=desired_local_quantity<=30:
+            raise ValueError('Desired own-stock target must be an integer from 1 to 30.')
         if type(day) is not int or day<0:
             raise ValueError("Day must be nonnegative.")
         with self.store._connect() as c:
@@ -163,6 +167,7 @@ class IndividualHarvestScheduler:
             location_id=source.location_id,facility_id=facility_id,
             organization_id=organization_id,resource_type=source.resource_type,
             available_quantity=source.available_quantity,own_local_quantity=owned,
+            desired_local_quantity=desired_local_quantity,
             hunger=actor.body.hunger,energy=actor.body.energy,
             initiative=actor.traits.get("initiative",0.5))
         choice=HarvestChoice.model_validate(self.provider.decide(req))
