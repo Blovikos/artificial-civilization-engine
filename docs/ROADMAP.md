@@ -43,14 +43,14 @@ These tracks describe the full ACE scope. Small mechanisms can be prototyped ear
 
 | Track | Direction |
 | --- | --- |
-| Psychology and individuality | Belief revision under conflicting testimony, emotions and mood grounded in events, habits and changing preferences, personality development, planning across competing needs and commitments, and learning from personal consequences. |
+| Psychology and individuality | Belief revision under conflicting testimony, emotions and mood grounded in events, habits and changing preferences, personality development, planning across competing needs and commitments, and learning from personal consequences. Residents may be mistaken, dismiss reliable advice, hold conflicting beliefs or stubbornly repeat harmful choices; errors must arise from individual evidence and psychological state, not a global random command overriding authoritative world rules. |
 | Social dynamics | Longer histories of trust and conflict, families and groups, cooperation, reputation, shared commitments, and norms that can spread or change through interactions. |
 | Biology and demographics | Health, injury and disease, development, reproduction and heredity, aging and death, generational turnover, and their effects on daily decisions and institutions. |
 | Economic and institutional complexity | Longer production chains, regional trade and logistics, contracts and collective coordination, law and dispute resolution, governance, education, science, culture, religion and political conflict. |
 | Observation and experimentation | A read-only observer with a map, events, individual and firm histories, and replay. Respect each inhabitant's visibility when viewing their perspective. Add permissioned intervention and scenario branching as explicit, audited operations. |
 | Scale and geography | More linked settlements and generations, then larger populations and regions. Profile representative worlds before changing the execution architecture or committing to a population target. |
 
-## Validation across all tracks
+### Committed work as private experience\n\nVerified paid work records now contribute actor-owned, replay-safe memories and can influence a resident's persistent intention. The evidence comes from actual committed wages, not a proposed action or another worker's history. This is a foundation for later work-versus-needs planning, not yet a full psychological decision system. [Specification](specifications/COMMITTED_WORK_PERSONAL_MEMORY_V1.md)\n\n## Validation across all tracks
 
 - **Causality and transactions.** The world authorizes actions. An accepted proposal changes only the state allowed by the domain rules. Failure and replay preserve consistency.
 - **Limited knowledge and autonomy.** Each inhabitant acts on their own observations, evidence, and locally available choices. Participants can refuse or defer. Global observer reports stay outside decision context.
