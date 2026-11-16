@@ -68,3 +68,25 @@ idempotence, unknown actor rejection and per-actor model-prompt context.
 This does not yet implement belief revision, cross-domain goal arbitration,
 long-horizon plan search or human-like autobiographical summarization.
 Python 3.11 and 3.12 fast/full GitHub Actions must succeed before merging.
+
+## First-hand food access and short-lived reserve planning
+
+The opt-in `--learn-local-food-shortages` policy records a private observation
+when a hungry resident carries no purchased flour and sees no active local
+flour offer during an actual early shopping opportunity. Memory IDs include
+the world, owner, location and virtual day. Replay cannot duplicate an
+observation. Lack of cash and a declined proposal are distinct cases.
+
+Two observations in the preceding three days at the resident's current
+location allow the existing two-unit reserve policy to consider buying before
+work. The rule expires as evidence ages. The policy still needs an actual
+visible offer, money in the actor's own wallet, and a successful transaction.
+The afternoon and meal policies continue to use their usual decisions.
+The study reports only aggregate observations and successful purchases that
+the reactive hunger or ownership gate would have skipped.
+
+Run `python -m app.experiments.food_access_experience_study --output learning-study --seed 77`.
+Matched 30-day worlds compare reactive households against this local rule at
+both stocked flour quotes on seeds 77 and 88. The regression also verifies a
+case where personally observed shortages change a later real purchase,
+including persistence, locality, expiry and the shared purchase checkpoint.

@@ -1,20 +1,23 @@
 """Private longitudinal intentions must come only from durable own outcomes."""
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from app.experiments.renewable_economy import renewable_trial
 from app.persistence.sqlite_store import SQLiteStore
-from app.simulation.autonomous_households import HouseholdRequest, NeedsBasedHouseholdProvider
+from app.simulation.autonomous_households import (
+    AutonomousHouseholdScheduler, HouseholdRequest, NeedsBasedHouseholdProvider,
+)
 from app.simulation.daily_personal_recovery import FatigueRecoveryProvider, RecoveryRequest
 from app.simulation.individual_economic_agency import (
     HarvestOpportunity, NeedsAwareHarvestProvider,
     NeedsAwareWorkProvider, WorkOpportunity,
 )
 from app.simulation.llm_resident_provider import RouterAIResidentProvider
-from app.simulation.resident_experience import ResidentExperienceEngine
+from app.simulation.resident_experience import FoodAccessExperience, ResidentExperienceEngine
+from test_enterprise_operations import scenario
 
 
 class _AwareDeterministicResident:
@@ -131,3 +134,46 @@ def test_unknown_actor_memory_reads_and_checkpoint_do_not_create_evidence(tmp_pa
         history.record_day(world_id, 20, datetime.now(timezone.utc), ["unknown-resident"])
     with pytest.raises(ValueError, match="Duplicate"):
         history.record_day(world_id, 20, datetime.now(timezone.utc), ["same", "same"])
+
+
+def test_personal_shortages_change_a_later_real_purchase_and_expire(tmp_path):
+    store, world, now, _, economy, _, wallet, orgs, seller, _, facility, _, _, market = scenario(tmp_path)
+    actor = store.load_character("customer")
+    actor.body.hunger = 0.8
+    store.save_character(actor)
+
+    experience = FoodAccessExperience(store)
+    scheduler = AutonomousHouseholdScheduler(store, food_access_experience=experience)
+    for day in (0, 0, 1):
+        outcome = scheduler.run_prework_paid_market(
+            world.world_id, day, now + timedelta(days=day), ["customer"],
+        )
+        assert outcome.fulfilled == 0
+    assert experience.observations_recorded == 2
+
+    reloaded = FoodAccessExperience(store)
+    location = actor.body.location_id
+    assert reloaded.expects_shortage(world.world_id, "customer", location, 2)
+    assert not reloaded.expects_shortage(world.world_id, "seller", location, 2)
+    assert not reloaded.expects_shortage("different-world", "customer", location, 2)
+    assert not reloaded.expects_shortage(world.world_id, "customer", "elsewhere", 2)
+    assert not reloaded.expects_shortage(world.world_id, "customer", location, 4)
+
+    then = now + timedelta(days=2)
+    flour = orgs.issue_resource(
+        seller.organization_id, "seller", facility.facility_id,
+        "flour", "Flour", 2, "units", "food access fixture", then,
+    )
+    offer = market.post_offer(seller.organization_id, "seller", flour.stack_id, 2, 95, then)
+    actor.body.hunger = 0.1
+    store.save_character(actor)
+    reactive = AutonomousHouseholdScheduler(store)
+    assert reactive.run_prework_paid_market(world.world_id, 2, then, ["customer"]).fulfilled == 0
+
+    opening_cash = economy.get_account(wallet.account_id).balance_minor
+    guided = AutonomousHouseholdScheduler(store, food_access_experience=reloaded)
+    assert guided.run_prework_paid_market(world.world_id, 2, then, ["customer"]).fulfilled == 1
+    assert reloaded.anticipatory_purchases == 1
+    assert guided.run_day(world.world_id, 2, then, ["customer"], retain_paid_food=True).fulfilled == 0
+    assert economy.get_account(wallet.account_id).balance_minor == opening_cash - 95
+    assert market.get_offer(offer.offer_id).remaining_quantity == 1
