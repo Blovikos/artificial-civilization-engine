@@ -1,0 +1,70 @@
+name: ACE private livelihood plan matched study
+
+on:
+  pull_request:
+    paths:
+      - 'app/experiments/livelihood_plan_study.py'
+      - 'app/simulation/livelihood_planning.py'
+      - 'tests/test_livelihood_plan_study.py'
+      - '.github/workflows/livelihood-plan-study.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  matched-livelihoods:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline research environment
+        run: python -m pip install -e ".[dev]"
+      - name: Compare ordinary, scarcity, and workforce shocks at two seeds
+        shell: bash
+        env:
+          STUDY_ROOT: ${{ runner.temp }}/ace-livelihood-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$STUDY_ROOT"
+          pids=()
+          for seed in 77 88; do
+            (
+              set -e
+              for scenario in ordinary scarcity workforce; do
+                python -m app.experiments.livelihood_plan_study \
+                  --days 30 --seed "$seed" --scenario "$scenario" \
+                  --output "$STUDY_ROOT/$seed-$scenario" \
+                  > "$STUDY_ROOT/$seed-$scenario.log" 2>&1
+                cat "$STUDY_ROOT/$seed-$scenario.log"
+              done
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || status=1
+          done
+          for log in "$STUDY_ROOT"/*.log; do
+            echo "=== $log ==="
+            cat "$log"
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: livelihood-matched-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ace-livelihood-${{ github.run_id }}-${{ github.run_attempt }}/**/*.json
+            ${{ runner.temp }}/ace-livelihood-${{ github.run_id }}-${{ github.run_attempt }}/*.log
+          if-no-files-found: error
+          retention-days: 14
