@@ -269,3 +269,8 @@ The opt-in harvest-feasibility journal records real manager-local resource and p
 ## Observer-only work-to-food gate sequence
 
 An optional read-only snapshot is taken at real per-workplace decision time. Only anonymized day-level counts of active contracts, matched facilities, co-location, company payroll cash, production permission, free recipe stock, parallel capacity and physiological readiness are retained. No observation authorizes payroll or work, and a fully ready worker can refuse. Real output, market and household purchase/meal stages continue through their existing authoritative services. Aggregate observer reports never enter other residents' or enterprise providers' contexts. [Specification](specifications/WORK_FOOD_EXECUTABLE_PIPELINE_AUDIT_V1.md).
+
+
+## Same-day paid nutrition and actor-private risk observation
+
+The paid household scheduler can offer an independent evening meal after settled local purchases. Every accepted meal still goes through the existing `SimulationEngine.step` authority and transactional one-meal-per-resident/day ledger, with an afternoon-specific deterministic action ID for restart-safe replay. Real action time affects all inhabitants; no private food or hunger is invented. A separate two-phase observer aggregates only counts of personally owned paid stock, reachable affordable offers, hungry worker readiness and existing energy restrictions. It never grants cross-actor knowledge to decision providers. [Same-day paid nutrition v1](specifications/SAME_DAY_PAID_NUTRITION_V1.md).

@@ -1,6 +1,6 @@
 # Artificial Civilization Engine roadmap
 
-**Status reviewed on 2026-11-17** against [main at afe1ded](https://github.com/Blovikos/artificial-civilization-engine/commit/afe1dedce13b74bb6dc59c759febf512764f6d18).
+**Status reviewed on 2026-11-17** against [main at 0ac8ddb](https://github.com/Blovikos/artificial-civilization-engine/commit/0ac8ddb3f13581f79ce16b5b541e707774c59bbe).
 
 ACE is a persistent simulation of people and their societies. An inhabitant's body, memories, beliefs, goals, emotions, and relationships should shape their choices over time. The developer sets initial conditions and rules. Inhabitants' actions and interactions determine what happens next. The [product charter](PRODUCT_CHARTER.md) describes the full ambition, the [architecture](ARCHITECTURE.md) defines system boundaries, and [PROGRESS.md](../PROGRESS.md) records implementation history.
 
@@ -75,3 +75,11 @@ The next evidence-led step instruments actual work attempts for the presence of 
 
 
 **Measured finding:** the [four-world 30-day audit](experiments/ANALYSIS_EXECUTABLE_WORK_FOOD_30DAY_SEEDS77_88.md) observed the worker's failed physiological readiness gate as primary in all 30 last-ten-day workplace snapshots per world (seeds 77/88, initially fatigued/rested); none completed work or paid meals in that period. The next controlled research must examine actual opportunities for food and recovery *before* thresholds are breached, not override work consent or grant artificial provisions.
+
+
+### Same-day paid nutrition before the work-readiness trap (opt-in)
+
+The concrete post-market scheduling gap is now addressed with a voluntary same-day meal from real purchased local flour, constrained by the existing one-meal-per-day and time-bearing authority. An observer separately records own paid food, current local affordable offers, approaching hunger limits and worker energy in the prework and after-shopping phases. A paired sixteen-world 30-day study (prework-first and afternoon-first markets) compares this opportunity to the unchanged next-morning baseline; its outcomes must be measured before claiming a health or economic recovery. [Specification](specifications/SAME_DAY_PAID_NUTRITION_V1.md) · [Study workflow](../.github/workflows/same-day-nutrition-study.yml).
+
+
+**Measured negative result (2026-11-17):** [Sixteen 30-day worlds](experiments/ANALYSIS_SAME_DAY_PAID_NUTRITION_30DAY.md) show that the new same-day option had no uptake under prework-first shopping; under afternoon-first selling it did execute real paid meals, but work, total nutrition and severe hunger worsened relative to the matched next-morning baseline. The next evidence-led milestone should examine time-bearing **interference between serial care actions**, not assume that offering a meal earlier is inherently beneficial. Respect existing worker consent and resource/accounting constraints.

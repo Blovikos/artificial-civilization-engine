@@ -453,3 +453,11 @@ The opt-in [`work_food_pipeline_audit=True` observer](docs/specifications/WORK_F
 
 
 The [first completed 30-day work-food study](docs/experiments/ANALYSIS_EXECUTABLE_WORK_FOOD_30DAY_SEEDS77_88.md) found 30/30 late-period workplace attempts per world failed the worker bodily-readiness gate in all four matched worlds, with no completed shifts or paid meals during their final ten days. This is evidence about a current obstruction, not a proven unique cause or a successful intervention. [Python 3.11 and 3.12 CI](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43967259378): 569 passed on each.
+
+
+### Voluntary same-day meals and nutrition-readiness observation
+
+A resident may now opt to independently eat real, locally purchased flour **after** an afternoon purchase rather than retaining it until the next morning. `afternoon_paid_meals=True` runs an existing `eat_owned_flour` authoritative action with real elapsed world time, physiological updates for all inhabitants and the same one-paid-meal-per-day physical inventory constraint used by morning meals. It cannot fabricate food or cash, force meals, or bypass hunger and personal ownership checks. A companion read-only `nutrition_readiness_audit=True` reports only anonymous two-phase counts of private paid reserves, local affordable offers, approaching hunger limits and exhausted workers. [Specification](docs/specifications/SAME_DAY_PAID_NUTRITION_V1.md) · [Sixteen-world offline comparison](.github/workflows/same-day-nutrition-study.yml).
+
+
+The [sixteen-world study](docs/experiments/ANALYSIS_SAME_DAY_PAID_NUTRITION_30DAY.md) found **no uptake** of afternoon meals in prework-first worlds. With real after-work shopping, afternoon meals occurred but reduced subsequent work and total nutrition while raising severe hunger in the matched 30-day fixture. This negative result is retained as evidence: additional voluntary choices must still account for shared, serialized time rather than inventing food or claiming better welfare.
