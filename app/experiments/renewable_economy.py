@@ -39,6 +39,7 @@ from app.simulation.manager_service_pay import VerifiedManagerServicePay
 from app.simulation.local_vacancy_response import LocalVacancyResponse
 from app.simulation.economy import EconomicEngine
 from app.simulation.employment import EmploymentEngine
+from app.simulation.paid_work_commitment import PaidWorkCommitment
 from app.simulation.local_adaptive_economy import (
     AdaptiveEnterpriseProvider, LocalSourceView, choose_local_harvest,
 )
@@ -63,6 +64,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     adaptive: bool=False, regeneration_per_day: int=2,
                     individual_households: bool=False,
                     individual_work_and_harvest: bool=False,
+                    learn_paid_work: bool=False,
                     enforce_attendance: bool=False, individual_recovery: bool=False,
                     initial_fatigue: bool=False, finite_community_food: bool=False,
                     coordinated_labor_market: bool=False,
@@ -174,6 +176,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         raise ValueError("Regeneration rate must be an integer from zero to two.")
     if type(enforce_attendance) is not bool or (enforce_attendance and not individual_work_and_harvest):
         raise ValueError("Discipline requires individual work choices.")
+    if type(learn_paid_work) is not bool or (learn_paid_work and (
+        not individual_work_and_harvest or resident_provider is not None
+    )):
+        raise ValueError("Paid work learning requires built-in individual work choices.")
     if type(individual_work_and_harvest) is not bool:
         raise ValueError('Individual economic agency option must be boolean.')
     if type(individual_households) is not bool:
@@ -203,6 +209,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         ExperimentConfig(seed=seed,residents=12,enterprises=3,days=days,
                          ticks_per_day=12),store)
     jobs=seed_workplaces(store,world,people,organizations)
+    paid_work_commitment = PaidWorkCommitment(store, world.world_id) if learn_paid_work else None
     management=VerifiedManagerServicePay(store) if coordinated_labor_market else None
     recruitment=LocalVacancyResponse(store) if coordinated_labor_market else None
     if coordinated_labor_market:
@@ -481,6 +488,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         labor=work_opportunities(store,world,persons,jobs,day=day,
             individual_work=individual_work_and_harvest,
             work_provider=resident_provider,discipline=discipline,
+            paid_work_commitment=paid_work_commitment,
             manager_pay=management)
         fresh_flour_stacks = (
             produced_flour_stacks() - flour_before_labor if afternoon_fresh_flour_only else None
@@ -662,6 +670,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "work_opportunities_issued":labor["work_opportunities_issued"],
                       "work_refusal_physiology":labor["work_refusal_physiology"],
                       "work_refusal_other":labor["work_refusal_other"],
+                      "work_choices_reinforced_by_pay": labor["work_choices_reinforced_by_pay"],
+                      "reinforced_work_committed": labor["reinforced_work_committed"],
                       "production_unavailable":labor["production_unavailable"],
                       "insufficient_treasury":labor["insufficient_treasury"],
                       "disciplinary_warnings":labor["disciplinary_warnings"],
@@ -709,6 +719,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "flour_supply_phase_summary":summarize_flour_supply_phases(daily),
         "individual_households":individual_households,
         "individual_work_and_harvest":individual_work_and_harvest,
+        "learn_paid_work": learn_paid_work,
         "enforce_attendance":enforce_attendance,
         "individual_recovery":individual_recovery,
         "sequential_care":sequential_care,
@@ -770,6 +781,7 @@ def main():
     parser.add_argument("--firm-crisis-management",action="store_true")
     parser.add_argument("--individual-households",action="store_true")
     parser.add_argument("--individual-work-and-harvest",action="store_true")
+    parser.add_argument("--learn-paid-work", action="store_true")
     parser.add_argument("--enforce-attendance",action="store_true")
     parser.add_argument("--individual-recovery",action="store_true")
     parser.add_argument("--sequential-care",action="store_true")
@@ -822,6 +834,7 @@ def main():
         resident_provider=personal_provider,
         individual_households=args.individual_households,
         individual_work_and_harvest=args.individual_work_and_harvest,
+        learn_paid_work=args.learn_paid_work,
         enforce_attendance=args.enforce_attendance,
         individual_recovery=args.individual_recovery,
         sequential_care=args.sequential_care,

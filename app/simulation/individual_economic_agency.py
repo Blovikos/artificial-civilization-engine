@@ -37,6 +37,8 @@ class WorkChoiceProvider(Protocol):
 
 
 class NeedsAwareWorkProvider:
+    SAVINGS_REFUSAL = "Enough savings to refuse offered shift."
+
     def decide(self,request: WorkOpportunity) -> WorkChoice:
         if request.location_id!=request.workplace_location_id:
             return WorkChoice(action="decline",reason="Not present at known workplace.")
@@ -48,7 +50,7 @@ class NeedsAwareWorkProvider:
         if request.initiative<0.12:
             return WorkChoice(action="decline",reason="No individual initiative.")
         if request.wallet_minor>request.wage_minor*6 and request.initiative<0.75:
-            return WorkChoice(action="decline",reason="Enough savings to refuse offered shift.")
+            return WorkChoice(action="decline",reason=self.SAVINGS_REFUSAL)
         return WorkChoice(action="work",reason="Earn a real wage at known local workplace.")
 
 

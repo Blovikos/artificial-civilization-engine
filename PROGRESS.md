@@ -644,3 +644,7 @@ food reserve coincide with no visible local flour offer. Two recent own
 observations can activate a temporary reserve purchase policy. The matched
 offline study varies this rule with the existing stocked prices and ordinary
 market authority. [Specification](docs/specifications/PRIVATE_RESIDENT_EXPERIENCE_AND_INTENTIONS_V1.md).
+
+## 89. Work plans informed by recent pay
+
+Residents in the optional paid-work mode can reconsider a savings-based refusal after two recent, personally received wages on the same contract. The normal work action still validates and commits labor, payroll and production. The paired offline experiment tests whether the additional willingness produces committed work in a stocked economy. [Specification](docs/specifications/PAID_WORK_COMMITMENT_V1.md).

@@ -1,0 +1,55 @@
+name: ACE recent wages and work decisions
+
+on:
+  pull_request:
+    paths:
+      - 'app/experiments/paid_work_commitment_study.py'
+      - 'app/simulation/paid_work_commitment.py'
+      - 'app/experiments/economic_activity.py'
+      - 'tests/test_paid_work_commitment.py'
+      - '.github/workflows/paid-work-commitment-study.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  paid-work-commitment:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[dev]"
+      - name: Compare both seeds for 30 days
+        shell: bash
+        env:
+          STUDY_ROOT: ${{ runner.temp }}/ace-paid-work-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          mkdir -p "$STUDY_ROOT"
+          python -m app.experiments.paid_work_commitment_study \
+            --output "$STUDY_ROOT/77" --seed 77 >"$STUDY_ROOT/77.log" 2>&1 &
+          first_pid=$!
+          python -m app.experiments.paid_work_commitment_study \
+            --output "$STUDY_ROOT/88" --seed 88 >"$STUDY_ROOT/88.log" 2>&1 &
+          second_pid=$!
+          status=0
+          wait "$first_pid" || status=1
+          wait "$second_pid" || status=1
+          cat "$STUDY_ROOT/77.log" "$STUDY_ROOT/88.log"
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paid-work-commitment-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ace-paid-work-${{ github.run_id }}-${{ github.run_attempt }}/**/*.json
+          if-no-files-found: error
+          retention-days: 14

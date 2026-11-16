@@ -16,6 +16,7 @@ from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.individual_economic_agency import NeedsAwareWorkProvider, WorkOpportunity, WorkChoice
 from app.simulation.labor_discipline import LaborDiscipline
 from app.domain.labor import EmploymentStatus
+from app.simulation.paid_work_commitment import PaidWorkCommitment
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,8 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
                        people: list[CharacterState], workplaces: list[EnterpriseWorkplace],
                        *, day: int, individual_work: bool=False,
                        work_provider=None, discipline: LaborDiscipline | None=None,
-                       manager_pay=None) -> dict[str,int]:
+                       manager_pay=None,
+                       paid_work_commitment: PaidWorkCommitment | None=None) -> dict[str,int]:
     """Select bounded opportunities from observed local worker and owned inventory.
 
     This is an explicit, deterministic scenario policy. It cannot force absent
@@ -102,7 +104,8 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
               "excused_absences":0,
               "manager_absent":0,"worker_absent":0,"insufficient_treasury":0,
               "production_unavailable":0,"work_rejected":0,
-              "paid_manager_services":0,"unpaid_manager_services":0}
+              "paid_manager_services":0,"unpaid_manager_services":0,
+              "work_choices_reinforced_by_pay":0,"reinforced_work_committed":0}
     for job in workplaces:
         contract=engine.employment_engine.get_contract(job.contract_id)
         if contract is None or contract.status!=EmploymentStatus.ACTIVE:
@@ -144,6 +147,7 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
             outcomes["work_skipped"]+=1
             continue
         outcomes['work_opportunities_issued']+=1
+        reinforced = False
         if individual_work:
             with store._connect() as c:
                 personal=c.execute("""SELECT balance_minor FROM economic_accounts WHERE
@@ -158,8 +162,14 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
                     for _,status in discipline.history(job.contract_id)) if discipline else 0),
                 hunger=worker.body.hunger,energy=worker.body.energy,
                 initiative=worker.traits.get("initiative",0.5),paid_duration_seconds=100)
-            decision=WorkChoice.model_validate(
-                (work_provider or NeedsAwareWorkProvider()).decide(req))
+            if paid_work_commitment is not None:
+                decision = paid_work_commitment.decide(req, at=world.simulation_time)
+                baseline = paid_work_commitment.baseline.decide(req)
+                reinforced = decision.action == "work" and baseline.action == "decline"
+                outcomes["work_choices_reinforced_by_pay"] += int(reinforced)
+            else:
+                decision=WorkChoice.model_validate(
+                    (work_provider or NeedsAwareWorkProvider()).decide(req))
             if decision.action!="work":
                 # No unearned output, and no standing production reservation.
                 orgs.cancel_production(order.order_id,job.manager_id,world.simulation_time)
@@ -189,6 +199,7 @@ def work_opportunities(store: SQLiteStore, world: WorldState,
         step=engine.step(world,worker,proposal=proposal,world_characters=people)
         if step.result.accepted:
             outcomes["work_accepted"]+=1
+            outcomes["reinforced_work_committed"] += int(reinforced)
             if orgs.get_order(order.order_id).status==OrganizationProductionStatus.COMPLETED:
                 outcomes["orders_completed"]+=1
                 if manager_pay is not None:
