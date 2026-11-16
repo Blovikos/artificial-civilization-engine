@@ -66,7 +66,8 @@ def test_trusted_report_changes_navigation_until_own_observation(tmp_path):
     assert second.proposal.parameters["destination_id"] == "shed"
     assert second.result.accepted
     assert engine.step(world, listener).proposal.action_type == "wait"
-    own_location = [b for b in listener.beliefs if b.subject_id == "tools" and b.is_current]
+    own_location = [b for b in listener.beliefs
+                    if b.subject_id == "tools" and b.predicate == "current_location" and b.is_current]
     assert len(own_location) == 1 and own_location[0].object_value == "shed"
     memory_by_id = {m.memory_id: m for m in reopened.list_memories("listener")}
     assert all(memory_by_id[key].source == MemorySource.OBSERVED
