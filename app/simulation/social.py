@@ -4,7 +4,7 @@ This module keeps reported claims separate from authoritative world state.
 It does not decide whether a speaker is honest from a single unsupported claim.
 """
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 
 from app.domain.models import (
@@ -159,3 +159,61 @@ class TrustModel:
             / (relationship.testimony_count + 2)
         )
         return relationship
+
+
+def select_location_report(
+    recipient: CharacterState, memories: list[MemoryEntry], object_id: str, at: datetime,
+) -> tuple[str, str] | None:
+    """Pick a recent, credible lead for an object, using the recipient's evidence."""
+    latest_by_source = {}
+    for memory in memories:
+        source = memory.source_character_id
+        if (
+            memory.character_id != recipient.character_id or memory.source != MemorySource.REPORTED
+            or not source or source == recipient.character_id
+            or f"world:{recipient.world_id}" not in memory.tags
+            or "social:message" not in memory.tags or "social:testimony" not in memory.tags
+            or f"claim:subject:{object_id}" not in memory.tags
+            or "claim:predicate:current_location" not in memory.tags
+            or not at - timedelta(days=1) <= memory.occurred_at <= at
+        ):
+            continue
+        prior = latest_by_source.get(source)
+        if prior is None or (memory.occurred_at, memory.memory_id) > (prior.occurred_at, prior.memory_id):
+            latest_by_source[source] = memory
+
+    candidates = []
+    for source, memory in latest_by_source.items():
+        relationship = recipient.relationships.get(source)
+        if relationship is None or relationship.trust < 0.6:
+            continue
+        destinations = [tag.removeprefix("claim:value:") for tag in memory.tags
+                        if tag.startswith("claim:value:")]
+        if len(destinations) != 1 or not destinations[0]:
+            continue
+        destination = destinations[0]
+        fresher_location = any(
+            belief.is_current and belief.subject_id == object_id
+            and belief.predicate == "current_location" and belief.object_value != destination
+            and belief.last_updated_at >= memory.occurred_at
+            for belief in recipient.beliefs
+        )
+        already_checked = any(
+            visit.character_id == recipient.character_id and visit.source == MemorySource.OBSERVED
+            and memory.occurred_at <= visit.occurred_at <= at
+            and f"world:{recipient.world_id}" in visit.tags
+            and f"observed-location:{destination}" in visit.tags
+            for visit in memories
+        )
+        if not fresher_location and not already_checked:
+            candidates.append((relationship.trust, memory, destination))
+
+    if not candidates:
+        return None
+    strongest_trust = max(trust for trust, _, _ in candidates)
+    strongest = [(memory, destination) for trust, memory, destination in candidates
+                 if trust == strongest_trust]
+    if len({destination for _, destination in strongest}) != 1:
+        return None
+    memory, destination = max(strongest, key=lambda item: (item[0].occurred_at, item[0].memory_id))
+    return destination, memory.memory_id

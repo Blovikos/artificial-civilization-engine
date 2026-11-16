@@ -648,3 +648,12 @@ market authority. [Specification](docs/specifications/PRIVATE_RESIDENT_EXPERIENC
 ## 89. Work plans informed by recent pay
 
 Residents in the optional paid-work mode can reconsider a savings-based refusal after two recent, personally received wages on the same contract. The normal work action still validates and commits labor, payroll and production. The paired offline experiment tests whether the additional willingness produces committed work in a stocked economy. [Specification](docs/specifications/PAID_WORK_COMMITMENT_V1.md).
+
+## 90. Trusted testimony can guide an object search
+
+Co-located structured testimony now persists with reported provenance.
+An opt-in decision policy can follow a trusted, recent location report
+for an active object goal using only the resident's learned routes. Direct
+evidence and checks of the reported location can retire the lead. The
+integration scenarios compare two residents who heard the same report but
+have different personal trust histories. [Specification](docs/specifications/SOCIAL_COGNITION_V0.md).

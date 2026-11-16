@@ -23,6 +23,7 @@ from app.simulation.biology import BiologicalEngine
 from app.simulation.physical_development import PhysicalDevelopmentEngine
 from app.simulation.physical_adaptation import PhysicalAdaptationEngine
 from app.simulation.goals import GoalEngine
+from app.simulation.social import select_location_report
 from app.simulation.memory import MemoryQuery, MemoryRetrievalEngine
 
 
@@ -307,6 +308,11 @@ class SimpleDecisionPolicy:
     This is a transparent rule-based policy, not a human cognition model.
     """
 
+    use_location_testimony = False
+
+    def __init__(self, *, use_location_testimony: bool = False):
+        self.use_location_testimony = use_location_testimony
+
     def decide(
         self,
         world: WorldState,
@@ -401,6 +407,23 @@ class SimpleDecisionPolicy:
         for goal in active_goals:
             destination_id = goal.target_conditions.get("destination_id")
             if not isinstance(destination_id, str) or not destination_id:
+                object_id = goal.target_conditions.get("object_id")
+                if (self.use_location_testimony and isinstance(object_id, str) and object_id
+                        and object_id not in observation.visible_object_ids):
+                    lead = select_location_report(
+                        character, memories, object_id, observation.observed_at,
+                    )
+                    if lead is not None:
+                        location, memory_id = lead
+                        step = (
+                            location if location in observation.visible_exit_ids else
+                            self._find_known_route_step(character, observation.location_id, location)
+                        )
+                        if step in observation.visible_exit_ids:
+                            return proposal(
+                                "move", {"destination_id": step},
+                                f"Checking a reported object location from memory {memory_id}.",
+                            )
                 continue
             if destination_id in observation.visible_exit_ids:
                 return proposal(
@@ -1108,6 +1131,7 @@ class SimulationEngine:
             event_id=observation_event.event_id,
             occurred_at=working_world.simulation_time,
             recorded_at=working_world.simulation_time,
+            tags=[f"world:{working_world.world_id}", f"observed-location:{observation.location_id}"],
         )
         working_character.memory_ids.append(observed_memory.memory_id)
         memories.append(observed_memory)
