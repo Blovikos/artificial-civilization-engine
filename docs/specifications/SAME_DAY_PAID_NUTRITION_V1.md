@@ -77,3 +77,8 @@ The outcome can be positive, negative or null. Moving meal timing does
 not guarantee additional available flour, rescue hungry workers, or
 restore a self-sustaining economy. Conclusions must be written only
 after actual offline runs and Python 3.11 / 3.12 Actions succeed.
+
+
+## Measured sixteen-world outcome
+
+The [completed offline study](../experiments/ANALYSIS_SAME_DAY_PAID_NUTRITION_30DAY.md) activated real afternoon meals under afternoon-first shopping, but measured **worse** 30-day work, total paid meals and severe-hunger counts than the matched next-morning arm. Under prework-first shopping the new choice was never used and had no effect. This is a genuine negative/null result in the two fixtures, not a proof that the policy must always fail. The result motivates isolating serial care timing and actor physiology before further interventions.
