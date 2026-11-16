@@ -183,12 +183,17 @@ class AutonomousHouseholdScheduler:
                 record("recovered_purchase")
                 continue
             request=self._request(world_id,cid,day)
-            if request.hunger<0.4:
-                record("not_hungry")
-                continue
-            if request.owned_paid_flour>0:
-                record("already_owned_paid_food")
-                continue
+            if isinstance(self.provider, FoodReservePlanningProvider):
+                if request.owned_paid_flour >= self.provider.reserve_days:
+                    record("food_reserve_full")
+                    continue
+            else:
+                if request.hunger < 0.4:
+                    record("not_hungry")
+                    continue
+                if request.owned_paid_flour > 0:
+                    record("already_owned_paid_food")
+                    continue
             # Do not spend a model call or log a fabricated refusal when
             # the individual's true local view contains no affordable food.
             local=tuple(o for o in request.offers

@@ -1,0 +1,47 @@
+name: ACE household reserve and shopping windows
+
+on:
+  pull_request:
+    paths:
+      - 'app/experiments/food_reserve_window_study.py'
+      - 'app/experiments/prework_paid_food_study.py'
+      - 'app/experiments/renewable_economy.py'
+      - 'app/simulation/autonomous_households.py'
+      - '.github/workflows/food-reserve-window-study.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  reserve-windows:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 120
+    strategy:
+      max-parallel: 1
+      matrix:
+        seed: [77, 88]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline economy
+        run: python -m pip install -e ".[dev]"
+      - name: Compare reserve strategies for 30 days
+        run: |
+          python -m app.experiments.food_reserve_window_study \
+            --output "${{ runner.temp }}/ace-reserve-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.seed }}" \
+            --seed "${{ matrix.seed }}" --days 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reserve-windows-${{ github.run_attempt }}-${{ matrix.seed }}
+          path: |
+            ${{ runner.temp }}/ace-reserve-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.seed }}/**/*.json
+          if-no-files-found: error
+          retention-days: 14
