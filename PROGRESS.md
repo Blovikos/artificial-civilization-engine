@@ -613,3 +613,7 @@ On both seeds in the [matched Actions study](https://github.com/Blovikos/artific
 ## 85. Fresh-output afternoon listing and restored parallel CI
 
 The matched study compares morning-only listing, a fresh-output afternoon opportunity, and the existing unrestricted afternoon opportunity. Fresh flour must have a committed production record and appear during the current work phase. The seller still uses its own stock and local demand. Focused Python checks return to the regular VPS, with the full Python 3.11/3.12 matrix and offline experiments on High CPU. [Study specification](docs/specifications/OPENING_RETAIL_FLOUR_STUDY_V1.md) · [Runner routing](docs/DUAL_RUNNER_CI.md).
+
+### Observed 30-day result (2026-11-16)
+
+In the [paired seed-77 and seed-88 runs](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43920779474), the fresh-output window matched the unrestricted afternoon window on paid meals, completed shifts and severe-hunger person-days at both quotes and both buying schedules. At 25 minor RUB, adding the fresh-output window to morning listing produced one more paid meal and shift and one fewer severe-hunger person-day with prework buying enabled. With afternoon-only buying, the improvement was two to three on each measure. At 95 minor RUB, those outcomes matched morning-only listing. This bounds the role of old-stock listing and repricing in these runs. The comparison remains limited to the funded, stocked scenario and two seeds.
