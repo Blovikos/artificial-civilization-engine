@@ -1,5 +1,6 @@
 """Paid prework food may affect shifts but never fabricate wallets or food."""
 import json
+import sqlite3
 
 import pytest
 
@@ -378,6 +379,35 @@ def test_two_listing_windows_preserve_morning_sales_and_consider_after_work_stoc
     )
     assert raw["money_conserved"] and raw["funding_during_run_minor"] == 0
     assert all(day["paid_orders"] <= 6 for day in raw["daily"])
+
+
+def test_afternoon_fresh_flour_listings_use_committed_production(tmp_path):
+    output = tmp_path / "fresh-only"
+    report = renewable_trial(
+        output=output, days=4, seed=77, adaptive=True, initial_fatigue=True,
+        regeneration_per_day=1, individual_work_and_harvest=True,
+        individual_households=True, individual_recovery=True, sequential_care=True,
+        paid_morning_care=True, paid_food_world_time=True, prework_paid_market=True,
+        finite_community_food=True, community_meals_per_location=0,
+        coordinated_labor_market=True, firm_cash_discipline=True,
+        opening_flour_per_mill=6, opening_wallet_minor=95,
+        prework_flour_listing=True, keep_afternoon_flour_listing=True,
+        afternoon_fresh_flour_only=True,
+    )
+    afternoon_decisions = sum(day["afternoon_flour_offer_decisions"] for day in report["daily"])
+    assert afternoon_decisions > 0
+    assert report["daily"][0]["prework_paid_orders"] > 0
+    assert report["money_conserved"]
+    with sqlite3.connect(output / "renewable.sqlite3") as connection:
+        rows = connection.execute(
+            """SELECT p.output_stack_id
+               FROM enterprise_offers o
+               LEFT JOIN organization_production_costs p ON p.output_stack_id = o.stack_id
+               WHERE o.idempotency_key LIKE 'enterprise-decision:adaptive:%'
+                 AND json_extract(o.offer_json, '$.resource_type') = 'flour'"""
+        ).fetchall()
+    assert len(rows) == afternoon_decisions
+    assert all(output_stack_id is not None for (output_stack_id,) in rows)
 
 
 def test_two_listing_windows_cannot_run_without_morning_listing(tmp_path):

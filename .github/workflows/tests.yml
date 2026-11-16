@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   paid-food-fast:
-    runs-on: [self-hosted, linux, x64, ace-heavy]
+    runs-on: [self-hosted, linux, x64, ace-vps]
     strategy:
       max-parallel: 1
       matrix:
@@ -34,7 +34,6 @@ jobs:
         run: python -m pytest -q -n 4 --dist loadfile --durations=15 tests/test_economic_bottleneck_audit.py tests/test_paid_food_world_time.py tests/test_autonomous_household_economy.py tests/test_daily_personal_recovery.py tests/test_household_food_reserve_planning.py
   test:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    needs: paid-food-fast
     runs-on: [self-hosted, linux, x64, ace-heavy]
     strategy:
       max-parallel: 1
