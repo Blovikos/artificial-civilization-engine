@@ -254,3 +254,8 @@ The experiment runner uses existing SQLiteStore, WorldSimulationScheduler, Enter
 ## Experiment v2: authoritative staffing and recipe accounting
 
 A scenario-level deterministic opportunity provider (not hidden omniscient cognition) uses persistent employer/worker contracts, actual observed co-location and local stock availability to propose work actions through the real SimulationEngine. Work, wages, physiology and production stock conversion share normal transaction boundaries; independent daily audit reconciles aggregate stock changes against each completed recipe's declared inputs/outputs. The existing WorldSimulationScheduler remains responsible for normal inhabitant ticks and optional enterprise/loan/freight services. See [Civilization Integration v2](experiments/CIVILIZATION_INTEGRATION_V2.md).
+
+
+## Bounded individual day plans from committed evidence
+
+An opt-in `PrivateLivelihoodPlanner` consults only one resident's private intention and evidence memories or their location-scoped firsthand shortage observations. It commits a frozen `(world, actor, day)` plan for restart/replay stability. Recovery, household and work schedulers may read that advice, but only validated sleep, purchase and payroll actions mutate the world. An observer can count aggregate plan types but never expose the plan table to other actors' provider contexts. See [Private Livelihood Plans v1](specifications/PRIVATE_LIVELIHOOD_PLANS_V1.md).
