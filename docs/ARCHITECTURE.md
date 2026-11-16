@@ -259,3 +259,8 @@ A scenario-level deterministic opportunity provider (not hidden omniscient cogni
 ## Bounded individual day plans from committed evidence
 
 An opt-in `PrivateLivelihoodPlanner` consults only one resident's private intention and evidence memories or their location-scoped firsthand shortage observations. It commits a frozen `(world, actor, day)` plan for restart/replay stability. Recovery, household and work schedulers may read that advice, but only validated sleep, purchase and payroll actions mutate the world. An observer can count aggregate plan types but never expose the plan table to other actors' provider contexts. See [Private Livelihood Plans v1](specifications/PRIVATE_LIVELIHOOD_PLANS_V1.md).
+
+
+## Auditing actor-local resource constraints without creating authority
+
+The opt-in harvest-feasibility journal records real manager-local resource and personal condition snapshots only at actual harvesting opportunities and in the same observational transaction as the actor-choice checkpoint. Recovery from a committed harvest but missing checkpoint reports unknown historical opportunity details, rather than fabricating personal state. Aggregate reports never become another actor's decision input. An explicit workers-first voluntary recovery order tests timing within the existing serial-world-time model: it does not invent simultaneous sleep or bypass the authoritative sleep, harvest, cash and resource services. [Specification](specifications/HARVEST_READINESS_AND_RECOVERY_ORDER_V1.md).

@@ -1,0 +1,70 @@
+name: ACE harvest feasibility and voluntary care ordering
+
+on:
+  pull_request:
+    paths:
+      - 'app/experiments/harvest_recovery_order_study.py'
+      - 'app/experiments/renewable_economy.py'
+      - 'app/simulation/harvest_feasibility.py'
+      - 'app/simulation/individual_economic_agency.py'
+      - 'app/simulation/daily_personal_recovery.py'
+      - 'tests/test_harvest_feasibility.py'
+      - '.github/workflows/harvest-readiness-study.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  harvest-readiness:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[dev]"
+      - name: Matched 30-day care order at both seeds and body endowments
+        shell: bash
+        env:
+          ROOT: ${{ runner.temp }}/ace-harvest-order-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$ROOT"
+          pids=()
+          for seed in 77 88; do
+            (
+              set -e
+              for condition in fatigued rested; do
+                extra=()
+                if [[ "$condition" == rested ]]; then extra=(--rested-initially); fi
+                python -m app.experiments.harvest_recovery_order_study \
+                  --seed "$seed" --days 30 --output "$ROOT/$seed-$condition" \
+                  "${extra[@]}" > "$ROOT/$seed-$condition.log" 2>&1
+              done
+            ) &
+            pids+=("$!")
+          done
+          result=0
+          for pid in "${pids[@]}"; do wait "$pid" || result=1; done
+          for log in "$ROOT"/*.log; do
+            echo "=== $log ==="
+            cat "$log"
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harvest-causality-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ace-harvest-order-${{ github.run_id }}-${{ github.run_attempt }}/**/*.json
+            ${{ runner.temp }}/ace-harvest-order-${{ github.run_id }}-${{ github.run_attempt }}/*.log
+          if-no-files-found: error
+          retention-days: 14

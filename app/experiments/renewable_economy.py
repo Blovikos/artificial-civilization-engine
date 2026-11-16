@@ -67,6 +67,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     individual_work_and_harvest: bool=False,
                     learn_paid_work: bool=False,
                     learn_livelihood_plans: bool=False,
+                    harvest_feasibility_audit: bool=False,
+                    harvest_reserve_batches: int=1,
+                    recovery_order: str='sorted',
                     enforce_attendance: bool=False, individual_recovery: bool=False,
                     initial_fatigue: bool=False, finite_community_food: bool=False,
                     coordinated_labor_market: bool=False,
@@ -190,6 +193,18 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         not individual_work_and_harvest or resident_provider is not None
     )):
         raise ValueError("Paid work learning requires built-in individual work choices.")
+    if type(harvest_feasibility_audit) is not bool or (
+        harvest_feasibility_audit and not individual_work_and_harvest
+    ):
+        raise ValueError('Harvest opportunity audit requires individual harvesting.')
+    if (type(harvest_reserve_batches) is not int or
+        not 1<=harvest_reserve_batches<=3 or
+        (harvest_reserve_batches!=1 and not individual_work_and_harvest)):
+        raise ValueError('Finite recipe buffer needs individual harvest and 1-3 batches.')
+    if recovery_order not in ('sorted', 'workers-first') or (
+        recovery_order == 'workers-first' and not individual_recovery
+    ):
+        raise ValueError('Workers-first recovery needs individual recovery.')
     if type(individual_work_and_harvest) is not bool:
         raise ValueError('Individual economic agency option must be boolean.')
     if type(individual_households) is not bool:
@@ -310,7 +325,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         food_access_experience=food_access_experience,
     ) if individual_households else None)
     natural=RenewableResourceEngine(store)
-    own_harvest=IndividualHarvestScheduler(store,provider=resident_provider) if individual_work_and_harvest else None
+    own_harvest=(IndividualHarvestScheduler(
+        store,provider=resident_provider,audit=harvest_feasibility_audit,
+    ) if individual_work_and_harvest else None)
     sources=[]
     with store._connect() as c:
         for job in jobs:
@@ -393,9 +410,15 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         consumed_at_day_start=household.consumed_by_type(world.world_id).get('flour:units',0)
         care_started_at=world.simulation_time
         if recovery is not None:
-            care=recovery.run_day(world,day,
-                [p for job in jobs for p in (job.manager_id,job.worker_id)],
-                sequential_care=sequential_care)
+            recovery_actors = (
+                [job.worker_id for job in jobs] + [job.manager_id for job in jobs]
+                if recovery_order == 'workers-first'
+                else [p for job in jobs for p in (job.manager_id,job.worker_id)]
+            )
+            care=recovery.run_day(
+                world,day,recovery_actors,sequential_care=sequential_care,
+                actor_order='provided' if recovery_order == 'workers-first' else 'sorted',
+            )
         else:
             from app.simulation.daily_personal_recovery import RecoveryDay
             care=RecoveryDay(slept=0,ate=0,declined=0,rejected=0)
@@ -410,7 +433,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             amount=2
             if own_harvest is not None:
                 amount=own_harvest.run(source_id,job.organization_id,job.manager_id,
-                    job.facility_id,day,world.simulation_time)
+                    job.facility_id,day,world.simulation_time,
+                    desired_local_quantity=(job.recipe.inputs[0].quantity * harvest_reserve_batches))
                 harvested+=amount
                 if not amount:
                     skipped_extraction+=1
@@ -649,6 +673,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             firm_closes.append({"day":day+1,
                 "firms":[close.model_dump(mode="json") for close in closes]})
         daily.append({"day":day+1,"renewed":regenerated,"harvested":harvested,
+                       "harvest_feasibility": (
+                           own_harvest.audit.summarize_day(world.world_id,day)
+                           if own_harvest is not None and own_harvest.audit is not None
+                           else None),
                        "flour_supply_phases":{"before_prework":before_prework_flour,
                            "after_listing":after_listing_flour,
                            "after_household_market":after_household_flour},
@@ -742,6 +770,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "individual_work_and_harvest":individual_work_and_harvest,
         "learn_paid_work": learn_paid_work,
         "learn_livelihood_plans": learn_livelihood_plans,
+        "harvest_feasibility_audit": harvest_feasibility_audit,
+        "harvest_reserve_batches": harvest_reserve_batches,
+        "recovery_order": recovery_order,
         "enforce_attendance":enforce_attendance,
         "individual_recovery":individual_recovery,
         "sequential_care":sequential_care,
@@ -805,6 +836,9 @@ def main():
     parser.add_argument("--individual-work-and-harvest",action="store_true")
     parser.add_argument("--learn-paid-work", action="store_true")
     parser.add_argument("--learn-livelihood-plans", action="store_true")
+    parser.add_argument("--audit-harvest-feasibility", action="store_true")
+    parser.add_argument("--harvest-reserve-batches", type=int, default=1)
+    parser.add_argument("--recovery-order", choices=("sorted", "workers-first"), default="sorted")
     parser.add_argument("--enforce-attendance",action="store_true")
     parser.add_argument("--individual-recovery",action="store_true")
     parser.add_argument("--sequential-care",action="store_true")
@@ -859,6 +893,9 @@ def main():
         individual_work_and_harvest=args.individual_work_and_harvest,
         learn_paid_work=args.learn_paid_work,
         learn_livelihood_plans=args.learn_livelihood_plans,
+        harvest_feasibility_audit=args.audit_harvest_feasibility,
+        harvest_reserve_batches=args.harvest_reserve_batches,
+        recovery_order=args.recovery_order,
         enforce_attendance=args.enforce_attendance,
         individual_recovery=args.individual_recovery,
         sequential_care=args.sequential_care,
