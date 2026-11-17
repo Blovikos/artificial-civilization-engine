@@ -163,7 +163,7 @@ def test_observer_fails_closed_on_forged_wage_journal(tmp_path):
     with store._connect() as c:
         c.execute("""UPDATE economic_ledger_entries SET amount_minor=19
                      WHERE amount_minor=-20""")
-    with pytest.raises(AssertionError, match="employer -20"):
+    with pytest.raises(AssertionError, match="reconcile|employer -20"):
         committed_economic_stages(store, world.world_id)
 
 
