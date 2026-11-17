@@ -50,6 +50,7 @@ class ExperimentConfig:
     llm_max_calls: int = 25
     llm_max_tokens: int = 100_000
     integrated_economy: bool = False
+    all_grain_enterprises: bool = False  # Explicit counterfactual endowment.
 
     def __post_init__(self):
         if not 3 <= self.residents <= 200 or not 3 <= self.enterprises <= self.residents:
@@ -60,6 +61,8 @@ class ExperimentConfig:
             raise ValueError("Unknown provider.")
         if not isinstance(self.llm_model, str) or not (3 <= len(self.llm_model) <= 160) or "/" not in self.llm_model or any(c.isspace() for c in self.llm_model):
             raise ValueError("Invalid RouterAI model ID.")
+        if type(self.all_grain_enterprises) is not bool:
+            raise ValueError("All-grain scenario flag must be boolean.")
         if self.integrated_economy and self.residents < 2*self.enterprises:
             raise ValueError("Integrated scenario requires at least two residents per enterprise.")
         if 86400 % self.ticks_per_day:
@@ -122,7 +125,7 @@ def initialize(config: ExperimentConfig, store: SQLiteStore):
         # Explicit audit events and balanced system funding; no silent capital.
         economy._transfer(world.world_id, system.account_id,org.treasury_account_id,
             2500,f"experiment-capital:{i}","experiment-funding",world.simulation_time)
-        kind = "grain" if i % 2 == 0 else "ore"
+        kind = "grain" if config.all_grain_enterprises or i % 2 == 0 else "ore"
         orgs.issue_resource(org.organization_id,founder.character_id,
             fac.facility_id,kind,kind.title(),20,"units",
             "Initial experiment resource endowment",world.simulation_time)

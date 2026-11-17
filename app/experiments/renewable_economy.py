@@ -9,6 +9,7 @@ import argparse
 import json
 from collections import Counter
 from datetime import timedelta
+from math import ceil
 from pathlib import Path
 
 from app.experiments.civilization import ExperimentConfig, audit, initialize
@@ -76,6 +77,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     nutrition_readiness_audit: bool=False,
                     care_clock_audit: bool=False,
                     harvest_reserve_batches: int=1,
+                    food_capacity_profile: str='baseline',
                     recovery_order: str='sorted',
                     enforce_attendance: bool=False, individual_recovery: bool=False,
                     initial_fatigue: bool=False, finite_community_food: bool=False,
@@ -215,8 +217,20 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         raise ValueError("Individual rest requires individual work and harvesting.")
     if type(days) is not int or not 2<=days<=90:
         raise ValueError("Renewable trial requires 2–90 days.")
-    if type(regeneration_per_day) is not int or not 0<=regeneration_per_day<=2:
-        raise ValueError("Regeneration rate must be an integer from zero to two.")
+    if food_capacity_profile not in ('baseline', 'balanced-mills', 'dense-meals'):
+        raise ValueError("Unknown food capacity profile.")
+    dense_meals = food_capacity_profile == 'dense-meals'
+    balanced_mills = food_capacity_profile != 'baseline'
+    if balanced_mills and not (
+        adaptive and individual_households and individual_work_and_harvest
+        and coordinated_labor_market and firm_cash_discipline and
+        individual_recovery and sequential_care and paid_morning_care
+        and paid_food_world_time and finite_community_food
+        and community_meals_per_location == 0
+    ):
+        raise ValueError("Balanced mills require actual local paid work and food.")
+    if type(regeneration_per_day) is not int or not 0 <= regeneration_per_day <= (6 if dense_meals else 4 if balanced_mills else 2):
+        raise ValueError("Regeneration rate exceeds the ecological profile.")
     if type(enforce_attendance) is not bool or (enforce_attendance and not individual_work_and_harvest):
         raise ValueError("Discipline requires individual work choices.")
     if type(learn_livelihood_plans) is not bool or (learn_livelihood_plans and (
@@ -246,7 +260,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         raise ValueError('Care-clock audit needs individual work and real timed personal care.')
     if (type(harvest_reserve_batches) is not int or
         not 1<=harvest_reserve_batches<=12 or
-        (harvest_reserve_batches!=1 and not individual_work_and_harvest)):
+        (harvest_reserve_batches!=1 and not individual_work_and_harvest) or
+        harvest_reserve_batches * (6 if dense_meals else 4 if balanced_mills else 2) > 30):
         raise ValueError('Finite recipe buffer needs individual harvest and 1-12 batches.')
     if recovery_order not in ('sorted', 'workers-first', 'rotating') or (
         recovery_order != 'sorted' and not individual_recovery
@@ -279,12 +294,18 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     store.initialize()
     world,people,organizations,_=initialize(
         ExperimentConfig(seed=seed,residents=12,enterprises=3,days=days,
-                         ticks_per_day=12),store)
-    jobs=seed_workplaces(store,world,people,organizations)
+                         ticks_per_day=12,all_grain_enterprises=balanced_mills),store)
+    jobs=seed_workplaces(store,world,people,organizations,
+        all_flour=balanced_mills,flour_batch_output=2 if balanced_mills else 1,
+        grain_per_flour=3 if dense_meals else 2)
+    if dense_meals:
+        world.properties["paid_flour_hunger_relief"]=0.85
+        store.save_world(world)
     paid_work_commitment = PaidWorkCommitment(store, world.world_id) if learn_paid_work else None
     livelihood_planner = (PrivateLivelihoodPlanner(store, world.world_id)
                           if learn_livelihood_plans else None)
-    management=VerifiedManagerServicePay(store) if coordinated_labor_market else None
+    management=(VerifiedManagerServicePay(store,fee_minor=100 if balanced_mills else 20)
+                if coordinated_labor_market else None)
     recruitment=LocalVacancyResponse(store) if coordinated_labor_market else None
     if coordinated_labor_market:
         economy=EconomicEngine(store)
@@ -382,7 +403,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 (job.facility_id,)).fetchone()["location_id"]
             resource=job.recipe.inputs[0]
             source=natural.create_source(world.world_id,location,resource.resource_type,
-                resource.unit,capacity=6,initial_quantity=2,regeneration_per_day=regeneration_per_day)
+                resource.unit,capacity=12 if dense_meals else 8 if balanced_mills else 6,
+                initial_quantity=6 if dense_meals else 4 if balanced_mills else 2,
+                regeneration_per_day=regeneration_per_day)
             sources.append((job,source.source_id))
     if opening_flour_per_mill:
         organizations_engine = OrganizationEngine(store)
@@ -850,10 +873,46 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     access_summary=summarize_access_days(daily)
     final=audit(store,world.world_id)
     source_audits=[natural.audit_source(sid) for _,sid in sources]
+    # Observer-only maximum throughput; it is not provider knowledge or a
+    # guarantee that consent, health, treasury or sale opportunities exist.
+    food_jobs=[job for job in jobs if job.recipe.output_resource_type=='flour']
+    initial_grain=int(initial_material.get('grain:units',0))
+    grain_sources=[source for source in source_audits if source['resource_type']=='grain']
+    potential_grain=(initial_grain+sum(source['opening_quantity'] for source in grain_sources)
+                     +len(grain_sources)*regeneration_per_day*max(0,days-1))
+    capacity_per_day=sum(job.recipe.output_quantity for job in food_jobs)
+    consumers=len({cid for job in jobs for cid in (job.worker_id,job.manager_id)})
+    grain_per_portion=food_jobs[0].recipe.inputs[0].quantity//food_jobs[0].recipe.output_quantity
+    if any(job.recipe.inputs[0].quantity != grain_per_portion*job.recipe.output_quantity for job in food_jobs):
+        raise AssertionError("Food recipe cannot have mismatched material nutrient accounting.")
+    relief=float(world.properties.get("paid_flour_hunger_relief",0.55))
+    from app.simulation.needs import NeedsEngine
+    daily_hunger=24*NeedsEngine().rates.hunger_per_hour
+    min_portions=ceil(round(daily_hunger / relief,10))
+    needed_portions=consumers*min_portions
+    food_livelihood_bounds={
+        'daily_consumers':consumers,
+        'daily_hunger_gain':daily_hunger,
+        'hunger_relief_per_meal':relief,
+        'minimum_portions_per_person_day':min_portions,
+        'daily_required_portions':needed_portions,
+        'daily_flour_work_capacity':capacity_per_day,
+        'daily_grain_regeneration_units':len(grain_sources)*regeneration_per_day,
+        'daily_grain_needed_at_full_work':sum(job.recipe.inputs[0].quantity for job in food_jobs),
+        'grain_per_food_portion':grain_per_portion,
+        'theoretical_period_flour_max':min(capacity_per_day*days,potential_grain//grain_per_portion)
+            +opening_flour_per_mill*len(food_jobs),
+        'physically_sufficient_throughput_if_all_choose_to_act':(
+            min_portions == 1  # Existing authority allows one paid meal/person/day.
+            and capacity_per_day >= needed_portions
+            and len(grain_sources)*regeneration_per_day >= grain_per_portion*needed_portions),
+    }
     balances=[enterprise_cash_bridge(market,job.organization_id) for job in jobs]
     report={
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
+        "food_capacity_profile":food_capacity_profile,
+        "food_livelihood_bounds":food_livelihood_bounds,
         "adaptive_initial_price_minor":adaptive_initial_price_minor,
         "afternoon_purchase_order": afternoon_purchase_order,
         "afternoon_purchase_role_audit": afternoon_purchase_role_audit,

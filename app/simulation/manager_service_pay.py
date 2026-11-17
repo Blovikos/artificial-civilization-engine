@@ -20,11 +20,18 @@ class ManagerServiceError(ValueError):
 
 
 class VerifiedManagerServicePay:
-    """Fixed 20 RUB-minor fee per distinct completed order, ledger-idempotent."""
+    """Verified completed production compensation, ledger-idempotent.
+
+    Default fee stays 20; counterfactual fee cannot exceed verified paid labor
+    on that particular completed production order.
+    """
 
     FEE_MINOR=20
 
-    def __init__(self,store: SQLiteStore):
+    def __init__(self,store: SQLiteStore, *, fee_minor: int=20):
+        if type(fee_minor) is not int or not 1 <= fee_minor <= 100:
+            raise ValueError("Management fee must be 1–100 minor units.")
+        self.FEE_MINOR=fee_minor
         self.store=store
         self.economy=EconomicEngine(store)
 
