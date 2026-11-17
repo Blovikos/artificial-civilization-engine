@@ -1,51 +1,93 @@
 # ACE VPS operator — controlled GitHub Actions access
 
-**Status:** Proposed, not installed/operational until reviewed and merged to `main` and one-time VPS bootstrap is performed. Source: `main@0895e27e346f5dba24d6e6648c0d40b73ed1ee64`. Owner: DevOps; reviewer: Lead Architect; Issue #94.
+**Status:** Proposed, not operational. Review PR #103 and Issue #104. Baseline `main@0895e27e346f5dba24d6e6648c0d40b73ed1ee64`. No server bootstrap has been verified.
 
-## Purpose and current situation
+## Scope and trust boundary
 
-Two self-hosted GitHub runners (previously observed as `perviy` and `vtoroy`) share one 8-vCPU / 16-GiB Ubuntu VPS. The full and focused Python 3.11/3.12 matrices require `ace-vps`; long offline workflows request `ace-heavy`. Recent Actions showed both new registrations receiving heavy jobs while ordinary jobs were queued. Verify CURRENT registration and labels; these observations are not proof of current settings.
+The manual-only `.github/workflows/vps-operator.yml` uses `workflow_dispatch` on `main`, restricted to `github.actor == github.repository_owner`. It never checks out a pull-request branch, takes a shell-command parameter, loads provider keys or gives generic `sudo`. The workflow requests only `contents: read`.
 
-Manual `.github/workflows/vps-operator.yml` supports three fixed operations, and only from `main` when the GitHub dispatch actor is repository owner:
+| Operation | Label used | Privilege |
+| --- | --- | --- |
+| `inspect` | `ace-heavy` | Read-only host/systemd snapshot, no sudo |
+| `inspect-ace-vps` | `ace-vps` | Identical nonprivileged snapshot, independently runnable |
+| `restart-ace-vps` | `ace-heavy` | Narrow root-owned helper for the *opposite* service |
+| `restart-ace-heavy` | `ace-vps` | Narrow root-owned helper for the *opposite* service |
 
-- `inspect`: nonprivileged CPU, RAM, disk, runner process counts and unit names, on `ace-heavy`.
-- `restart-ace-vps`: initiated by an `ace-heavy` runner, restarts only the root-configured `ace-vps` systemd unit.
-- `restart-ace-heavy`: initiated by an `ace-vps` runner, restarts only the root-configured `ace-heavy` systemd unit.
+Each manual operation is individually selectable. Either inspection can be run without the other runner being online; a requested job cannot run if **its own** matching runner is unavailable. A restart on an offline opposite-role runner still requires a live initiating runner. Operations share a non-cancelling concurrency group; there is no open-ended repair shell.
 
-The workflow has no `pull_request`, `push`, or issue-comment trigger; no untrusted source checkout; no shell input or secret printing; and only read access to repository contents. It does not provide arbitrary root shell, free-form package installs, GitHub label management, or OS reconfiguration.
+As of the latest checked jobs, new runner `perviy` accepted `ace-vps` Python jobs on host `aleksejvag-vps-3`, while `vtoroy` accepted `ace-heavy` research on that host. Distinct work roots were `/home/runner/actions-runner/_work` and `/home/runner/actions-runner-1/_work`. Job labels are **selectors**, not a full runner-label inventory. The exact Unix accounts, systemd unit names, and complete registration labels still require host/GitHub administrative verification.
 
-**Limitation:** A normal ChatGPT GitHub connector can author PRs/issues but does not currently expose manual GitHub Actions dispatch. A user or authorized DevOps in ChatGPT Work with GitHub UI access can choose Actions → ACE VPS operator → Run workflow → main. Creating a GitHub issue does not itself execute a command on the server. GitHub authorization belongs to an account/App, not an isolated ChatGPT Project.
+**Important rollout gate:** GitHub's main-branch API snapshot reports `protected: false`. Protect `main` against unreviewed changes to operator workflows and require relevant reviews before granting any passwordless restart rights. A private repository and an owner-actor check are not sufficient privilege isolation. If protection cannot be enabled or untrusted pull-request code can run under a sudo-enabled runner account, remain in inspection-only mode.
 
-## One-time privileged bootstrap
+## One-time owner checkpoint on the *new* 8-vCPU / 16-GiB Ubuntu VPS
 
-After PR review/merge, use GitHub Actions → ACE VPS operator → inspect to discover real systemd service unit names. If `ace-heavy` is unavailable, use provider console; no CI workflow can power on its own offline runner.
+Use the VPS provider console or an existing trusted administrator session, **not** a password or SSH private key sent to chat. Do not touch the retired VPS.
 
-A trusted administrator must perform this once on the VPS, from a trusted checkout of the merged SHA (never from an unreviewed PR):
+First, inspect without changing state:
 
-1. Install root-owned helper: `sudo install -o root -g root -m 0755 scripts/ops/ace-runner-service /usr/local/sbin/ace-runner-service`.
-2. Create root-owned unit mapping directory: `sudo install -d -o root -g root -m 0755 /etc/ace-runner-ops`.
-3. Place the **actual**, distinct root-owned systemd runner unit names (not placeholders) into `/etc/ace-runner-ops/ace-vps.unit` and `/etc/ace-runner-ops/ace-heavy.unit` (one line per file). Use `sudo systemctl list-units --all --type=service 'actions.runner.*'` and `sudo systemctl cat ACTUAL_UNIT` to verify names; `sudo chown root:root /etc/ace-runner-ops/*.unit && sudo chmod 0644 /etc/ace-runner-ops/*.unit`.
-4. Use `sudo visudo -f /etc/sudoers.d/ace-runner-ops` to add the following for the **real OS account** that runs the self-hosted jobs; if runner accounts differ, add a separate exact rule for each:
+```bash
+hostname
+nproc
+free -h
+df -hP / /home
+sudo systemctl list-units --all --type=service 'actions.runner.*' --no-pager
+sudo systemctl list-unit-files --type=service 'actions.runner.*' --no-pager
+ps -eo user=,pid=,comm= | grep 'Runner.Listener' || true
+```
 
-   `RUNNER_OS_USER ALL=(root) NOPASSWD: /usr/local/sbin/ace-runner-service restart ace-vps, /usr/local/sbin/ace-runner-service restart ace-heavy`
+In GitHub **Settings → Actions → Runners**, confirm both registrations are online and have distinct intended custom labels `ace-vps` and `ace-heavy` (plus `self-hosted`, `linux`, `x64`). Match the real runner names to exact systemd services. For **each actual unit name copied from the preceding output**, inspect:
 
-   Replace `RUNNER_OS_USER`, do not copy it literally. Check `sudo visudo -c`. Never grant `NOPASSWD: ALL`, a wildcard `systemctl`/shell rule, Docker socket access, or read access to `.credentials`.
+```bash
+sudo systemctl show --no-pager -p Id -p User -p LoadState -p ActiveState -p MainPID -p FragmentPath 'ACTUAL_UNIT.service'
+sudo systemctl is-active 'ACTUAL_UNIT.service'
+```
 
-The wrapper is not sourced from the workflow/repository at runtime: it is installed independently as a root-owned executable, accepts only the two exact roles, rejects untrusted/symlinked/group-writable mappings, validates runner service naming and refuses self-restart when detectable through its cgroup. This deliberately limits the harm if an ordinary PR test runs malicious code.
+Confirm the two unit names are distinct and both run as non-root. Do not guess from labels, directory names or old runner IDs. Match each running process with the intended service; verify both are not writing to the same work/temp directory. The `inspect` workflow additionally prints the OS user and UID of its own job.
 
-## Security and capacity notes
+## Post-review, post-merge privileged bootstrap (optional)
 
-**Every process running under the trusted runner's Unix account can invoke these exact sudoers commands**, not only this workflow. Requiring owner-only dispatch is useful but not a security boundary against arbitrary code running in an existing self-hosted PR job. Protect repository access and branch/PR reviews. For stronger privilege separation, configure a dedicated management runner/group on a separate OS account and route operator jobs there. Keep service files and mapping files root-owned. Restrict the test runner from privileged secrets and arbitrary root.
+Do **not** use any of these installation commands on an unreviewed PR checkout. First verify that PR #103 has been reviewed, approved, merged, and that the installed script bytes come from the **approved merged commit SHA** in a trusted checkout. Configure protected `main` and review the exact runner accounts before installing any sudoers rule.
 
-`ace-vps` and `ace-heavy` should map to genuinely different runner instances. To prevent self-restart, operate one from the other; if both runner registrations carry both labels, the intended cross-runner dispatch may select its own target. DevOps must first verify or correct the mapping and labels. If `ace-vps` is offline, `restart-ace-heavy` queues; no magical recovery of an unavailable host exists.
+1. Install the allowlisted helper outside the runner checkout and lock down ownership:
 
-Start with `inspect`. Then test one opposite-runner restart only after verified mapping, active status and privileged bootstrap. Check GitHub registrations and actual completed Python 3.11/3.12 fast/full jobs, plus CPU/RAM during overlapping workloads. Do not interpret a successful YAML parse or docs-only run as verified remote administration.
+   ```bash
+   sudo install -o root -g root -m 0755 scripts/ops/ace-runner-service /usr/local/sbin/ace-runner-service
+   sudo install -d -o root -g root -m 0755 /etc/ace-runner-ops
+   sudo bash -n /usr/local/sbin/ace-runner-service
+   ```
 
-Any expansion to runner re-registration, label repair, package upgrades, firewall/OS/security configuration, or secrets management needs a *separately reviewed allowlisted action* in a PR, not generic user-supplied shell. Paid provider workloads are not part of this access channel.
+2. Write the **real, distinct, previously verified systemd unit IDs**, one complete service name per file. The following are **templates**, not literal service names:
 
-## Acceptance
+   ```bash
+   printf '%s\n' 'ACTUAL_VPS_UNIT.service'   | sudo tee /etc/ace-runner-ops/ace-vps.unit >/dev/null
+   printf '%s\n' 'ACTUAL_HEAVY_UNIT.service' | sudo tee /etc/ace-runner-ops/ace-heavy.unit >/dev/null
+   sudo chown root:root /etc/ace-runner-ops/*.unit
+   sudo chmod 0644 /etc/ace-runner-ops/*.unit
+   sudo stat -c '%U %a %n' /usr/local/sbin/ace-runner-service /etc/ace-runner-ops /etc/ace-runner-ops/*.unit
+   ```
 
-1. Security review of strict dispatch guards, root helper, file ownership and explicit sudoers.
-2. Workflow is available on default `main`; first `inspect` run assigns a known live runner.
-3. Real distinct systemd units and runner labels are verified; one cross-service restart is proven; GitHub jobs reassign correctly.
-4. Full `paid-food-fast` and `test` Python 3.11/3.12 on final PR SHA, as well as measured concurrent resource usage. Queued/skipped jobs are NOT pass.
+   The helper refuses symlinks, non-root-owned or writable mappings, duplicate units, malformed names, root-running services and known same-service cgroups. It uses only `systemctl restart` for the mapped unit; it cannot reinstall a runner, repair a label, or execute arbitrary commands. The cgroup guard is a safety check, **not** a security authorization boundary.
+
+3. If the two runner jobs run under **different Unix accounts**, a trusted administrator may add exactly these per-account commands using `sudo visudo -f /etc/sudoers.d/ace-runner-ops`:
+
+   ```text
+   HEAVY_OS_USER ALL=(root) NOPASSWD: /usr/local/sbin/ace-runner-service restart ace-vps
+   VPS_OS_USER ALL=(root) NOPASSWD: /usr/local/sbin/ace-runner-service restart ace-heavy
+   ```
+
+   Replace both user placeholders after verifying the actual service `User` and job UID. Then `sudo visudo -c`. Never copy the placeholders literally. Never grant `NOPASSWD: ALL`, wildcard `systemctl`, a generic shell or broad access to `.credentials`.
+
+   **If both runner services use the same Unix account**, these two rules merge into **both restart capabilities for every process on that account**, including PR tests. Do not install them by default. An owner must explicitly accept that risk after protecting execution of untrusted workflows, or isolate management in a separate Unix account **and** prevent PR workflows from targeting its runner (e.g. an appropriately restricted runner group / protected approved workflow, where supported). A label alone is not an authorization boundary.
+
+4. In GitHub, manually dispatch `inspect` and `inspect-ace-vps` on `main`, record run IDs and identities. Only after safe privilege setup dispatch **one** opposite-role restart. Check the exact service comes back online, that CI is assigned to the expected runner, and that the Actions job reports success. Do not repeatedly restart busy services or interrupt independent research.
+
+## Completion criteria and limits
+
+- Security review plus branch protection/PR trust boundary verified; exact `User`, `MainPID`, unit IDs and full registration labels recorded.
+- Both independent inspection operations succeed from `main` (owner-initiated), without sudo.
+- After approved bootstrap, one controlled cross-runner restart completes, with actual service recovery and job reassignment evidence.
+- On final PR SHA, `paid-food-fast` and full `test` complete successfully on **both** Python 3.11 and 3.12. Draft-PR full-job skips, queued or cancelled jobs do not count.
+- Measure overlapping `ace-vps` and `ace-heavy` CPU/RAM/disk pressure, not merely registration or YAML routing. Do not reduce xdist parallelism without measured saturation.
+- Add any future label repair, service update or configuration operations only as separately reviewed allowlisted commands. No universal root shell, secrets in output, paid infrastructure changes, or unapproved provider API calls.
+
+GitHub connector operations that edit PRs and review checks do not themselves dispatch manual workflows or manage GitHub runner registrations. An authorized operator must run the manual workflow through GitHub Actions UI or supported Work browser. Remote Actions access does not exist until the workflow is merged and executed by a live runner.
