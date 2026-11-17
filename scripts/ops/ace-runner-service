@@ -40,12 +40,23 @@ read_mapping() {
 vps_unit="$(read_mapping ace-vps)"
 heavy_unit="$(read_mapping ace-heavy)"
 [[ "$vps_unit" != "$heavy_unit" ]] || die 'both roles map to the same systemd unit'
-if [[ "$role" == ace-vps ]]; then unit="$vps_unit"; else unit="$heavy_unit"; fi
+if [[ "$role" == ace-vps ]]; then
+  unit="$vps_unit"
+  caller_unit="$heavy_unit"
+else
+  unit="$heavy_unit"
+  caller_unit="$vps_unit"
+fi
 
-# Refuse a known self-restart; this guard is not an authorization boundary.
+# Overlapping GitHub labels may schedule either role on either runner.
+# Fail closed unless the sudo caller is in the *opposite* mapped service cgroup.
+# This is an accident-prevention guard, not a security authorization boundary.
 [[ -r /proc/self/cgroup ]] || die 'cannot verify the current service cgroup'
 if grep -Fq -- "$unit" /proc/self/cgroup; then
   die 'refusing to restart the service executing the current job'
+fi
+if ! grep -Fq -- "$caller_unit" /proc/self/cgroup; then
+  die "expected caller service $caller_unit not found in current cgroup"
 fi
 /usr/bin/systemctl cat -- "$unit" >/dev/null || die 'systemd unit is absent'
 service_user="$(/usr/bin/systemctl show -p User --value -- "$unit")" || die 'cannot inspect service owner'
