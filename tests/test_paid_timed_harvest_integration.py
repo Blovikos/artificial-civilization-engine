@@ -349,3 +349,144 @@ def test_six_firm_optional_economic_chain_has_twelve_real_bodies_and_owned_recei
                FROM economic_ledger_entries GROUP BY transaction_id"""
         ):
             assert tx["net"] == 0
+
+
+def test_real_harvest_stack_funds_workshop_output_local_sale_and_paid_meal(tmp_path):
+    """Full chain, with initial grain sold to ANOTHER company before harvest.
+
+    Production must consume the newly harvested company-owned source stack,
+    not a free opening grant. Every subsequent sale/eating step has its own
+    authoritative receipt and every minor unit has a balanced journal.
+    """
+    from app.domain.organization import (
+        Organization, OrganizationProductionStatus,
+    )
+    from app.domain.production import ProductionRecipe, ResourceRequirement
+    from app.simulation.enterprise import EnterpriseEngine
+    from app.simulation.autonomous_households import AutonomousHouseholdScheduler
+    from app.simulation.household_market import HouseholdDemandMarket
+
+    (store, world, people, orgs, seller, fac, natural, source,
+     econ, compensation, contract, _) = paid_case(tmp_path, funding=100)
+    customer = next(p for p in people if p.character_id == "customer")
+    customer.body.hunger = 0.75
+    store.save_character(customer)
+    total_money_before = sum(a["balance_minor"] for a in _accounts(store))
+    market = EnterpriseEngine(store)
+
+    # The firm has 20 units of legacy stock from the shared test fixture.
+    # Sell ALL of it through a real purchased enterprise offer so subsequent
+    # production is impossible without a new time-bearing harvest.
+    with store._connect() as c:
+        other_org = Organization.model_validate_json(c.execute(
+            "SELECT organization_json FROM organizations WHERE organization_id<>?",
+            (seller.organization_id,),
+        ).fetchone()["organization_json"])
+        other_facility = c.execute(
+            "SELECT facility_id FROM organization_facilities WHERE organization_id=?",
+            (other_org.organization_id,),
+        ).fetchone()["facility_id"]
+    old_grain = next(s for s in orgs.list_resources(seller.organization_id)
+                     if s.resource_type == "grain")
+    offered = market.post_offer(
+        seller.organization_id, "seller", old_grain.stack_id, 20, 1,
+        world.simulation_time,
+    )
+    market.purchase(
+        offered.offer_id, "buyer", 20, world.simulation_time,
+        "move-opening-grain-to-different-org",
+        other_org.organization_id, other_facility,
+    )
+    assert not [s for s in orgs.list_resources(seller.organization_id)
+                if s.resource_type == "grain"]
+
+    step = _run(store, world, people,
+                _proposal(world, source, seller, fac), compensation)
+    assert step.result.accepted
+    with store._connect() as c:
+        harvest = json.loads(c.execute(
+            "SELECT receipt_json FROM timed_harvest_actions_v1",
+        ).fetchone()["receipt_json"])
+    grain = next(s for s in orgs.list_resources(seller.organization_id)
+                 if s.resource_type == "grain")
+    assert grain.stack_id == harvest["resulting_stack_id"]
+    assert grain.quantity == 2 and grain.inventory_cost_minor is None
+
+    # A real accepted production shift pays the worker again for additional
+    # confirmed work (100 seconds) and converts exactly two harvested kg.
+    recipe = ProductionRecipe(
+        recipe_id="harvested-grain-only", name="Mill verified harvested grain",
+        inputs=[ResourceRequirement(resource_type="grain", quantity=2, unit="kg")],
+        output_resource_type="flour", output_name="Flour",
+        output_quantity=1, output_unit="units", duration_seconds=100,
+        required_facility_type="mill",
+    )
+    order = orgs.start_production(
+        seller.organization_id, "seller", fac.facility_id, recipe,
+        required_labor_seconds=100,
+        idempotency_key="actual-harvested-grain-workshop", occurred_at=world.simulation_time,
+    )
+    worker = next(p for p in people if p.character_id == "buyer")
+    production = SimulationEngine(
+        store, employment_engine=EmploymentEngine(store, econ),
+    ).step(
+        world, worker,
+        proposal=ActionProposal(
+            action_id="work-from-real-harvest", world_id=world.world_id,
+            actor_character_id="buyer", action_type="work",
+            parameters={
+                "contract_id": contract.contract_id, "duration_seconds": 100,
+                "production_order_id": order.order_id,
+            },
+        ),
+        world_characters=people,
+    )
+    assert production.result.accepted
+    assert orgs.get_order(order.order_id).status == OrganizationProductionStatus.COMPLETED
+    assert not [s for s in orgs.list_resources(seller.organization_id)
+                if s.resource_type == "grain"]
+    flour = next(s for s in orgs.list_resources(seller.organization_id)
+                 if s.resource_type == "flour")
+    assert flour.quantity == 1 and flour.unit == "units"
+
+    # The local household voluntarily pays from its own funded wallet;
+    # the market credits this same producing firm's actual treasury.
+    before_customer_cash = econ.get_character_wallet(
+        world.world_id, "customer", "RUB",
+    ).balance_minor
+    listing = market.post_offer(
+        seller.organization_id, "seller", flour.stack_id, 1, 30,
+        world.simulation_time,
+    )
+    purchase = market.purchase(
+        listing.offer_id, "customer", 1,
+        world.simulation_time, "real-harvested-flour-sale",
+    )
+    assert purchase.amount_minor == 30
+    assert econ.get_character_wallet(
+        world.world_id, "customer", "RUB",
+    ).balance_minor == before_customer_cash-30
+    household = AutonomousHouseholdScheduler(store)
+    assert household._request(world.world_id, "customer", 0).owned_paid_flour == 1
+    hunger_before = store.load_character("customer").body.hunger
+    consumed = household.run_morning_paid_meals(
+        world.world_id, 0, world.simulation_time, ["customer"], world=world,
+    )
+    assert consumed == 1
+    assert HouseholdDemandMarket(store).consumed_by_type(world.world_id)["flour:units"] == 1
+    assert store.load_character("customer").body.hunger < hunger_before
+    assert natural.audit_source(source.source_id)["harvested_quantity"] == 2
+    assert natural.audit_source(source.source_id)["closing_quantity"] == 3
+    assert sum(a["balance_minor"] for a in _accounts(store)) == total_money_before
+    with store._connect() as c:
+        assert c.execute(
+            "SELECT COUNT(*) FROM enterprise_purchases WHERE received_stack_id=?",
+            (purchase.received_stack_id,),
+        ).fetchone()[0] == 1
+        assert c.execute(
+            "SELECT COUNT(*) FROM household_food_consumption WHERE buyer_character_id='customer'",
+        ).fetchone()[0] == 1
+        assert all(row["net"] == 0 and row["n"] == 2 for row in c.execute(
+            """SELECT transaction_id,SUM(amount_minor) net,COUNT(*) n
+               FROM economic_ledger_entries GROUP BY transaction_id"""
+        ))
