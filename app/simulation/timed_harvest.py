@@ -79,6 +79,14 @@ class TimedHarvestAuthority(Protocol):
 
 
 @dataclass(frozen=True)
+class TimedHarvestPreconditions:
+    """Immutable complete pre-step snapshots, required even for denied harvests."""
+
+    expected_world_json: str
+    expected_characters: dict[str, str]
+
+
+@dataclass(frozen=True)
 class TimedHarvestCommit:
     """Prepared core transaction envelope, never exposed to a provider."""
 

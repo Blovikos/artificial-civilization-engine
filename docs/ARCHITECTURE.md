@@ -299,7 +299,13 @@ The trusted domain injection computes duration and authorizes local material
 settlement; the ordinary `SimulationEngine.step` advances one shared clock and
 all resident bodies. `SQLiteStore.commit_step` performs source debit, owned
 inventory credit, causal material event, snapshots, private memory and result
-in one optimistic-snapshot-checked SQLite transaction. Existing instant harvest
+in one optimistic-snapshot-checked SQLite transaction. **All new harvest
+attempts, even refused/malformed/missing-authority, require full pre-step
+population and identical in-transaction world/population CAS**; a valid refusal
+retains the ordinary 60-second rejection tick for every resident, whereas
+a stale/partial snapshot aborts it. Accepted domain settlement may include
+the Economist's authorized in-connection payroll without another clock or
+commit. Replay is immutable and read-only. Existing instant harvest
 remains a separate legacy path until Biology/Ecology and Economist supply and
 review a compliant production adapter. This does not introduce concurrency and
 does not depend on PR #88's experimental overlapping sleep.
@@ -308,6 +314,18 @@ does not depend on PR #88's experimental overlapping sleep.
 ### Biology & Ecology: proposed opt-in timed renewable harvest (#97)
 
 The staged Biology adapter (stacked on Core #102; **not yet main**) uses `TimedHarvestAuthority.authorize/settle` to validate finite world sources, preflight body feasibility and transfer harvested stock to organization-owned inventory inside Core's single SQLite step. The legacy `RenewableResourceEngine.harvest()` remains instant; both flows use the same in-connection finite transfer. The scenario must explicitly configure a virtual calendar anchor and per-resource physical parameters. Core owns the clock, action idempotency, global inhabitant progression, final body effects and transaction; Biology does **not** write a second body snapshot or commit time itself. Core has accepted the narrowly typed, trusted `labor_intensity` authorization addition for this stacked adapter. The Biology guard now validates each persisted regeneration checkpoint day (0 through `last_advanced_day`), day-zero no-growth and bounded daily flows, in addition to source conservation. The same guard executes on preflight and in the single settlement transaction so a corrupted aggregate-equivalent day journal cannot mint owned inventory. Generic rejected-action ticks remain a distinct Core behavior. See [the v1 Biology specification](specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md). No payroll, wage contract, health validation claim or automatic regrowth is implied.
+
+Core #114 is now an ancestor of this Biology stacked candidate: all **new**
+harvest requests, including preflight-denied, malformed and missing-authority
+actions, require actor-matching, complete same-world population snapshots.
+The same serialized world and every resident are compared under Core's
+`BEGIN IMMEDIATE` before any committed accepted or refused step. An ordinary
+committed refusal advances **one** normal 60s world tick and all bodies without
+harvest exertion, resource credit or wage; stale/partial/SQL faults abort with
+no persisted effects. Biology's exact ordered regeneration checkpoints and
+indexed SQL-to-JSON harvest receipt identity are checked at preflight and
+again within that one transaction. PR #106 stays Draft pending Economist and
+independent QA; this integration is not part of `main`.
 
 ## Opt-in contractual paid finite-source extraction — Economist #98 (proposed)
 
@@ -353,3 +371,8 @@ guaranteed buyers or survival. See
 The Research #101 physics/rejection-path contract mismatch remains open;
 QA and Architect approval, dual-Python final SHA CI and compatible offline
 evidence are required before merge.
+
+
+### Combined Core/Biology/Economist CAS and payroll boundary (Issue #121; unmerged)
+
+The canonical Core #102 rejected-path CAS fix from #114 now precedes both accepted and denied new timed harvest requests: actor-matching complete population snapshots, full-world and all-resident serialized snapshot equality inside the same `BEGIN IMMEDIATE`, and one ordinary 60s rejection interval only when that precondition is valid. Biology #106 remains responsible for finite source, physical feasibility, canonical indexed-versus-JSON harvest identity, and locked material settlement. Economist's existing worker-specific consent/employment authority and signed 0/20-minor service ledger operate *inside that same settlement* after the physical transfer. No second payroll clock, second harvest transaction, guaranteed supply or private actor state exposure is introduced. Stale/partial/replay/SQL error cannot create a second wage or persistent physical action. This stacked integration requires independent QA #117 before main release.

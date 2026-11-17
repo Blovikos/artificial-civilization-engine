@@ -272,3 +272,30 @@ back the Core action completely. Independent QA must still validate the paid
 harvest stack from Economist #109, including all twelve bodies, same-day
 competing organizations, no second wage, and SQLite fault rollback. Frozen
 Research v1 A0–A5 is unaffected and still requires prospective agreement.
+
+## 9. Core rejected-harvest CAS integration (Issue #121; stacked candidate)
+
+The canonical Core #102 parent has advanced to `5ffb2c5074130446e5a8d697df52428370804440` by integrating
+reviewed Core #114; this is not merged into `main`. All new
+`harvest_renewable` attempts (accepted, denied, invalid/malformed, or
+without injected trusted authority) now require one complete, unique,
+actor-matching, same-world persisted population and a pre-step world
+snapshot. `TimedHarvestPreconditions` are checked for **every new
+attempt** under the same Core `BEGIN IMMEDIATE` before any mutation.
+The authorization/settlement pair remains trusted and does not bypass CAS.
+For accepted actions only, Biology settles the original finite source
+and stack/receipt after revalidating ordered regeneration, exact SQL
+`harvest_id/source_id/organization_id/day` ↔ canonical receipt JSON,
+logical per-organization/day uniqueness and material balance. Existing
+physiology policy and body-effects wiring remain unchanged.
+
+An ordinary valid preflight denial creates exactly one Core normal
+60-second rejection tick for all 12 in the study fixture, but no harvest
+labor intensity, extra harvest interval, owned material or wage. Incomplete
+or stale world/population CAS, settlement failure and changed replay
+raise/rollback with **zero newly persisted** time/body/material/receipt.
+Exact persisted action replay remains immutable and read-only. These rules
+require real actor/world snapshots and do not backfill historic worlds
+or introduce new SQLite schemas. Separate Econ #109 and independent QA
+#117 integration are pending; neither 3.11/3.12 final-head checks nor
+Research v2 approval may be presumed from this note.

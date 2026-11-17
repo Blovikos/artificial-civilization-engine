@@ -365,6 +365,7 @@ class SQLiteStore:
         owned_food: dict | None = None,
         timed_harvest=None,
         harvest_request_identity: str | None = None,
+        harvest_preconditions=None,
     ) -> WorldEvent | None:
         """Atomically persist one completed step, including optional work and payroll.
 
@@ -392,30 +393,48 @@ class SQLiteStore:
             or set(ids) != set(timed_harvest.expected_characters)
         ):
             raise ValueError("Timed harvest settlement and step identities differ.")
+        if harvest_request_identity is not None:
+            if (harvest_preconditions is None
+                    or set(ids) != set(harvest_preconditions.expected_characters)):
+                raise ValueError("Timed harvest requires complete pre-step population snapshots.")
+            if (timed_harvest is not None
+                    and (timed_harvest.expected_world_json != harvest_preconditions.expected_world_json
+                         or timed_harvest.expected_characters != harvest_preconditions.expected_characters)):
+                raise ValueError("Timed harvest settlement and CAS snapshots differ.")
+            if timed_harvest is None and action_result.accepted:
+                raise ValueError("Accepted timed harvest requires authoritative settlement.")
+        elif harvest_preconditions is not None:
+            raise ValueError("Harvest CAS preconditions require a harvest request identity.")
 
         with self._connect() as connection:
-            if timed_harvest is not None:
-                # SQLite writer reservation prevents a competing authoritative
-                # step from slipping between optimistic checks and settlement.
+            if harvest_request_identity is not None:
+                # BOTH accepted and rejected harvest attempts reserve one SQLite
+                # writer and verify the *entire* persisted pre-step population.
+                # A legitimate refusal still spends the ordinary rejection tick.
                 connection.execute("BEGIN IMMEDIATE")
                 saved = connection.execute(
                     "SELECT state_json FROM world_snapshots WHERE world_id=?",
                     (world.world_id,),
                 ).fetchone()
-                if saved is None or saved["state_json"] != timed_harvest.expected_world_json:
+                if (saved is None
+                        or saved["state_json"] != harvest_preconditions.expected_world_json):
                     raise ValueError("World changed after timed-harvest preflight.")
                 saved_characters = connection.execute(
                     "SELECT character_id,state_json FROM character_snapshots WHERE world_id=?",
                     (world.world_id,),
                 ).fetchall()
                 if ({row["character_id"]: row["state_json"] for row in saved_characters}
-                        != timed_harvest.expected_characters):
+                        != harvest_preconditions.expected_characters):
                     raise ValueError("Population changed after timed-harvest preflight.")
                 original = WorldState.model_validate_json(saved["state_json"])
                 from datetime import timedelta
+                duration = (
+                    timed_harvest.authorization.duration_seconds
+                    if timed_harvest is not None else original.tick_duration_seconds
+                )
                 if (world.simulation_tick != original.simulation_tick + 1
                         or world.simulation_time != original.simulation_time + timedelta(
-                            seconds=timed_harvest.authorization.duration_seconds)
+                            seconds=duration)
                         or action_result.completed_at != world.simulation_time):
                     raise ValueError("Timed harvest must advance exactly one shared interval.")
             existing = connection.execute(
