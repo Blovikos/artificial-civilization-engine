@@ -27,7 +27,7 @@ from app.simulation.social import select_location_report
 from app.simulation.memory import MemoryQuery, MemoryRetrievalEngine
 from app.simulation.timed_harvest import (
     TimedHarvestAuthorization, TimedHarvestAuthority, TimedHarvestCommit,
-    TimedHarvestRequest, proposal_identity, attempt_identity,
+    TimedHarvestRequest, TimedHarvestPreconditions, proposal_identity, attempt_identity,
 )
 from pydantic import ValidationError
 
@@ -1083,10 +1083,10 @@ class SimulationEngine:
 
     def _execute_timed_harvest(
         self, world: WorldState, actor: CharacterState,
-        proposal: ActionProposal, world_characters: list[CharacterState] | None,
+        proposal: ActionProposal, preconditions: TimedHarvestPreconditions,
     ) -> ActionExecution:
-        # Retain the ordinary rejected-action/tick semantics on bad proposals;
-        # missing/partial population is an operational error and commits nothing.
+        # Population is validated before any harvest outcome, including malformed
+        # requests and missing authorities. Keep ordinary 60-second refusals.
         if proposal.world_id != world.world_id or proposal.actor_character_id != actor.character_id:
             return self.executor.execute(world, actor, proposal)
         if self.timed_harvest_authority is None:
@@ -1103,13 +1103,6 @@ class SimulationEngine:
                 reason="Invalid typed harvest proposal.",
                 failure_code="invalid_harvest_request",
             ))
-        if world_characters is None:
-            raise ValueError("Timed harvesting requires the complete persisted world population.")
-        population = {person.character_id: person for person in world_characters}
-        if (len(population) != len(world_characters)
-                or actor.character_id not in population
-                or any(person.world_id != world.world_id for person in world_characters)):
-            raise ValueError("Timed harvest population does not match actor and world.")
         try:
             terms = TimedHarvestAuthorization.model_validate(
                 self.timed_harvest_authority.authorize(world, actor, request, self.store)
@@ -1143,10 +1136,8 @@ class SimulationEngine:
                 action_id=proposal.action_id, world_id=world.world_id,
                 actor_id=actor.character_id, request=request,
                 authorization=terms, authority=self.timed_harvest_authority,
-                expected_world_json=world.model_dump_json(),
-                expected_characters={
-                    cid: person.model_dump_json() for cid, person in population.items()
-                },
+                expected_world_json=preconditions.expected_world_json,
+                expected_characters=preconditions.expected_characters,
             ),
         )
 
@@ -1199,6 +1190,28 @@ class SimulationEngine:
                 result=previous_result,
                 events=[],
                 memories=[],
+            )
+
+        harvest_preconditions = None
+        if selected_proposal.action_type == "harvest_renewable":
+            # All NEW attempts, including malformed/missing-authority denials,
+            # must age the complete authoritative world population together.
+            # Exact action-ID replays return above without a fresh population.
+            if world_characters is None:
+                raise ValueError("Timed harvesting requires the complete persisted world population.")
+            population = {person.character_id: person for person in world_characters}
+            if (len(population) != len(world_characters)
+                    or character.character_id not in population
+                    or character.world_id != world.world_id
+                    or any(person.world_id != world.world_id for person in world_characters)):
+                raise ValueError("Timed harvest population does not match actor and world.")
+            if population[character.character_id].model_dump_json() != character.model_dump_json():
+                raise ValueError("Timed harvest actor differs from supplied population snapshot.")
+            harvest_preconditions = TimedHarvestPreconditions(
+                expected_world_json=world.model_dump_json(),
+                expected_characters={
+                    cid: person.model_dump_json() for cid, person in population.items()
+                },
             )
 
         events: list[WorldEvent] = list(goal_events)
@@ -1266,7 +1279,7 @@ class SimulationEngine:
 
         if selected_proposal.action_type == "harvest_renewable":
             execution = self._execute_timed_harvest(
-                working_world, working_character, selected_proposal, world_characters,
+                working_world, working_character, selected_proposal, harvest_preconditions,
             )
         else:
             execution = self.executor.execute(
@@ -1573,6 +1586,7 @@ class SimulationEngine:
             harvest_commit_kwargs["harvest_request_identity"] = attempt_identity(
                 selected_proposal
             )
+            harvest_commit_kwargs["harvest_preconditions"] = harvest_preconditions
         if execution.timed_harvest is not None and result.accepted:
             harvest_commit_kwargs["timed_harvest"] = execution.timed_harvest
         committed_material_event = self.store.commit_step(
