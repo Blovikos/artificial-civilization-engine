@@ -73,7 +73,24 @@ class StrictStudyClock:
                     or proof.get("exclusive_end_utc") != self.end.isoformat()
                     or proof.get("blocked") is not None):
                 raise StudyClockBlocked("untrusted_receipt", "Prior evidence belongs to a different or blocked study.")
-            self.checkpoints = proof["checkpoints"]
+            checkpoints = proof.get("checkpoints")
+            if not isinstance(checkpoints, list) or len(checkpoints) > STUDY_DAYS * 2:
+                raise StudyClockBlocked("untrusted_receipt", "Checkpoint count or structure is invalid.")
+            for index, entry in enumerate(checkpoints):
+                if not isinstance(entry, dict):
+                    raise StudyClockBlocked("untrusted_receipt", "Checkpoint must be a record.")
+                day, phase = divmod(index, 2)
+                frame = entry.get("frame")
+                if (entry.get("day") != day
+                        or entry.get("phase") != ("end" if phase else "start")
+                        or not isinstance(frame, dict)
+                        or frame.get("world_id") != world_id
+                        or frame.get("elapsed_seconds") != (day + phase) * DAY_SECONDS
+                        or frame.get("population_ids") != list(STUDY_RESIDENTS)
+                        or set(frame.get("body_age_days", {})) != set(STUDY_RESIDENTS)
+                        or not isinstance(frame.get("simulation_tick"), int)):
+                    raise StudyClockBlocked("untrusted_receipt", "Observer checkpoint has a gap or invalid population.")
+            self.checkpoints = checkpoints
             if self.checkpoints:
                 last = self.checkpoints[-1]["frame"]
                 if asdict(self.read()) != last:
@@ -222,6 +239,8 @@ class StrictStudyClock:
         frame = self.read(world)
         if frame.elapsed_seconds != STUDY_DAYS * DAY_SECONDS:
             self._block("wrong_horizon", "Persisted clock is not at the exclusive end instant.")
+        if asdict(frame) != self.checkpoints[-1]["frame"]:
+            self._block("checkpoint_reentry_conflict", "Persisted end state differs from final boundary evidence.")
         return {
             "status": "strict_boundary_evidence_complete",
             "start_utc": self.start.isoformat(), "exclusive_end_utc": self.end.isoformat(),
