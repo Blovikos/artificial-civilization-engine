@@ -40,7 +40,7 @@ def test_strict_gate_rejects_unearned_day_and_never_modifies_world_or_bodies(tmp
     assert receipt["blocked"]["code"] == "unearned_physiology"
     assert receipt["certified"] is False
     assert receipt["checkpoints"][0]["frame"]["elapsed_seconds"] == 0
-    assert opening.population_ids == tuple(p.character_id for p in people)
+    assert opening.population_ids == [p.character_id for p in people]
 
 
 def test_cross_day_and_exclusive_final_horizon_refuse_without_writes(tmp_path):
