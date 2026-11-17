@@ -1575,7 +1575,7 @@ class SimulationEngine:
             )
         if execution.timed_harvest is not None and result.accepted:
             harvest_commit_kwargs["timed_harvest"] = execution.timed_harvest
-        self.store.commit_step(
+        committed_material_event = self.store.commit_step(
             world=working_world,
             character=working_character,
             events=events,
@@ -1588,6 +1588,10 @@ class SimulationEngine:
             owned_food=execution.owned_food if result.accepted else None,
             **harvest_commit_kwargs,
         )
+        if committed_material_event is not None:
+            # Core's public step history includes the domain material event,
+            # but only when the shared SQLite settlement has committed.
+            events.append(committed_material_event)
 
         # Publish the committed state to the caller's objects only after commit.
         world.simulation_time = working_world.simulation_time
