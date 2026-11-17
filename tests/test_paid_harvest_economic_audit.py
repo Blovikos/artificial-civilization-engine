@@ -213,3 +213,47 @@ def test_unavailable_source_and_separate_manager_worker_choice_are_not_core_deni
         assert not result.domain_rejected
     assert natural.get_source(source.source_id).available_quantity == 5
     assert economy.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == 0
+
+
+@pytest.mark.parametrize("energy,hunger,available", [
+    (1.0, 0.0, 6),
+    (0.1, 0.0, 6),
+    (1.0, 0.96, 6),
+    (1.0, 0.0, 0),
+])
+def test_default_harvest_policy_is_not_directly_fee_sensitive(
+        energy, hunger, available):
+    """Prospective causal caveat: fee is offered but not consulted by policy."""
+    from app.experiments.paid_timed_harvest import ContractedHarvestOpportunity
+    from app.simulation.individual_economic_agency import NeedsAwareHarvestProvider
+    provider = NeedsAwareHarvestProvider()
+    base = dict(
+        actor_id="resident-006", source_id="local-source",
+        location_id="north", facility_id="north-facility",
+        organization_id="north-firm", resource_type="grain",
+        available_quantity=available, own_local_quantity=0,
+        desired_local_quantity=24, hunger=hunger, energy=energy,
+        initiative=0.8, service_contract_id="contract",
+    )
+    p0 = ContractedHarvestOpportunity(**base, offered_fee_minor=0)
+    p20 = ContractedHarvestOpportunity(**base, offered_fee_minor=20)
+    assert provider.decide(p0) == provider.decide(p20)
+
+
+def test_p0_authorized_with_zero_treasury_without_phantom_cash(tmp_path):
+    (store, world, people, _, seller, facility, natural, source,
+     economy, compensation, contract, _) = paid_case(
+        tmp_path, fee=0, funding=0,
+    )
+    HouseholdDemandMarket(store)
+    EnterpriseEngine(store)
+    prior = economy.get_account(seller.treasury_account_id).balance_minor
+    result = _run(store, world, people,
+                  _proposal(world, source, seller, facility), compensation)
+    assert result.result.accepted
+    assert natural.get_source(source.source_id).available_quantity == 3
+    stages = committed_economic_stages(store, world.world_id)
+    assert stages["committed_grain_units"] == 2
+    assert stages["harvest_wage_minor"] == 0
+    assert stages["harvest_receipts"][0]["transaction_id"] is None
+    assert economy.get_account(seller.treasury_account_id).balance_minor == prior
