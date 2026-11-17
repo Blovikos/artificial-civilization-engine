@@ -9,6 +9,7 @@ completed Core step can transfer finite material and pay a service wage.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pydantic import Field
 
 from app.domain.models import ActionProposal, WorldState
 from app.domain.organization import OrganizationResourceStack
@@ -20,6 +21,16 @@ from app.simulation.individual_economic_agency import (
 )
 from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.timed_renewable_harvest import TimedRenewableHarvestAuthority
+
+
+class ContractedHarvestOpportunity(HarvestOpportunity):
+    """Only the individual sees their own real offered service fee.
+
+    This additive subtype does not change historical instantaneous-harvest
+    requests, which still have no salary terms or actual work contract.
+    """
+    offered_fee_minor: int = Field(ge=0, strict=True)
+    service_contract_id: str
 
 
 @dataclass(frozen=True)
@@ -49,7 +60,7 @@ class VoluntaryPaidHarvestScheduler:
             ),
         )
 
-    def _opportunity(self, *, actor_id, source_id, job, target) -> HarvestOpportunity:
+    def _opportunity(self, *, actor_id, source_id, job, target) -> ContractedHarvestOpportunity:
         actor = self.store.load_character(actor_id)
         if actor is None:
             raise ValueError("Harvest actor has no persistent body.")
@@ -65,7 +76,9 @@ class VoluntaryPaidHarvestScheduler:
         owned = sum(OrganizationResourceStack.model_validate_json(
             row["stack_json"],
         ).quantity for row in stock)
-        return HarvestOpportunity(
+        return ContractedHarvestOpportunity(
+            offered_fee_minor=self.fee_minor,
+            service_contract_id=job.contract_id,
             actor_id=actor_id, source_id=source_id,
             location_id=actor.body.location_id,
             facility_id=job.facility_id, organization_id=job.organization_id,
