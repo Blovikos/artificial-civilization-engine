@@ -1,48 +1,40 @@
-# Endogenous food supply: opt-in physical capacity and paid livelihood v1
+# ACE Endogenous food material and nutrition feasibility v1
 
-**Status:** implementation pending the two-Python CI and measured 30-day worlds. This is not evidence of food security.
+**Status:** implementation under active Python 3.11/3.12 CI and 16-world research. Nothing below guarantees welfare or survival.
 
-## Existing physical constraint
+## Diagnosed necessary conditions
 
-The historical 12-resident/three-company fixture has only two flour enterprises. Each converts two real grain into one flour per actual completed work shift. Six workers and managers participate in this food subeconomy, but at most two new portions per day are producible even under flawless extraction, payroll and market activity. The early-harvest study established true finite extraction while showing that extra grain alone cannot sustain work or meals.
+The old two-mill experiment supplies only two portions per day of possible new food, versus six paid household participants. A larger harvest target activates genuine extraction but cannot resolve the shortage. A first 12-world capacity experiment established a second **physiological impossibility**: the authoritative need engine advances hunger by `0.03/hour × 24 = 0.72/day`, while one paid flour meal provides only `0.55` relief and the meal authority allows at most one such action per person/day. Thus three ordinary two-output mills with six portions/day are *still insufficient*, regardless of stock and wallets. The experiment provided 84–86 genuine paid meals and 42–43 completed work orders to rested actors under renewing ecology, but ceased work before day 21. Every world produced zero late-ten-day work or meals. This is empirical evidence of a physiological bottleneck, **not** of missing ecological receipts.
 
-## Explicit capacity-feasible counterfactual
+## Coherent finite physical alternatives
 
-The opt-in `food_capacity_profile="balanced-mills"` creates three grain/flour enterprises instead of two flour and one ore company. Each firm initially **owns** 20 grain as a finite scenario endowment, and employs its local worker using the existing contract authority. The changed recipe consumes four real grain and produces two real flour per completed paid 100-second work shift. This is an explicit technology/infrastructure scenario, not free food.
+The opt-in `food_capacity_profile` selects one of three authoritative physical worlds:
 
-Each local source holds four initial ecological grain units, has capacity eight and can regenerate between zero and four physical grain per day. A manager must *independently* propose extraction based on a private local 24-grain target, current inventory, energy, hunger and initiative; each completed harvest remains an actual ecological receipt. The source never directly produces flour.
+- `baseline`: historical two flour mills plus one ore enterprise, 2 grain → 1 flour, normal food relief `0.55` and 20-minor verified manager fee, finite 6-unit ecological source capacity, up to 2 grain/day regeneration.
+- `balanced-mills`: three true flour-producing firms, each producing two portions from four grain per verified 100-second work shift. Three finite grain sources each hold four initially and regenerate up to four/day, with eight-unit capacity. Food still relieves `0.55`, so one meal/day is physically *insufficient* to counter the ordinary 0.72 daily hunger accumulation. This is a deliberately negative nutrition control, even with ample material throughput.
+- `dense-meals`: three firms produce **two nourishing portions from six grain**, rather than four. A sold portion of this costlier, more nutrient-dense food grants `0.85` hunger relief when eaten through the same authoritative, time-bearing `eat_owned_flour` action. The higher hunger relief is bound to the trusted physical recipe/scenario, **not a buyer/LLM override**. Each local grain source has 12-unit finite capacity, begins with six, and may physically regenerate up to six/day. This retains roughly equivalent relief per grain (0.85/3 versus 0.55/2), instead of generating nutrition without extra raw material.
 
-Each of the six initial workers/managers receives 100 minor RUB by transfer **from their own organization's finite treasury**; this is a disclosed opening capital allocation rather than new world money. Workers receive the ordinary 100 minor wage only after completing a real paid shift. This particular fixture grants the manager 100 minor as a completed and actually wage-backed service fee; the historical fee remains 20. Firm sales are still voluntary stock-backed local purchases, with an initial 100-minor quote. No market choice or production outcome is forced.
+All nonbaseline facilities begin with the historical finite 20 grain at the same organization, and company wallets finance the six initial 100-minor worker/manager advances. The existing 100-minor verified worker wage and a counterfactual 100-minor manager service payment require genuinely completed, paid work. No new currency is minted. The 100-minor initial flour quote remains a proposal by a manager acting on local public demand and own company stock. A manager's 24-unit **local** buffer requires an actual source and consent; for the dense meal recipe this is four six-grain batches. Work and buying may be declined. All source extraction records and payroll ledger debits remain authoritative.
 
-The default historical simulation and tests preserve their original enterprise composition, 2:1 grain/flour recipe, 20-minor manager fee, ecological capacity six and 0–2 daily regeneration.
+## Causal observables
 
-## Upper-bound feasibility, not a guarantee
+The true physiology-aware upper bound uses the production recipe's grain per portion, the normal 24-hour hunger increase, the committed meal relief, one-meal/day authority, daily potential real production and natural renewal. It records whether one day's **maximum legal nutrition** could even compensate one full day of hunger, before considering agency or market barriers.
 
-Three possible work shifts times two flour each make an upper bound of six daily portions. Six participating company workers/managers could theoretically eat one portion per day. All three grain sources regenerating four units/day together supply 12 grain per day, the same as three genuine four-grain production recipes. The finite initial resources provide a start buffer.
+A 16-world study crosses seeds 77 and 88, initial rested/fatigued state, and four configurations:
 
-The observer reports the upper bound **separately** from actual harvests, wages, completed production, local offered stock, paid purchases, meals, severe hunger and the last ten days. This is only a physical production ceiling: independent decisions, absence, energy loss, purchase order, affordability and the shared care clock can prevent it from being reached. One meal per person per day is not necessarily physiologically sufficient in the present abstract body model.
+1. Historical scarce economy with real anticipatory harvest and workers-first paid retail.
+2. Three ordinary two-output flour producers with four-grain real recipes and four grain/day per source: sufficient portion count, **insufficient nutritional relief**.
+3. Two-output nutrient-dense mills consuming six grain, with ecological renewal disabled: negative resource control.
+4. The **same** dense-meal technology, pay, households and initial inventory with six grain/day per source regenerated: true nutrition-and-material feasibility test.
 
-## Study
+The third/fourth contrast isolates actual ecological renewal. The earlier contrasts are coherent **multi-variable scenarios**, not independent single-factor inference. Every world publishes actual raw receipts, completed work, signed company money bridges, paid purchase receipts, personally consumed portions, severe hunger, and last-ten-day viability.
 
-```bash
-python -m app.experiments.livelihood_capacity_study --output livelihood-results --days 30
-```
+## Remaining limitations
 
-The 12-world study crosses seed 77/88, initial rested/fatigued workers and managers, and three conditions:
+- `RenewableResourceEngine.harvest` remains an atomic finite-source inventory operation, **not a time-bearing labor action**. Therefore this experiment is not yet a complete physically timed agricultural economy.
+- Six managers/workers are tracked food buyers; the other six of the twelve residents are outside the paid-food cycle. Full-population nutrition has not been demonstrated.
+- A nutrient-dense ration's 0.85 relief is an explicit hypothetical food-quality parameter, not a medically validated diet or proof of permanent health.
+- Firms can pursue at most one order and one harvest from each source per day; care actions remain serial and time-bearing. Even the potentially sufficient world may collapse through voluntary choices, slow recovery, lack of cash, production decisions or competition.
+- No general equilibrium, global market access, forced labor, free public food, preordained social development or LLM dependency is introduced.
 
-1. Historical two-mill scarcity with anticipatory harvest and workers-first retail.
-2. Balanced three-mill production with real opening cash, but **zero** daily ecological renewal.
-3. The same balanced production/cash setup with four-grain daily regeneration per ecological source.
-
-The second-to-third contrast isolates genuine resource renewal. The first-to-second contrast deliberately changes multiple explicit initial conditions and therefore is **not** a single-variable causal attribution. Each world retains authoritative production/purchase/meal and inventory/ledger audits. The report includes anonymized daily outcomes, physiological work refusals and true source receipts.
-
-## Exposed remaining limitations
-
-- The current `RenewableResourceEngine.harvest` is an atomic resource transfer and **does not consume individual labor or shared virtual time**. Farm-labor opportunity costing remains a separate implementation requirement, and this experiment must not be characterized as a complete agricultural economy.
-- Three firms employ six actors. Six additional residents exist in the world but are not part of the paid-food demand notices; a fully supported 12-person food cycle is **not** demonstrated.
-- Each company proposes at most one production order per virtual day; source harvest is once per day. This is a configured capacity possibility, not an equilibrium.
-- The shared virtual-time care scheduler remains serial. No free sleep, market settlement or food action is introduced.
-- No success is scripted. A perfectly feasible ecology can still collapse because actors refuse, become hungry or lack wages.
-- No production profitability, endogenous technological evolution or demographic sufficiency is assumed.
-
-**Acceptance:** Python 3.11 and 3.12 Actions must complete successfully, and all 12 actual 30-day worlds must produce invariant-safe outcomes before any claims. If all worlds still collapse, the recorded next binding gate, not cosmetic price changes, defines the follow-up.
+**Acceptance:** full offline Python 3.11/3.12 Actions must succeed and all 16 actual 30-day worlds must finish with audited money/materials. A claimed improvement in late-period survival requires measured work and paid meals in the last ten days, not just a feasible upper bound.
