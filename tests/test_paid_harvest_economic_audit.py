@@ -1,0 +1,167 @@
+"""Issue #131: only fee differs, and only Core-committed receipts count.
+
+Small offline fixtures, not Research v3 outcome worlds. Production/retail is
+observed rather than presumed from potential capacity.
+"""
+import json
+
+import pytest
+
+from app.experiments.paid_harvest_economic_audit import (
+    compare_fee_arms, committed_economic_stages,
+)
+from app.experiments.renewable_economy import renewable_trial
+from app.simulation.enterprise import EnterpriseEngine
+from app.simulation.household_market import HouseholdDemandMarket
+from app.simulation.renewable_resources import RenewableResourceEngine
+from test_paid_timed_harvest_integration import paid_case, _proposal, _run
+
+
+def _study(tmp_path, fee, invitations=12, regeneration=0):
+    return renewable_trial(
+        output=tmp_path, seed=77, days=2,
+        adaptive=True, regeneration_per_day=regeneration,
+        individual_households=True, individual_work_and_harvest=True,
+        harvest_reserve_batches=4, coordinated_labor_market=True,
+        firm_cash_discipline=True, individual_recovery=True,
+        sequential_care=True, paid_morning_care=True,
+        paid_food_world_time=True, finite_community_food=True,
+        community_meals_per_location=0, food_capacity_profile="dense-meals",
+        opening_wallet_minor=100, opening_flour_per_mill=0,
+        study_food_invites=invitations, timed_harvest_fee_minor=fee,
+    )
+
+
+@pytest.mark.parametrize("invitations", [6, 12])
+def test_only_fee_changes_before_first_offer_and_observer_is_reproducible(
+        tmp_path, invitations):
+    p0 = _study(tmp_path / "p0", 0, invitations)
+    p20 = _study(tmp_path / "p20", 20, invitations)
+    a = p0["pre_offer_matching"]
+    b = p20["pre_offer_matching"]
+    assert compare_fee_arms(a, b)["matched"]
+    assert len(a["matching"]["residents"]) == 12
+    assert len(a["matching"]["jobs"]) == 6
+    assert len(a["matching"]["invited_buyers"]) == invitations
+    assert len(a["raw_references"]) == 6
+    assert all(j["contract"]["status"] == "active" for j in a["matching"]["jobs"])
+    assert all(j["source"]["opening"] == 6 for j in a["matching"]["jobs"])
+    assert all(j["source"]["available"] == 6 for j in a["matching"]["jobs"])
+    assert all(j["treasury_minor"] == 2300 for j in a["matching"]["jobs"])
+    assert all(p["wallet_minor"] == 100 for p in a["matching"]["residents"])
+    assert json.loads((tmp_path / "p0" / "paid-harvest-pre-offer.json").read_text()) == a
+    for report in (p0, p20):
+        stages = report["harvest_committed_economic_stages"]
+        assert stages["schema"] == "ace.paid_harvest_committed_stages.v1"
+        assert stages["committed_harvests"] == len(stages["harvest_receipts"])
+        assert stages["completed_production_orders"] == len(stages["production_receipts"])
+        assert stages["paid_personal_flour_purchases"] == len(stages["purchase_receipts"])
+        assert stages["bought_and_consumed_flour_meals"] == len(stages["meal_receipts"])
+        assert stages["harvest_wage_minor"] == (
+            sum(r["fee_minor"] for r in stages["harvest_receipts"])
+        )
+    assert all(r["fee_minor"] == 0
+               for r in p0["harvest_committed_economic_stages"]["harvest_receipts"])
+    assert all(r["fee_minor"] == 20
+               for r in p20["harvest_committed_economic_stages"]["harvest_receipts"])
+
+
+def test_matcher_rejects_any_extra_experimental_difference(tmp_path):
+    p0 = _study(tmp_path / "p0", 0)
+    p20 = _study(tmp_path / "p20", 20)
+    a = p0["pre_offer_matching"]
+    b = json.loads(json.dumps(p20["pre_offer_matching"]))
+    b["matching"]["jobs"][0]["treasury_minor"] -= 1
+    with pytest.raises(AssertionError, match="beyond harvest fee"):
+        compare_fee_arms(a, b)
+    b = json.loads(json.dumps(p20["pre_offer_matching"]))
+    b["matching"]["invited_buyers"] = b["matching"]["invited_buyers"][:-1]
+    with pytest.raises(AssertionError, match="beyond harvest fee"):
+        compare_fee_arms(a, b)
+
+
+@pytest.mark.parametrize("fee", [0, 20])
+@pytest.mark.parametrize("quantity", [1, 2])
+def test_actual_q1_q2_worker_consent_material_and_optional_signed_wage(
+        tmp_path, fee, quantity):
+    (store, world, people, _, seller, facility, natural, source,
+     economy, compensation, contract, offer) = paid_case(tmp_path, fee=fee)
+    HouseholdDemandMarket(store)
+    EnterpriseEngine(store)
+    action = _proposal(world, source, seller, facility, quantity=quantity)
+    before = economy.get_account(seller.treasury_account_id).balance_minor
+    result = _run(store, world, people, action, compensation)
+    assert result.result.accepted
+    observed = committed_economic_stages(store, world.world_id)
+    assert observed["offers_persisted"] == 1
+    assert observed["accepted_agreements"] == 1
+    assert observed["committed_harvests"] == 1
+    assert observed["committed_grain_units"] == quantity
+    assert observed["harvest_wage_minor"] == fee
+    assert observed["harvest_receipts"][0]["worker_id"] == "buyer"
+    assert observed["harvest_receipts"][0]["agreement_id"] == offer.agreement_id
+    assert economy.get_account(seller.treasury_account_id).balance_minor == before - fee
+    assert economy.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == fee
+    again = committed_economic_stages(store, world.world_id)
+    assert again == observed  # read only and replay-safe
+
+
+@pytest.mark.parametrize("fee", [0, 20])
+def test_q6_is_real_bounded_source_and_action_not_theoretical_capacity(tmp_path, fee):
+    (store, world, people, _, seller, facility, natural, old,
+     economy, compensation, contract, _) = paid_case(tmp_path, fee=fee)
+    source = natural.create_source(
+        world.world_id, "town", "grain", "kg",
+        capacity=6, initial_quantity=6, regeneration_per_day=0,
+    )
+    natural.advance_day(source.source_id, 0, world.simulation_time)
+    offer = compensation.offer(
+        organization_id=seller.organization_id, source_id=source.source_id,
+        facility_id=facility.facility_id, manager_id="seller", worker_id="buyer",
+        employment_contract_id=contract.contract_id, fee_minor=fee,
+        occurred_at=world.simulation_time,
+    )
+    compensation.accept(offer.agreement_id, "buyer", world.simulation_time)
+    HouseholdDemandMarket(store)
+    EnterpriseEngine(store)
+    result = _run(store, world, people, _proposal(
+        world, source, seller, facility, quantity=6, action_id="real-q6",
+    ), compensation)
+    assert result.result.accepted
+    observed = committed_economic_stages(store, world.world_id)
+    assert observed["committed_grain_units"] == 6
+    assert observed["harvest_wage_minor"] == fee
+    assert natural.get_source(source.source_id).available_quantity == 0
+
+
+def test_absent_worker_consent_and_zero_or_19_minor_do_not_create_payroll(tmp_path):
+    for funds, consent in ((19, True), (0, True), (100, False)):
+        case = tmp_path / f"funds-{funds}-consent-{consent}"
+        (store, world, people, _, seller, facility, natural, source,
+         economy, compensation, _, _) = paid_case(
+            case, fee=20, funding=funds, consent=consent,
+        )
+        HouseholdDemandMarket(store)
+        EnterpriseEngine(store)
+        outcome = _run(store, world, people,
+                       _proposal(world, source, seller, facility), compensation)
+        assert not outcome.result.accepted
+        stages = committed_economic_stages(store, world.world_id)
+        assert stages["committed_harvests"] == 0
+        assert stages["harvest_wage_minor"] == 0
+        assert stages["committed_grain_units"] == 0
+        assert natural.get_source(source.source_id).available_quantity == 5
+
+
+def test_observer_fails_closed_on_forged_wage_journal(tmp_path):
+    (store, world, people, _, seller, facility, _, source,
+     _, compensation, _, _) = paid_case(tmp_path, fee=20)
+    HouseholdDemandMarket(store)
+    EnterpriseEngine(store)
+    assert _run(store, world, people,
+                _proposal(world, source, seller, facility), compensation).result.accepted
+    with store._connect() as c:
+        c.execute("""UPDATE economic_ledger_entries SET amount_minor=19
+                     WHERE amount_minor=-20""")
+    with pytest.raises(AssertionError, match="employer -20"):
+        committed_economic_stages(store, world.world_id)
