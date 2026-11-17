@@ -45,6 +45,7 @@ from app.simulation.local_vacancy_response import LocalVacancyResponse
 from app.simulation.economy import EconomicEngine
 from app.simulation.employment import EmploymentEngine
 from app.experiments.paid_timed_harvest import VoluntaryPaidHarvestScheduler
+from app.experiments.strict_study_clock import StrictStudyClock
 from app.domain.models import PhysicalConditionState
 from app.simulation.paid_work_commitment import PaidWorkCommitment
 from app.simulation.livelihood_planning import PrivateLivelihoodPlanner
@@ -110,7 +111,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     enterprise_provider=None,
                     resident_provider=None,
                     firm_cash_discipline: bool=False,
-                    firm_crisis_management: bool=False):
+                    firm_crisis_management: bool=False,
+                    strict_persisted_clock: bool=False):
+    if type(strict_persisted_clock) is not bool or (strict_persisted_clock and (
+            days != 30 or timed_harvest_fee_minor is None)):
+        raise ValueError("Strict persisted-clock mode requires a thirty-day paid timed-harvest study.")
     if (type(firm_crisis_management) is not bool or
             (firm_crisis_management and not firm_cash_discipline)):
         raise ValueError("Autonomous crisis policy requires opt-in firm cash discipline.")
@@ -551,6 +556,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     public_opening=dict(opened["public_provisions_remaining"])
     public_previous=dict(public_opening)
     initial_material=_material_inventory(store,world.world_id)
+    strict_clock = (
+        StrictStudyClock(store,world.world_id,evidence_path=output/"strict-clock-audit.json")
+        if strict_persisted_clock else None
+    )
     start=world.simulation_time
     daily=[]
     experience=(ResidentExperienceEngine(store)
@@ -561,6 +570,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     for day in range(days):
         voluntary_departures=0
         scheduled=start+timedelta(days=day)
+        if strict_clock is not None:
+            # No world.simulation_time = scheduled in the research gate.
+            # A missing interval is a study BLOCKED, not a free calendar tick.
+            strict_clock.checkpoint(day, "start", world)
         if world.simulation_time<scheduled:
             world.simulation_time=scheduled
             store.save_world(world)
@@ -615,6 +628,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 if actual_day != day:
                     skipped_extraction += 1
                     continue
+                if strict_clock is not None:
+                    # Conservative maximum q=6 x 600 s, before any service offer.
+                    # This is a read-only study gate, not an alternative authority.
+                    strict_clock.preflight_seconds(day, 3600, world)
                 attempt = paid_timed_harvest.run(
                     world, job, source_id, day,
                     desired_local_quantity=job.recipe.inputs[0].quantity*harvest_reserve_batches,
@@ -1013,6 +1030,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "fulfilled_revenue_minor":bought.spent_minor+(early_market_purchases.spent_minor if early_market_purchases else 0),
                       "unfulfilled_household_orders":bought.unfulfilled,
                       "new_offers":offers,"need_updates":needs})
+        if strict_clock is not None:
+            strict_clock.checkpoint(day, "end", world)
+    strict_certificate = strict_clock.certify(world) if strict_clock is not None else None
     access_summary=summarize_access_days(daily)
     final=audit(store,world.world_id)
     source_audits=[natural.audit_source(sid) for _,sid in sources]
@@ -1055,6 +1075,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     report={
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
+        "strict_persisted_clock": strict_certificate,
         "food_capacity_profile":food_capacity_profile,
         "study_food_invites":study_food_invites,
         "timed_harvest_fee_minor":timed_harvest_fee_minor,
@@ -1161,6 +1182,9 @@ def main():
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--seed",type=int,default=77)
     parser.add_argument("--days",type=int,default=30)
+    parser.add_argument("--strict-persisted-clock",action="store_true",
+                        help="Fail closed unless all 30 persisted UTC day windows are real")
+    parser.add_argument("--timed-harvest-fee-minor",type=int,choices=(0,20))
     parser.add_argument("--adaptive",action="store_true")
     parser.add_argument("--enterprise-provider",choices=("deterministic","routerai"),default="deterministic")
     parser.add_argument("--resident-provider",choices=("deterministic","routerai"),default="deterministic")
@@ -1255,7 +1279,9 @@ def main():
         community_meals_per_location=args.community_meals_per_location,
         coordinated_labor_market=args.coordinated_labor_market,
         workforce_departure_day=args.workforce_departure_day,
-        study_food_invites=args.study_food_invites)
+        study_food_invites=args.study_food_invites,
+        timed_harvest_fee_minor=args.timed_harvest_fee_minor,
+        strict_persisted_clock=args.strict_persisted_clock)
     print(json.dumps({"seed":report["seed"],"days":report["days"],
         "paid_orders":sum(d["paid_orders"] for d in report["daily"]),
         "work_completed":sum(d["work_completed"] for d in report["daily"]),
