@@ -126,4 +126,11 @@ instant until Bio and Economist approve a real in-transaction adapter.
 Review [v1 contract](specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md),
 [ADR 0004](decisions/0004-atomic-time-bearing-harvest-gateway.md), and
 [Issue #95](https://github.com/Blovikos/artificial-civilization-engine/issues/95).
-Do not count this gateway as evidence of sustainable community food supply.
+The subsequent Core rejected-path CAS hardening (Issue #95) requires the
+complete persisted population even for malformed or denied new harvests and
+checks both outcomes under the same SQLite writer lock. The existing 60-second
+ordinary refusal remains; stale/partial population aborts without advancing
+world time. Biology #106 and Economist #109 remain independently owned,
+stacked integration dependencies; independent QA #111 and final-SHA CI are
+required. Do not count this gateway as evidence of sustainable community food
+supply.
