@@ -132,3 +132,19 @@ Do not count this gateway as evidence of sustainable community food supply.
 ### Pending integration: finite time-bearing renewable extraction (Issue #97)
 
 A stacked, opt-in Biology adapter is under review against [Core gateway #102](https://github.com/Blovikos/artificial-civilization-engine/pull/102). The causal target is a finite local source debited into an authorized organization-owned stack while every resident experiences one shared virtual interval and the actor pays configured energy/fatigue costs. It includes no mandatory harvest, no wages, no auto-refresh, and rejects overnight actions until the daily regeneration contract is agreed. See [Biology design](specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md). This is **pending PR review and CI**, not an implemented capability in main or an evidence of ecological sustainability. Economist #98 owns any later paid participation.
+
+
+### Issue #98: contractual harvest and twelve-person food chain — integration review
+
+A new **stacked, unmerged** Economist integration candidate builds on Core
+#102 and Biology #106 and carries the six-firm H6/H12 fixture from #105.
+It adds independently consented employee extraction, actual time/body cost,
+firm-owned grain, source-correlated cash settlement (0/20 minor units),
+preserved manager no-self-wage restrictions and existing paid flour
+production/retail/household mechanics. The existing three-firm and
+instant manager paths remain default. Acceptance requires exact-head
+Python 3.11+3.12 fast/full CI, QA/Lead review and an appropriately
+controlled offline study. **Research #101's preregistered exact
+3600-second/0.10-energy arm and UTC horizon are not yet implemented by
+the Bio time-per-unit policy; the engineering toggle is not confirmatory.**
+No guaranteed continuation or food security is implied.
