@@ -2,18 +2,24 @@
 
 ## Dedicated runner routing
 
-ACE uses two Ubuntu self-hosted runner label sets. The ordinary VPS
-`[self-hosted, linux, x64, ace-vps]` runs **both the focused checks and the
-full Python 3.11 / 3.12 pytest matrix**. The High CPU runner
-`[self-hosted, linux, x64, ace-heavy]` is reserved for costly offline
-research, not ordinary full test jobs. Physical runner names may differ from
-the labels after reinstall.
+**Migration target (not yet accepted):** one 16-vCPU / 32-GiB / 120-GB NVMe
+Ubuntu VPS with three separate ACE CI runner registrations. **Two** share
+`[self-hosted, linux, x64, ace-vps]` for focused and full Python 3.11/3.12
+tests. **One** has `[self-hosted, linux, x64, ace-heavy]` for offline research.
+The independent `ace-infrastructure` repo has an additional repository-scoped
+`ace-ops` management runner under user `aceops`: four listeners on the
+physical host, only three eligible for ACE CI.
 
-Each Python matrix uses `max-parallel: 1`. As the same VPS runner handles
-both jobs, they naturally queue without oversubscribing that host; full pytest
-uses two xdist workers rather than four on the ordinary VPS. Full CI on
-both Python versions remains required to merge code, and documentation-only
-PRs still skip both self-hosted matrices.
+Each ordinary Python matrix uses `max-parallel: 2`, and both
+`paid-food-fast` and full `test` use pytest-xdist `-n 4 --dist loadfile`.
+Only two ordinary runner registrations are eligible, so the two separate
+matrices cannot collectively occupy more than two ordinary runner processes.
+Each registration runs one Actions job at a time. Heavy workload parallelism
+targets **up to six independent processes when the research protocol permits**
+(no blanket `pytest -n 6` and no parallel writes to one SQLite DB).
+This 4/4/6 allocation is the agreed baseline; only measured resource
+contention justifies revising it. Green Online badges alone do not establish
+successful parallel execution.
 
 Legacy Windows PowerShell setup and Git-for-Windows PATH steps have been
 removed. Every relevant workflow runs ordinary Ubuntu `bash`, uses
@@ -54,7 +60,7 @@ The opening flour pull-request study and household reserve study run seeds
 directory and SQLite databases. The job requires both processes to exit successfully. The opening flour workflow's manual seed selection
 still runs the selected seed. Pytest worker limits remain four per job.
 
-On the 4-vCPU High CPU runner, a 30-day household reserve benchmark took
+Historical benchmark on a prior 4-vCPU High CPU runner (not a measurement on the new VPS): a 30-day household reserve benchmark took
 123 seconds serially and 67 seconds concurrently. The two concurrent
 Python processes each peaked at about 63 MiB RSS. The comparison excludes
 job setup and artifact upload. [Benchmark](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43931287894).
@@ -81,3 +87,51 @@ This is capacity routing, not a registration operation: a `paid-food-fast`
 job completing on `ace-vps` proves the existing label works, but a newly
 queued full job only proves correct scheduling once GitHub assigns it to
 that Linux VPS and the actual matrix completes successfully.
+
+
+## Three-CI-runner cutover acceptance (pending)
+
+1. Coordinate an idle maintenance window after the current economics work.
+   Preserve PRs and experiment reports; no mass research or paid LLM runs.
+   Confirm `nproc`, `free -h`, `lsblk`, `df -h` and actual NVMe capacity
+   after the hosting upgrade instead of assuming the advertised specification.
+2. At repository Settings → Actions → Runners (or an authorized admin
+   `gh api repos/Blovikos/artificial-civilization-engine/actions/runners`),
+   record three current runner IDs, names, complete labels, online/busy flags.
+   Two distinct registrations must have custom `ace-vps`; the third must have
+   `ace-heavy` (all keep built-in `self-hosted,linux,x64`). Never use the user
+   laptop or an unlabeled self-hosted fallback.
+3. Confirm separate systemd units, runner credentials, roots, `_work` and
+   `_temp` directories for all three. Each concurrently running world must
+   have independent SQLite DB, output directory, and temp tree. Do not change
+   seed 77/88, actor ordering, rules, or world state to enable concurrency.
+4. Preserve `Blovikos/ace-infrastructure` management isolation: its `ace-ops`
+   is a distinct repo-scoped service under `aceops`, not available to ordinary
+   ACE PRs. The root-owned `ace-ops-controller` and restricted sudoers
+   authorize **only** existing `restart perviy` and `restart vtoroy` targets.
+   The new third CI runner **must not** acquire restart permissions without
+   a separately reviewed security change; management of that service initially
+   remains manual. Do not grant `runner` sudo, generic root commands, or
+   credentials access.
+5. Observe an actual three-job overlap: **two** ordinary jobs assigned
+   simultaneously to **different ace-vps runner IDs**, plus **one** heavy
+   offline job on ace-heavy. Collect run/job IDs, SHA, host, start/finish times,
+   Python versions, aggregate CPU, peak RSS/RAM, swap/OOM, storage I/O pressure,
+   SQLite busy/lock errors, and workflow timings. Compare equal workloads in
+   serial and overlap; record the result before claiming improved throughput.
+   Use `vmstat 1`, `iostat -xz 1` when present, `free -h`, `df -h`,
+   systemd resource counters, and authorized OOM diagnostics.
+6. Require completed **success** on the final SHA for both Python 3.11/3.12
+   `paid-food-fast` and full `test`. A queued/in-progress/cancelled/skipped
+   job is not success. Capture each assigned runner ID and Actions job URL.
+7. Run the already deployed **owner-gated, main-only, manually dispatched**
+   VPS Operator inspection and verify its unchanged `aceops` boundary.
+   Historical successful `restart-perviy` is not proof of the third runner.
+   Do not modify operator sudoers as part of ordinary CI scaling.
+
+The existing `change-scope` job uses a minimal GitHub-hosted classifier;
+**no ACE Python tests or studies are moved to hosted runners**. Docs-only
+Python matrix skipping, narrowly scoped study paths, pip cache, and PR-only
+supersession cancellation stay unchanged. Acceptance remains open until the
+actual runner IDs, three-way overlap, resource readings and final-SHA CI
+evidence are documented.
