@@ -509,7 +509,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     paired_pre_offer = (
         matched_pre_offer_manifest(
             store, world, jobs, sources, invited_food_buyers,
-            fee_minor=timed_harvest_fee_minor,
+            fee_minor=timed_harvest_fee_minor, planned_days=days,
+            harvest_reserve_batches=harvest_reserve_batches,
         ) if timed_harvest_fee_minor is not None else None
     )
     if paired_pre_offer is not None:
