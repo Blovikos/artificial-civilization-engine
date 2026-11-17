@@ -774,3 +774,28 @@ PR-head focused/full 3.11/3.12 CI and relevant regressions must still be verifie
 ## Pending Biology & Ecology integration — Issue #97 (stacked draft)
 
 As of 2026-11-17, `main` remained `0895e27e346f5dba24d6e6648c0d40b73ed1ee64` when Biology began Issue #97. Core PR #102 (unmerged at integration start, head `63195823fe34a0240f736b49e989584bca05223e`) adds `TimedHarvestAuthority.authorize/settle`, serial shared-world time, and atomic step settlement. Biology has proposed an opt-in real finite source adapter in an explicitly stacked branch, including an in-connection reusable material transfer, scenario-persisted duration and physical gates, trusted exertion routed through Core's existing body-effects path, a virtual-day anchor, and negative/rollback/replay tests. **This text records proposed code in an open review branch, not merged implementation, accepted inter-domain contracts or final successful CI.** Core must review the additive exertion field; Economist #98 must confirm paid-worker rights and financial semantics; Research #96 must provide offline matched evidence. [Design](docs/specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md); [Core contract](docs/specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md).
+
+
+### Issue #98: draft time-bearing contractual worker-harvest integration (2026-11-17)
+
+A separate Economist branch stacked on Biology #106 (itself on Core #102)
+implements a review candidate, distinct from preparatory H6/H12 #105.
+The previous manager-only instantaneous extraction remains unchanged.
+An explicit manager service offer and independent nonmanager worker
+acceptance bind existing active employment, membership, local facility
+and source, with no permission for managers to pay themselves. Core's
+existing action/transaction advances the whole population clock,
+debits finite ecology, credits only real organization-owned grain,
+and writes a correlated event and immutable service receipt; an
+optional P1 fee debits true treasury and credits worker wallet through
+two balanced ledger entries within that transaction. P0 deliberately
+pays zero. Negative checks cover no consent, liquidity, wrong rights,
+rollback after both material and payroll, and replay after restart.
+
+The six-firm fixture is opt-in; all 12 wallets/people remain real and
+H12 offers all 12 local paid food opportunities, with no fabricated
+meals or cash. Engineering-only body parameters remain a blocker to
+the frozen Research #101 treatment; **no A0–A5 outcomes or sustained
+economy are claimed**. This stage is awaiting final exact-SHA CI,
+independent QA #99, Lead #93 and Bio/Core contract signoff, and an
+approved Research prospective amendment if necessary. No merge.
