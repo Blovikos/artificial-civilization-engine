@@ -333,3 +333,23 @@ limits and unused offers remain legitimate failed paths. Earlier legacy
 instant manager harvest remains opt-out and unpaid. Cross-domain changes
 and Research #101 physics require owner acceptance; this is not
 production rollout or approved preregistered A0–A5.
+
+### Draft #98 economic service provenance after QA #111 (unmerged)
+
+The opt-in paid time-bearing harvest has distinct manager offer and
+nonmanager-worker acceptance backed by employment/membership, co-located
+organization/source/facility, and a real employer treasury. Biology #106 owns
+finite-source receipt-index audits on both instant and timed paths; Economist
+#98 additionally joins each accepted service to its physical `harvest_id`,
+action, accepted agreement, stock ownership and double-entry wage transaction,
+including replayed and historical same-firm/day service records. Core #102 owns
+the single serial world clock, full population persistence and transactional
+rollback; neither Biology nor Economist creates an independent action clock.
+
+This stacked draft keeps the preexisting grain→workshop→local
+sale→household purchase→time-bearing paid eating chain intact, with no
+guaranteed buyers or survival. See
+`docs/specifications/PAID_HARVEST_ECONOMIC_HANDOFF_V1.md`.
+The Research #101 physics/rejection-path contract mismatch remains open;
+QA and Architect approval, dual-Python final SHA CI and compatible offline
+evidence are required before merge.
