@@ -123,6 +123,20 @@ def test_restart_receipt_reentry_and_missing_observer_receipt_fail_closed(tmp_pa
     _code(failed, "receipt_gap")
 
 
+def test_restarted_observer_rejects_forged_day_receipt(tmp_path):
+    store, world, _, _ = _case(tmp_path)
+    path = tmp_path / "evidence.json"
+    StrictStudyClock(store, world.world_id, evidence_path=path).checkpoint(
+        0, "start", world,
+    )
+    receipt = json.loads(path.read_text())
+    receipt["checkpoints"][0]["day"] = 29
+    path.write_text(json.dumps(receipt))
+    with pytest.raises(StudyClockBlocked) as failed:
+        StrictStudyClock(store, world.world_id, evidence_path=path)
+    _code(failed, "untrusted_receipt")
+
+
 def test_engine_commit_and_exact_duplicate_leave_12_persisted_bodies_and_clock_consistent(tmp_path):
     store, world, people, authority = _case(tmp_path)
     gate = StrictStudyClock(store, world.world_id)
