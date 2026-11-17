@@ -1,0 +1,117 @@
+"""Core-owned, opt-in transactional interface for voluntary timed extraction.
+
+No ecology, body-readiness, production, or wage coefficients live here.
+The trusted domain adapter owns authorization and material settlement; a
+policy/LLM can only submit a TimedHarvestRequest via ActionProposal.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+
+from pydantic import Field
+
+from app.domain.models import ACEModel, CharacterState, WorldState
+from app.persistence.sqlite_store import SQLiteStore
+
+
+class TimedHarvestRequest(ACEModel):
+    """Version 1 proposal payload; duration is deliberately NOT proposal-owned."""
+
+    source_id: str = Field(min_length=1)
+    organization_id: str = Field(min_length=1)
+    facility_id: str = Field(min_length=1)
+    local_day: int = Field(ge=0, strict=True)
+    quantity: int = Field(gt=0, strict=True)
+
+
+class TimedHarvestAuthorization(ACEModel):
+    """Trusted biology/authority answer; no implicit or default elapsed time."""
+
+    duration_seconds: int = Field(gt=0, strict=True)
+
+
+class TimedHarvestReceipt(ACEModel):
+    """Material evidence supplied by the trusted domain transaction."""
+
+    action_id: str = Field(min_length=1)
+    harvest_id: str = Field(min_length=1)
+    world_id: str = Field(min_length=1)
+    actor_id: str = Field(min_length=1)
+    source_id: str = Field(min_length=1)
+    organization_id: str = Field(min_length=1)
+    facility_id: str = Field(min_length=1)
+    local_day: int = Field(ge=0, strict=True)
+    quantity: int = Field(gt=0, strict=True)
+    resulting_stack_id: str = Field(min_length=1)
+
+
+class TimedHarvestAuthority(Protocol):
+    """Trusted adapter, NOT a resident decision provider.
+
+    authorize performs non-mutating preflight, including body availability,
+    local rights and domain-defined duration. settle REVALIDATES those rules
+    under BEGIN IMMEDIATE and applies finite source debit and owned inventory
+    credit using the supplied connection. It must not commit/rollback itself.
+    """
+
+    def authorize(
+        self, world: WorldState, actor: CharacterState,
+        request: TimedHarvestRequest, store: SQLiteStore,
+    ) -> TimedHarvestAuthorization: ...
+
+    def settle(
+        self, connection: sqlite3.Connection, world: WorldState,
+        actor: CharacterState, request: TimedHarvestRequest,
+        authorization: TimedHarvestAuthorization, completed_at: datetime,
+        action_id: str,
+    ) -> TimedHarvestReceipt: ...
+
+
+@dataclass(frozen=True)
+class TimedHarvestCommit:
+    """Prepared core transaction envelope, never exposed to a provider."""
+
+    action_id: str
+    world_id: str
+    actor_id: str
+    request: TimedHarvestRequest
+    authorization: TimedHarvestAuthorization
+    authority: TimedHarvestAuthority
+    expected_world_json: str
+    expected_characters: dict[str, str]
+
+    def settle(
+        self, connection: sqlite3.Connection, world: WorldState,
+        actor: CharacterState, completed_at: datetime,
+    ) -> TimedHarvestReceipt:
+        receipt = TimedHarvestReceipt.model_validate(self.authority.settle(
+            connection, world, actor, self.request, self.authorization,
+            completed_at, self.action_id,
+        ))
+        expected = {
+            "action_id": self.action_id,
+            "world_id": self.world_id,
+            "actor_id": self.actor_id,
+            "source_id": self.request.source_id,
+            "organization_id": self.request.organization_id,
+            "facility_id": self.request.facility_id,
+            "local_day": self.request.local_day,
+            "quantity": self.request.quantity,
+        }
+        if any(getattr(receipt, key) != value for key, value in expected.items()):
+            raise ValueError("Timed harvest receipt disagrees with committed proposal.")
+        return receipt
+
+
+def proposal_identity(world_id: str, actor_id: str, request: TimedHarvestRequest) -> str:
+    """Canonical replay identity, independent of rationale or JSON key order."""
+    return json.dumps({
+        "api": "ace.timed_harvest.v1",
+        "world_id": world_id,
+        "actor_id": actor_id,
+        "request": request.model_dump(mode="json"),
+    }, sort_keys=True, separators=(",", ":"))
