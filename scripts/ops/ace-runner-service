@@ -10,22 +10,45 @@ case "$2" in
   ace-vps|ace-heavy) role="$2" ;;
   *) die 'unrecognized role' ;;
 esac
+
 directory=/etc/ace-runner-ops
-config="$directory/$role.unit"
-for path in "$directory" "$config"; do
+check_path() {
+  local path="$1" kind="$2" owner mode
   [[ -e "$path" && ! -L "$path" ]] || die "missing or symlinked path: $path"
   owner="$(stat -c '%u' -- "$path")"
   mode="$(stat -c '%a' -- "$path")"
   [[ "$owner" == 0 ]] || die "not root-owned: $path"
   (( (8#$mode & 022) == 0 )) || die "group/other-writable: $path"
-done
-[[ -f "$config" ]] || die 'unit mapping must be a regular file'
-IFS= read -r unit < "$config" || die 'empty unit mapping'
-[[ "$unit" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || die 'invalid runner unit name'
-# Reject self-restart when systemd places this job under the target service cgroup.
-if [[ -r /proc/self/cgroup ]] && grep -Fq -- "$unit" /proc/self/cgroup; then
+  case "$kind" in
+    directory) [[ -d "$path" ]] || die "not a directory: $path" ;;
+    file) [[ -f "$path" ]] || die "not a regular file: $path" ;;
+    *) die 'invalid internal path type' ;;
+  esac
+}
+check_path "$directory" directory
+
+read_mapping() {
+  local file="$directory/$1.unit"
+  local -a entries=()
+  check_path "$file" file
+  mapfile -t entries < "$file" || die "could not read: $file"
+  [[ "${#entries[@]}" -eq 1 ]] || die "mapping must contain exactly one line: $file"
+  [[ "${entries[0]}" =~ ^actions\\.runner\\.[A-Za-z0-9_.@-]+\\.service$ ]] || die "invalid runner unit name: $file"
+  printf '%s\n' "${entries[0]}"
+}
+
+vps_unit="$(read_mapping ace-vps)"
+heavy_unit="$(read_mapping ace-heavy)"
+[[ "$vps_unit" != "$heavy_unit" ]] || die 'both roles map to the same systemd unit'
+if [[ "$role" == ace-vps ]]; then unit="$vps_unit"; else unit="$heavy_unit"; fi
+
+# Refuse a known self-restart; this guard is not an authorization boundary.
+[[ -r /proc/self/cgroup ]] || die 'cannot verify the current service cgroup'
+if grep -Fq -- "$unit" /proc/self/cgroup; then
   die 'refusing to restart the service executing the current job'
 fi
 /usr/bin/systemctl cat -- "$unit" >/dev/null || die 'systemd unit is absent'
-printf 'Restarting systemd unit %s for role %s\n' "$unit" "$role"
+service_user="$(/usr/bin/systemctl show -p User --value -- "$unit")" || die 'cannot inspect service owner'
+[[ -n "$service_user" && "$service_user" != root ]] || die 'refusing to restart a root service'
+printf 'Restarting %s (non-root service user: %s) for role %s\n' "$unit" "$service_user" "$role"
 /usr/bin/systemctl restart -- "$unit"
