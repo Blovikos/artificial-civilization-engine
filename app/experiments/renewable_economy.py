@@ -44,6 +44,8 @@ from app.simulation.manager_service_pay import VerifiedManagerServicePay
 from app.simulation.local_vacancy_response import LocalVacancyResponse
 from app.simulation.economy import EconomicEngine
 from app.simulation.employment import EmploymentEngine
+from app.experiments.paid_timed_harvest import VoluntaryPaidHarvestScheduler
+from app.domain.models import PhysicalConditionState
 from app.simulation.paid_work_commitment import PaidWorkCommitment
 from app.simulation.livelihood_planning import PrivateLivelihoodPlanner
 from app.simulation.local_adaptive_economy import (
@@ -79,6 +81,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     harvest_reserve_batches: int=1,
                     food_capacity_profile: str='baseline',
                     study_food_invites: int | None=None,
+                    timed_harvest_fee_minor: int | None=None,
                     recovery_order: str='sorted',
                     enforce_attendance: bool=False, individual_recovery: bool=False,
                     initial_fatigue: bool=False, finite_community_food: bool=False,
@@ -223,6 +226,20 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     dense_meals = food_capacity_profile == 'dense-meals'
     balanced_mills = food_capacity_profile != 'baseline'
     # A new six-firm fixture for #96/#98: invitation only, not automatic buying.
+    # A separate opt-in engineering path enables the reviewed Core/Bio gateway.
+    # Do NOT interpret these arms as Research #101: time/body physics and
+    # initial physical-condition profiles require prospective amendment.
+    if timed_harvest_fee_minor is not None and (
+        type(timed_harvest_fee_minor) is not int
+        or timed_harvest_fee_minor not in (0, 20)
+        or study_food_invites is None
+        or harvest_reserve_batches != 4
+        or not individual_work_and_harvest
+    ):
+        raise ValueError(
+            "Paid timed harvest needs the H6/H12 six-firm fixture, "
+            "four-batch local buffer and an explicit 0/20 service fee."
+        )
     # Existing three-firm historical experiments remain byte-for-byte equivalent
     # in their default configuration. This still uses *instant/unpaid* harvest.
     if study_food_invites is not None and (
@@ -320,6 +337,29 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     jobs=seed_workplaces(store,world,people,organizations,
         all_flour=balanced_mills,flour_batch_output=2 if balanced_mills else 1,
         grain_per_flour=3 if dense_meals else 2)
+    if timed_harvest_fee_minor is not None:
+        # An explicit experimental physical starting profile is needed by Bio
+        # #106. This is a fixture change versus Research #101's frozen design,
+        # NOT a silently approved preregistered treatment.
+        for person in people:
+            person.body.weight_kg = 70.0
+            person.body.physical_condition = PhysicalConditionState(
+                skeletal_muscle_mass_kg=25.0, fat_mass_kg=15.0,
+                strength_capacity=0.5, endurance_capacity=0.5,
+            )
+            store.save_character(person)
+        world.properties["timed_harvest_epoch_utc_v1"] = (
+            world.simulation_time.isoformat()
+        )
+        world.properties["timed_harvest_physics_v1"] = {
+            "grain|units": {
+                "seconds_per_unit": 600, "max_duration_seconds": 3600,
+                "labor_intensity": 0.5, "minimum_health": 0.3,
+                "minimum_energy": 0.1, "maximum_hunger": 0.9,
+                "maximum_thirst": 0.9, "maximum_acute_fatigue": 0.9,
+            },
+        }
+        store.save_world(world)
     if study_food_invites is None:
         invited_food_buyers = {cid for job in jobs
                                for cid in (job.manager_id, job.worker_id)}
@@ -437,7 +477,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     natural=RenewableResourceEngine(store)
     own_harvest=(IndividualHarvestScheduler(
         store,provider=resident_provider,audit=harvest_feasibility_audit,
-    ) if individual_work_and_harvest else None)
+    ) if individual_work_and_harvest and timed_harvest_fee_minor is None else None)
+    paid_timed_harvest = (
+        VoluntaryPaidHarvestScheduler(
+            store, fee_minor=timed_harvest_fee_minor, provider=resident_provider,
+        ) if timed_harvest_fee_minor is not None else None
+    )
     sources=[]
     with store._connect() as c:
         for job in jobs:
@@ -549,7 +594,37 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         already_elapsed=min(86400,int((world.simulation_time-care_started_at).total_seconds()))
         regenerated=harvested=0
         skipped_extraction=0
+        harvest_wages_minor=harvest_actions=harvest_worker_refusals=0
         for job,source_id in sources:
+            # Actual virtual-day checkpoint for opt-in time-bearing actions.
+            # The old instantaneous fixture retains its original day cadence.
+            if paid_timed_harvest is not None:
+                actual_day = int((world.simulation_time-start).total_seconds()//86400)
+                if actual_day > day:
+                    # Keep sequential ecological checkpoints; never invent time
+                    # or treat a skipped scenario day as a completed action.
+                    prior_day = natural.get_source(source_id).last_advanced_day
+                    for checkpoint_day in range(prior_day+1, actual_day+1):
+                        regenerated += natural.advance_day(
+                            source_id, checkpoint_day, world.simulation_time,
+                        )
+                elif actual_day == day:
+                    regenerated += natural.advance_day(
+                        source_id, day, world.simulation_time,
+                    )
+                if actual_day != day:
+                    skipped_extraction += 1
+                    continue
+                attempt = paid_timed_harvest.run(
+                    world, job, source_id, day,
+                    desired_local_quantity=job.recipe.inputs[0].quantity*harvest_reserve_batches,
+                )
+                harvested += attempt.harvested
+                harvest_wages_minor += attempt.wage_minor
+                harvest_actions += int(attempt.accepted)
+                harvest_worker_refusals += int(attempt.worker_declined)
+                skipped_extraction += int(not attempt.accepted)
+                continue
             regenerated+=natural.advance_day(source_id,day,world.simulation_time)
             amount=2
             if own_harvest is not None:
@@ -579,6 +654,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 harvested+=receipt.quantity
             else:
                 skipped_extraction+=1
+        if paid_timed_harvest is not None:
+            # Core already charged every resident for elapsed harvest intervals.
+            # Prevent the daily checkpoint from charging that same time twice.
+            already_elapsed=min(86400,int((world.simulation_time-care_started_at).total_seconds()))
         needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time,
             already_elapsed_seconds=already_elapsed)
         # Eat individually purchased, locally retained food only after the
@@ -854,6 +933,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 (world.world_id, day),
             ).fetchone()["n"])
         daily.append({"day":day+1,"renewed":regenerated,"harvested":harvested,
+                       "timed_harvest_actions":harvest_actions,
+                       "harvest_wages_paid_minor":harvest_wages_minor,
+                       "harvest_worker_refusals":harvest_worker_refusals,
                       "invited_food_buyers":len(invited_food_buyers),
                       "observed_residents":len(closing_population),
                       "severe_hunger_residents_12":sum(
@@ -975,6 +1057,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "seed":seed,"days":days,"adaptive":adaptive,
         "food_capacity_profile":food_capacity_profile,
         "study_food_invites":study_food_invites,
+        "timed_harvest_fee_minor":timed_harvest_fee_minor,
+        "timed_harvest_research_status":(
+            "engineering_only_pending_biology_research_protocol_signoff"
+            if timed_harvest_fee_minor is not None else None
+        ),
         "invited_paid_food_buyers":len(invited_food_buyers),
         "resident_population":12,
         "food_livelihood_bounds":food_livelihood_bounds,
