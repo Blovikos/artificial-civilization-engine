@@ -41,6 +41,10 @@ class HarvestDayOutcome:
     manager_declined: bool = False
     worker_declined: bool = False
     domain_rejected: bool = False
+    schedule_denied: bool = False
+    source_unavailable: bool = False
+    offered: bool = False
+    worker_accepted: bool = False
 
 
 class VoluntaryPaidHarvestScheduler:
@@ -101,7 +105,9 @@ class VoluntaryPaidHarvestScheduler:
             raise ValueError("Local buffer must be a positive bounded target.")
         source = self.nature.get_source(source_id)
         if source.last_advanced_day != local_day:
-            return HarvestDayOutcome(domain_rejected=True)
+            return HarvestDayOutcome(schedule_denied=True)
+        if source.available_quantity == 0:
+            return HarvestDayOutcome(source_unavailable=True)
         manager = self._opportunity(
             actor_id=job.manager_id, source_id=source_id, job=job,
             target=desired_local_quantity,
@@ -127,7 +133,7 @@ class VoluntaryPaidHarvestScheduler:
             worker.available_quantity, 6,
         )
         if quantity <= 0:
-            return HarvestDayOutcome(worker_declined=True)
+            return HarvestDayOutcome(worker_declined=True, offered=True)
         # This accepted service agreement is distinct from the resident's
         # production employment; neither is fabricated by the harvest proposal.
         self.compensation.accept(
@@ -153,7 +159,8 @@ class VoluntaryPaidHarvestScheduler:
             world, actor, proposal=proposal, world_characters=people,
         )
         if not step.result.accepted:
-            return HarvestDayOutcome(domain_rejected=True)
+            return HarvestDayOutcome(domain_rejected=True, offered=True,
+                                     worker_accepted=True)
         # Observe only committed actual economic receipts; no intent is an outcome.
         with self.store._connect() as c:
             receipt = c.execute(
@@ -169,5 +176,6 @@ class VoluntaryPaidHarvestScheduler:
         if receipt is None or material is None:
             raise AssertionError("Committed harvest is missing material or service receipt.")
         return HarvestDayOutcome(
-            accepted=True, harvested=quantity, wage_minor=receipt["amount_minor"],
+            accepted=True, offered=True, worker_accepted=True,
+            harvested=quantity, wage_minor=receipt["amount_minor"],
         )
