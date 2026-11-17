@@ -115,3 +115,15 @@ A new [specification](specifications/ENDOGENOUS_FOOD_LIVELIHOOD_CAPACITY_V1.md) 
 
 
 **Measured partial result (2026-11-17).** The [completed 16-world material/nutrition study](experiments/ANALYSIS_ENDOGENOUS_FOOD_CAPACITY_30DAY.md) shows that three merely higher-throughput mills still fail to feed actors long term: daily hunger rises 0.72 but the one allowed ordinary meal relieves just 0.55. Explicit nutrient-dense real grain (three grain per 0.85-relief portion) plus a replenishing finite ecological source yields actual day-30 work and paid meals in both initially rested seeds, with 10/13 late-ten work and 20/28 late-ten meals. This is the first fixture in this series with real continued food production at day 30, **not** a healthy community: severe hunger remains 108/86 of 180 person-days, and all initially fatigued worlds still fail. Next integrate true time-bearing agricultural labor and test what prevents the six-portion theoretical capacity from becoming continuous real local food access. Full Python 3.11/3.12 CI remains a separate gate.
+
+
+**Core gateway stage for real agricultural time (Issue #95, 2026-11-17).**
+An opt-in, fail-closed time-bearing harvest action contract is now proposed
+and implemented at the shared clock/atomic-SQL boundary. No ecological
+duration, body readiness, wage or harvest yield has been guessed. A fake-domain
+integration exercises the contract; production resource extraction remains
+instant until Bio and Economist approve a real in-transaction adapter.
+Review [v1 contract](specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md),
+[ADR 0004](decisions/0004-atomic-time-bearing-harvest-gateway.md), and
+[Issue #95](https://github.com/Blovikos/artificial-civilization-engine/issues/95).
+Do not count this gateway as evidence of sustainable community food supply.
