@@ -240,3 +240,35 @@ by this patch.
   measures before causal interpretation.
 - **Lead Architect:** decide whether and how to handle harvest crossing
   virtual-day boundaries and checkpoints; v1 deliberately refuses it.
+
+## 8. QA #111 harvest-index integrity P2 (2026-11-17)
+
+A distinct fault injection modified only the indexed
+`renewable_harvests.day` from 0 to 999. The immutable-style `harvest_json`,
+physical debit and aggregate harvested quantities remained unchanged. Before
+this correction, the SQL same-firm/source/day uniqueness lookup missed the
+original claim, while the material balance summed the unaffected JSON and
+accepted a second authorized harvest. A paid worker would also receive a
+second wage under the integrated Economist callback.
+
+The Biology receipt validator now checks **each persisted receipt's**
+`harvest_id`, `source_id`, `organization_id` and `day` columns against
+the corresponding `RenewableHarvest` JSON; validates receipt world and source,
+nonnegative day no later than `last_advanced_day`, and logical
+source/organization/day uniqueness. Invalid JSON fails closed. Both canonical
+receipt identity and opening + bounded regeneration - extracted = closing
+material conservation are necessary. The shared validator runs during
+timed authorize, under Core's existing `BEGIN IMMEDIATE` at settle, during
+legacy extraction and replay, and in `audit_source`. A corrupt indexed
+source reassignment also fails balance reconciliation for the original source.
+The SQL unique index remains an additional defense, not a replacement for
+the provenance check.
+
+No new schema, backfill, money generation, world clock, compensation logic,
+scientific parameters or Core transaction was added. Historical valid JSON
+receipts remain readable unchanged. A preflight refusal retains Core's ordinary
+rejected-action tick (not free absolute time); a settlement exception rolls
+back the Core action completely. Independent QA must still validate the paid
+harvest stack from Economist #109, including all twelve bodies, same-day
+competing organizations, no second wage, and SQLite fault rollback. Frozen
+Research v1 A0–A5 is unaffected and still requires prospective agreement.
