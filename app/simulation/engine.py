@@ -1130,6 +1130,8 @@ class SimulationEngine:
                 "source_id": request.source_id, "organization_id": request.organization_id,
                 "facility_id": request.facility_id, "local_day": request.local_day,
                 "quantity": request.quantity, "duration_seconds": terms.duration_seconds,
+                **({"labor_intensity": terms.labor_intensity}
+                   if terms.labor_intensity is not None else {}),
             },
         )
         return ActionExecution(
