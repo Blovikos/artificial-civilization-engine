@@ -258,3 +258,39 @@ right for employees to take any firm's resources.
    regression, cross-domain rights and restart/rollback before merge.
    Neither `defaulted` nor a zero known-material-cost figure implies
    bankruptcy or profit; no viability/equilibrium claim is made.
+
+## QA #111 P2: economic linkage and fail-closed historical receipts (2026-11-17)
+
+This is a **draft** engineering amendment to Economist #98, stacked on the
+author-owned Biology #106 receipt-index fix at `cd2fe6a` and Core #102
+`63195823`. Biology owns the canonical physical
+`_verified_harvest_receipts`: every material receipt's stored
+`harvest_id/source_id/organization_id/day` must agree with immutable JSON;
+the check applies to instant manager extraction, timed preflight, locked settle,
+and source audit. Economist **does not** redefine finite-source physics.
+
+The separately accepted paid **or zero-fee worker service** validates prior
+service receipts for *all workers* on the same company/source before a new
+action: `action_id`, `harvest_id`, `agreement_id`, world, employer, worker,
+SQL/JSON harvest identity and any signed double-entry wage journal must agree.
+A forged index day does not reopen the previous same-firm/day economic claim.
+Settlement rechecks real owned-stack row/JSON, source type, quantity, location,
+company, material action and `natural_resource.harvested` event before any
+payroll receipt can be accepted. The same Core `BEGIN IMMEDIATE` rolls back
+wages, source, stack, event, action result, clock and population on failure.
+
+New service JSON receipts carry additive
+`employment_contract_id`, `employer_account_id`,
+`worker_account_id`, `currency`, `harvest_event_id`,
+`debit_entry_id` and `credit_entry_id`. Older v1 receipt JSON remains
+parseable with unknown optional fields; missing accounting history is **not**
+silently reconstructed. For P1 exactly two real signed entries (-20/+20) bind
+one transaction; for P0 no transaction or entries are created. The fee remains
+a **scenario treatment**, not a universal wage law. The manager cannot
+authorize their own paid service. No new cash/source issuance, alternate
+clock, or guaranteed production/retail sale is introduced.
+
+Remaining hard gates: independent QA #99 rerun of unweakened tests, completed
+fast/full pytest on Python 3.11 and 3.12 at the **final SHA**, owner and Lead
+approval, and Research #101 prospective A5/T1 amendment before any
+confirmatory A0–A5/sustainability claims.
