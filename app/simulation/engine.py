@@ -27,7 +27,7 @@ from app.simulation.social import select_location_report
 from app.simulation.memory import MemoryQuery, MemoryRetrievalEngine
 from app.simulation.timed_harvest import (
     TimedHarvestAuthorization, TimedHarvestAuthority, TimedHarvestCommit,
-    TimedHarvestRequest, proposal_identity,
+    TimedHarvestRequest, proposal_identity, attempt_identity,
 )
 from pydantic import ValidationError
 
@@ -1178,13 +1178,19 @@ class SimulationEngine:
         # again or writing duplicate events and memories.
         previous_result = self.store.get_action_result(selected_proposal.action_id)
         if previous_result is not None:
-            if selected_proposal.action_type == "harvest_renewable" and previous_result.accepted:
-                request = TimedHarvestRequest.model_validate(selected_proposal.parameters)
-                self.store.assert_timed_harvest_replay(
-                    selected_proposal.action_id,
-                    proposal_identity(selected_proposal.world_id,
-                                      selected_proposal.actor_character_id, request),
-                )
+            recorded_harvest = self.store.get_timed_harvest_attempt_identity(
+                selected_proposal.action_id
+            )
+            if recorded_harvest is not None or selected_proposal.action_type == "harvest_renewable":
+                if recorded_harvest != attempt_identity(selected_proposal):
+                    raise ValueError("Replayed harvest action changed actor, world, type or parameters.")
+                if previous_result.accepted:
+                    request = TimedHarvestRequest.model_validate(selected_proposal.parameters)
+                    self.store.assert_timed_harvest_replay(
+                        selected_proposal.action_id,
+                        proposal_identity(selected_proposal.world_id,
+                                          selected_proposal.actor_character_id, request),
+                    )
             return SimulationStep(
                 observation=observation,
                 proposal=selected_proposal,
@@ -1558,6 +1564,10 @@ class SimulationEngine:
             work_break=execution.work_break if result.accepted else None,
             owned_food=execution.owned_food if result.accepted else None,
             timed_harvest=execution.timed_harvest if result.accepted else None,
+            harvest_request_identity=(
+                attempt_identity(selected_proposal)
+                if selected_proposal.action_type == "harvest_renewable" else None
+            ),
         )
 
         # Publish the committed state to the caller's objects only after commit.
