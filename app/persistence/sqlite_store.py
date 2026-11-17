@@ -397,15 +397,15 @@ class SQLiteStore:
                     f"Action {action_result.action_id} has already been committed."
                 )
 
-            self._upsert_world(connection, world)
-            self._upsert_character(connection, character)
-            for additional in additional_characters:
-                self._upsert_character(connection, additional)
-
             if timed_harvest is not None:
+                # The trusted domain sees the committed PRE-action world and body.
+                # Material and ownership writes occur inside this very transaction.
                 from app.simulation.timed_harvest import proposal_identity
+                old_actor = CharacterState.model_validate_json(
+                    timed_harvest.expected_characters[character.character_id]
+                )
                 receipt = timed_harvest.settle(
-                    connection, world, character, action_result.completed_at,
+                    connection, original, old_actor, action_result.completed_at,
                 )
                 connection.execute("""
                     INSERT INTO timed_harvest_actions_v1
@@ -419,6 +419,11 @@ class SQLiteStore:
                     timed_harvest.authorization.duration_seconds,
                     receipt.model_dump_json(),
                 ))
+
+            self._upsert_world(connection, world)
+            self._upsert_character(connection, character)
+            for additional in additional_characters:
+                self._upsert_character(connection, additional)
 
             if owned_food is not None:
                 # One atomic transaction spans all body clocks, world time,
