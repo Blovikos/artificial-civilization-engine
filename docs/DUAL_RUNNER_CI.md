@@ -96,36 +96,54 @@ job completing on `ace-vps` proves the existing label works, but a newly
 queued full job only proves correct scheduling once GitHub assigns it to
 that Linux VPS and the actual matrix completes successfully.
 
-## Issue #94 — verified assignments and unresolved host audit (2026-11-17)
+## Issue #94 — historical routing evidence, current host pending (2026-11-17)
 
 Source revision: [`0895e27e`](https://github.com/Blovikos/artificial-civilization-engine/commit/0895e27e346f5dba24d6e6648c0d40b73ed1ee64).
-The GitHub Actions job API confirms these **assigned-runner records**, not
-present-time online status or physical host capacity:
+**Operator update:** the previous hosting subscription expired and the former
+VPS stopped; two self-hosted runner processes have since been installed on a
+**new** 8-vCPU / 16-GiB VPS. Do **not** attempt to restore the old host.
+
+The job API confirms the following **historical pre-migration assignments**.
+It does not identify the new registrations, their labels, or whether they
+are currently online. Do not use historical IDs or successes as evidence
+that the new VPS is working:
 
 | Runner ID | Runner name | Job labels | Role |
 | --- | --- | --- | --- |
 | 24 | `vpslowperf` | `self-hosted, linux, x64, ace-vps` | Fast and full tests |
 | 25 | `vdshhighcpuperf` | `self-hosted, linux, x64, ace-heavy` | Offline studies |
 
-Both belong to runner group `Default`. [PR test run 43995704066](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43995704066)
+Both historical registrations belonged to runner group `Default`. [PR test run 43995704066](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43995704066)
 completed four successful jobs: focused 38 passing tests on each Python
 version, full 590 on each. Its full Python 3.11 job ran 01:28:18–01:30:20
 UTC on runner 24. [Offline run 43995703883](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43995703883)
 completed on runner 25 during 01:28:32–01:30:25 UTC: the roles **overlapped**
-in real execution. Job logs name different machines, `msk-1-vm-7q4o` and
-`msk-1-vm-av0v`. This discrepancy requires a hosting-panel or on-host check
-before asserting they share one physical VPS; distinct guest names alone do
-not settle physical placement.
+in real **historical** execution. Job logs name different machines,
+`msk-1-vm-7q4o` and `msk-1-vm-av0v`; these old hostnames do not establish
+anything about the new VPS. Confirm both current runner services and their
+own work/temp directories on the new host.
 
-**Post-merge main is not green.** At the same `0895e27e` SHA,
+**The historical post-merge main check is not green.** At `0895e27e`,
 [main run 43996470091](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43996470091)
 has focused Python 3.11 success, full Python 3.11 failure after exactly
 ten minutes, full Python 3.12 cancelled, and focused Python 3.12 queued.
 The failed job stopped reporting while `Run tests` was active; the job
 log endpoint did not provide a terminal pytest traceback. An interrupted
-runner or lost heartbeat is **a hypothesis**, not confirmed root cause.
-Do not treat a successful earlier PR run as success of this main run.
-Do not rerun expensive jobs or restart services blindly.
+runner or lost heartbeat was previously a hypothesis. The operator
+subsequently identified **expiration of the old hosting** as the reason
+the former runners stopped. This older run cannot diagnose the new VPS.
+Do not treat the successful historical PR or stopped historical main run
+as a new-host acceptance check, and do not restart the old server.
+
+**Latest available Actions runs on the new review window are docs-only**:
+[44022180951](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022180951)
+and [44022468295](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022468295).
+Their cheap GitHub-hosted diff classifiers succeeded, but both self-hosted
+Python matrices were correctly `skipped`. These runs do not probe the new
+registration or measure capacity. Current online/offline registration is
+**unverified**, because the available GitHub connector cannot access the
+administrative runner-list endpoint. No self-hosted smoke or paid workload
+has been dispatched for this audit.
 
 ### Read-only verification on the VPS / GitHub
 
@@ -148,16 +166,19 @@ ps -eo pid,comm,pcpu,pmem,rss --sort=-pcpu | head -n 20
 
 Confirm from the hosting control plane whether both service processes
 are on **one host**, and that they use distinct work/temp directories.
-Inspect the appropriate service logs for the 01:34–01:44 UTC failure
-without publishing tokens or private data. If an `ace-vps` service is
-offline, diagnose heartbeat, CPU/memory pressure, OOM, disk, network
-and permissions **before** any restart. Only then rerun/reinspect the
-failed main checks; require all four Python job conclusions to be
-`success`, not queued, cancelled or skipped.
+Inspect **new host** services and their journals, and do not conflate
+these with the former host's 01:34–01:44 UTC interruption. Never publish
+tokens or private data. If either runner is offline, diagnose heartbeat,
+CPU/memory pressure, OOM, disk, network and permissions **before** any
+restart. Once new registration, labels and healthy service processes
+are confirmed, use a small trusted self-hosted probe on each label,
+then verify all four Python jobs complete with `success` on a current
+candidate SHA; `queued`, `cancelled`, and `skipped` are not acceptance.
 
 ### Scheduling and risk decision
 
-Keep one `ace-vps` and one `ace-heavy` registration with disjoint
+Recommended assignment, **subject to verification on the new host**:
+keep one `ace-vps` and one `ace-heavy` registration with disjoint
 custom labels. Existing PR-specific `concurrency` cancels superseded
 work of the *same workflow and PR*; it must not cancel independent PRs
 or manual research. Research workflows have narrow code-path triggers.
