@@ -16,6 +16,7 @@ from test_enterprise_operations import scenario
 
 
 def _case(tmp_path, *, initial=5, renewal=2, configure=True):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (store, world, now, chars, _, _, _, orgs, seller, buyer,
      sfac, bfac, _, _) = scenario(tmp_path)
     person = chars[0]  # seller is founder of seller organization
