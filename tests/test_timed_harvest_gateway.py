@@ -327,3 +327,47 @@ def test_save_reload_continue_and_incompatible_duration_fail_closed(tmp_path):
     assert not rejected.result.accepted
     assert rejected.result.failure_code == "harvest_preflight_rejected"
     assert _amounts(store) == (1, 3, 2, 3)
+
+
+def test_missing_authority_and_unavailable_local_actor_fail_closed(tmp_path):
+    store, world, people, authority = _setup(tmp_path)
+    missing = SimulationEngine(store).step(
+        world, people[0], _proposal(), world_characters=people,
+    )
+    assert not missing.result.accepted
+    assert missing.result.failure_code == "harvest_authority_missing"
+    assert _amounts(store) == (4, 0, 0, 1)
+
+    people[0].body.location_id = "town"
+    store.save_character(people[0])
+    denied = SimulationEngine(store, timed_harvest_authority=authority).step(
+        world, people[0], _proposal(action_id="harvest-2"), world_characters=people,
+    )
+    assert not denied.result.accepted
+    assert denied.result.failure_code == "harvest_preflight_rejected"
+    assert _amounts(store) == (4, 0, 0, 2)
+
+
+@pytest.mark.parametrize("bad_parameters", [False, True])
+def test_private_policy_rationale_is_not_in_events_memories_or_replay_ledger(tmp_path, bad_parameters):
+    store, world, people, authority = _setup(tmp_path)
+    proposal = _proposal()
+    proposal.rationale = "PRIVATE_POLICY_REASONING_CANARY"
+    if bad_parameters:
+        proposal.parameters["model_private_trace"] = "PRIVATE_POLICY_REASONING_CANARY"
+    step = SimulationEngine(store, timed_harvest_authority=authority).step(
+        world, people[0], proposal, world_characters=people,
+    )
+    assert step.result.accepted != bad_parameters
+    with store._connect() as c:
+        all_persisted = "\\n".join(
+            row[0] for table, column in (
+                ("world_events", "event_json"),
+                ("character_memories", "memory_json"),
+                ("timed_harvest_requests_v1", "request_fingerprint"),
+            ) for row in c.execute(f"SELECT {column} FROM {table}")
+        )
+    assert "PRIVATE_POLICY_REASONING_CANARY" not in all_persisted
+    digest = store.get_timed_harvest_attempt_identity("harvest-1")
+    assert len(digest) == 64
+    assert digest.isascii()
