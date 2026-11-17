@@ -14,7 +14,7 @@ from typing import Protocol
 
 from pydantic import Field
 
-from app.domain.models import ACEModel, CharacterState, WorldState
+from app.domain.models import ACEModel, ActionProposal, CharacterState, WorldState
 from app.persistence.sqlite_store import SQLiteStore
 
 
@@ -47,6 +47,7 @@ class TimedHarvestReceipt(ACEModel):
     local_day: int = Field(ge=0, strict=True)
     quantity: int = Field(gt=0, strict=True)
     resulting_stack_id: str = Field(min_length=1)
+    harvest_event_id: str = Field(min_length=1)
 
 
 class TimedHarvestAuthority(Protocol):
@@ -114,4 +115,14 @@ def proposal_identity(world_id: str, actor_id: str, request: TimedHarvestRequest
         "world_id": world_id,
         "actor_id": actor_id,
         "request": request.model_dump(mode="json"),
+    }, sort_keys=True, separators=(",", ":"))
+
+def attempt_identity(proposal: ActionProposal) -> str:
+    """Replay envelope for accepted AND rejected extraction proposals."""
+    return json.dumps({
+        "api": "ace.timed_harvest.attempt.v1",
+        "world_id": proposal.world_id,
+        "actor_id": proposal.actor_character_id,
+        "action_type": proposal.action_type,
+        "parameters": proposal.model_dump(mode="json")["parameters"],
     }, sort_keys=True, separators=(",", ":"))
