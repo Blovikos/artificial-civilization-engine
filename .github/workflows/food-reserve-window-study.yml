@@ -4,10 +4,7 @@ on:
   pull_request:
     paths:
       - 'app/experiments/food_reserve_window_study.py'
-      - 'app/experiments/prework_paid_food_study.py'
-      - 'app/experiments/renewable_economy.py'
-      - 'app/simulation/autonomous_households.py'
-      - '.github/workflows/food-reserve-window-study.yml'
+      - 'tests/test_household_food_reserve_planning.py'
   workflow_dispatch:
 
 permissions:

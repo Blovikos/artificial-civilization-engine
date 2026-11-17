@@ -5,9 +5,7 @@ on:
     paths:
       - 'app/experiments/physiology_supply_audit.py'
       - 'app/experiments/physiology_supply_study.py'
-      - 'app/experiments/renewable_economy.py'
       - 'tests/test_physiology_supply_study.py'
-      - '.github/workflows/physiology-supply-study.yml'
   workflow_dispatch:
     inputs:
       days:

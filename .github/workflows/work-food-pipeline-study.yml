@@ -7,12 +7,15 @@ on:
     paths:
       - 'app/experiments/work_food_pipeline.py'
       - 'app/experiments/work_food_continuity_study.py'
-      - 'app/experiments/renewable_economy.py'
       - 'app/experiments/economic_activity.py'
-      - '.github/workflows/work-food-pipeline-study.yml'
+      - 'tests/test_work_food_pipeline_audit.py'
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   paired-observation:
