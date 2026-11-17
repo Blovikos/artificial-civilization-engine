@@ -185,3 +185,76 @@ or docs-only skip is not sufficient. The preregistered offline #101
 artifact is required only after interfaces and fixture have been approved.
 QA #99 must independently attack all four rollback boundaries. Do not merge
 this partial implementation as a completed paid-harvest chain.
+
+
+## 7. Opt-in integrated implementation on Economist #98 branch (NOT merged)
+
+This section supersedes the *implementation status* of the earlier handoff,
+not Biology/Research signoff. This integration branch is **stacked on Biology
+#106 → Core #102**, and includes the H6/H12 preparatory fixture from #105.
+Its code is proposed for cross-domain review, **not** a new unconditional
+right for employees to take any firm's resources.
+
+- `HarvestCompensationEngine.offer` checks a genuine company manager, active
+  nonmanager worker membership, a separate accepted production employment
+  contract tying that worker, manager, organization, facility, treasury and
+  currency together. The offer binds one finite source, one workplace and
+  exactly 0 (voluntary unpaid) or 20 minor RUB (service pay). A manager
+  cannot be both issuer and beneficiary, and office alone is not wage work.
+- `HarvestCompensationEngine.accept` records independent worker acceptance.
+  Neither the production job nor a public local resource is automatically
+  consent to extra harvest labor. `VoluntaryPaidHarvestScheduler` takes
+  manager and worker decisions separately through their own local-only
+  `HarvestOpportunity` inputs; either may refuse. A worker must independently
+  accept each proposed extraction action through the ordinary trusted
+  `harvest_renewable` gateway. The typed payload has NO fee/account ID.
+- The existing Bio authority accepts the worker only if the trusted
+  economic service independently verifies the accepted agreement,
+  ACTIVE organization/membership/contract, local actor and facility,
+  source/day, and actual payable treasury. Manager-only **unpaid**
+  time-bearing and old instantaneous manager routes remain unchanged.
+- Biology's canonical finite source→organizational inventory transfer accepts
+  an **opt-in trusted employee validation callback** only during the timed
+  Core transaction. The company owns the resulting source stack; a worker's
+  personal wallet receives *money*, not free grain. Stock
+  `inventory_cost_minor=None` remains **unknown**, even when the worker
+  received a 20-minor payment (full attribution is not yet implemented).
+- After a unique real `renewable_harvests` receipt + correlated
+  `natural_resource.harvested` event, an in-connection service writes one
+  `harvest_service_payments_v1` receipt keyed by **both** Core action ID and
+  actual material harvest ID. P1 writes exactly two signed ledger entries
+  (treasury -20, worker +20) and a matching `wage_payment` transaction with
+  a unique replay key. P0 writes a zero-fee service receipt **without**
+  fictitious money or wage event. If any check or write fails, Core's original
+  `BEGIN IMMEDIATE` rolls back grain, stock, bodies, clock, events, pay,
+  action and replay IDs together. There is no second world clock/commit.
+- The opt-in `renewable_trial(study_food_invites=6|12,
+  timed_harvest_fee_minor=0|20,harvest_reserve_batches=4)` routes
+  local-only manager and worker choices, real timed physical harvest, six
+  existing workshops, committed production wage, owned flour offers,
+  local household purchases and timed paid flour eating. All 12 residents
+  keep their own jobs, bodies and cash accounts regardless of H6/H12
+  invitations. Observed outcomes distinguish accepted attempts, real
+  payment, production output, purchases and actual consumption.
+
+**Non-claims / owner decisions required before protocol execution:**
+
+1. Biology owns physical feasibility. The engineering fixture currently
+   supplies explicit initial body composition plus `grain|units` 600
+   seconds/unit, 0.5 intensity, 3600-second max duration, and Bio's
+   documented safety gates. These are *declared scenario assumptions*,
+   not calibrated human physics and NOT Research #101's fixed
+   3600-second/0.10-energy per-action treatment. Core must approve the
+   optional employee validator; Biology must review the callback's
+   source/organization/actor/facility signature and physical policy.
+2. Research #101 remains immutable: no 96-world A0–A5 outcomes may
+   be collected or presented until Research and Biology approve a
+   prospective amendment or a contract meeting the frozen physical
+   parameters, precise UTC horizon, and initial profile. This scenario
+   reports `engineering_only_pending_biology_research_protocol_signoff`.
+   It is not a confirmatory experiment, even if cash and material balance.
+3. QA #99 and Lead Architect #93 must accept independent negative tests,
+   full exact-head Python 3.11/3.12 pytest CI, appropriate offline
+   regression, cross-domain rights and restart/rollback before merge.
+   Neither `defaulted` nor a zero known-material-cost figure implies
+   bankruptcy or profit; no viability/equilibrium claim is made.
