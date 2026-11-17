@@ -1,0 +1,57 @@
+name: QA #99 independent Economist integration regression (DO NOT MERGE)
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: qa-99-recheck-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  paid-food-fast:
+    runs-on: [self-hosted, linux, x64, ace-vps]
+    strategy:
+      max-parallel: 2
+      matrix:
+        python-version: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline tests
+        run: python -m pip install -e ".[dev]"
+      - name: Focused paid-food and household pytest
+        run: python -m pytest -q -n 4 --dist loadfile --durations=15 tests/test_economic_bottleneck_audit.py tests/test_paid_food_world_time.py tests/test_autonomous_household_economy.py tests/test_daily_personal_recovery.py tests/test_household_food_reserve_planning.py
+  test:
+    runs-on: [self-hosted, linux, x64, ace-vps]
+    strategy:
+      max-parallel: 2
+      matrix:
+        python-version: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline tests
+        run: python -m pip install -e ".[dev]"
+      - name: Reproduce all original rejected CAS cases
+        run: python -m pytest -q tests/test_qa_issue_99_independent_regression_v1.py -k 'test_qa_rejected_harvest_never_commits_incomplete_population or test_qa_rejected_harvest_cas_cannot_overwrite_stale_snapshot'
+      - name: Full pytest including unchanged QA #117 negative assertions
+        run: python -m pytest -q -n 4 --dist loadfile --durations=15
