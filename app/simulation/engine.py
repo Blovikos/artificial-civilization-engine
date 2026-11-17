@@ -1256,7 +1256,12 @@ class SimulationEngine:
             actor_character_id=working_character.character_id,
             occurred_at=working_world.simulation_time,
             location_id=working_character.body.location_id,
-            payload=selected_proposal.model_dump(mode="json"),
+            payload=(
+                {"action_id": selected_proposal.action_id,
+                 "action_type": selected_proposal.action_type}
+                if selected_proposal.action_type == "harvest_renewable"
+                else selected_proposal.model_dump(mode="json")
+            ),
         ))
 
         if selected_proposal.action_type == "harvest_renewable":
@@ -1343,7 +1348,10 @@ class SimulationEngine:
                 payload={
                     "action_id": selected_proposal.action_id,
                     "action_type": selected_proposal.action_type,
-                    "parameters": selected_proposal.parameters,
+                    "parameters": (
+                        {} if selected_proposal.action_type == "harvest_renewable"
+                        else selected_proposal.parameters
+                    ),
                     "reason": result.reason,
                     "failure_code": result.failure_code,
                 },
@@ -1380,9 +1388,13 @@ class SimulationEngine:
                 character_id=working_character.character_id,
                 source=MemorySource.EXPERIENCED,
                 content=(
-                    f"I attempted action '{selected_proposal.action_type}' "
-                    f"with parameters {selected_proposal.parameters}, but it "
-                    f"was rejected: {result.reason}"
+                    f"I attempted renewable extraction, but it was rejected: {result.reason}"
+                    if selected_proposal.action_type == "harvest_renewable"
+                    else (
+                        f"I attempted action '{selected_proposal.action_type}' "
+                        f"with parameters {selected_proposal.parameters}, but it "
+                        f"was rejected: {result.reason}"
+                    )
                 ),
                 event_id=rejection_event.event_id,
                 occurred_at=working_world.simulation_time,
