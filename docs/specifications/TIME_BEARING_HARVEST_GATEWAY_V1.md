@@ -82,12 +82,20 @@ transaction, never reporting success.
 2. The same engine advances the actor **and every supplied world resident**
    through the one interval, with normal biological needs/development/adaptation.
    No second scheduler, harvest-local clock, no overlapping food/work/payroll.
-3. The `commit_step` harvest path reserves the SQLite writer using
-   `BEGIN IMMEDIATE`, compares the **complete** persisted world and population
-   pre-action JSON with the captured start snapshots, and ensures
-   `simulation_tick` increments one and `simulation_time` equals
-   `start_time + duration`. The caller must supply the **full** persisted
-   world population; omission or stale snapshots fail closed.
+3. **Every new** `harvest_renewable` attempt, including malformed, mismatched,
+   missing-authority and preflight-denied requests, requires all persisted world
+   residents and matching actor snapshot **before** outcome selection. Core
+   captures `TimedHarvestPreconditions(expected_world_json, expected_characters)`
+   for the entire supplied population; `commit_step` rejects absent/partial
+   preconditions, reserves the SQLite writer using **`BEGIN IMMEDIATE` for both
+   accepted and rejected attempts**, compares the complete persisted world and
+   population to these snapshots, and requires precisely one `simulation_tick`.
+   Accepted requests advance exactly trusted authorization duration; rejected
+   requests advance exactly the **persisted world's ordinary
+   `tick_duration_seconds`** (60 s in the current fixture). A stale world,
+   actor, or population aborts the transaction with **zero incremental**
+   clock/body/material/receipt/event/result changes. This is fail-closed
+   settlement, not a free-of-time preflight refusal.
 4. The domain settles finite materials using the provided connection and
    verifies its persisted source event. Core then writes world/character
    snapshots, private memories, events, action result, optional scheduler
@@ -101,8 +109,13 @@ transaction, never reporting success.
    never overwrites newer world state.
 
 A preflight refusal is **not** a successfully elapsed harvest interval; the
-historical rejected-action tick remains. A persistence or domain commit
-exception rolls back even that tick. The action event and personal memory
+historical rejected-action tick remains and advances normal needs/age for **all**
+residents, without labor exertion, material or payroll. Malformed input and
+missing authority follow the same committed-refusal clock **only when full
+population + CAS pass**. An operational validation fault, stale snapshot,
+persistence error or domain commit exception rolls back even that tick.
+Exact accepted/rejected action-ID replay is read-only and needs no new
+population argument; changed parameters/actor/world/type fail identity checks. The action event and personal memory
 remain distinct; private internal context is never written into them.
 
 ## 4. Schema, compatibility, rollout
@@ -113,6 +126,9 @@ proposals and `timed_harvest_actions_v1(action_id, world_id, character_id,
 request_fingerprint, duration_seconds, receipt_json)` for accepted
 settlements. Existing `WorldState.schema_version=1`, world and character
 snapshot formats, action ledger and `RenewableHarvest` format are unchanged.
+The rejected-path hardening adds only a typed in-process precondition argument
+to `SQLiteStore.commit_step`, **no new SQL tables or migrations**; non-harvest
+callers retain their original calling shape.
 No old instant harvests are reinterpreted as time-bearing. The rollback
 switch is to omit the authority injection. Retain v1 ledger tables and
 historical data; never drop them to disable the feature.
@@ -150,7 +166,10 @@ PR #88's merge conflict in its own branch. No concurrency claim is made.
 **Core acceptance tests**: fake-domain material conservation, action/result/
 event IDs, one global clock and all residents' physiology, wrong actor/world/
 location/organization, invalid quantity/duration, changed replay, missing
-population, stale world, partial-domain-write fault injection,
+population, omitted/partial population for malformed and missing-authority
+requests, stale rejected world/other-resident CAS, synchronized competing
+rejections, all 12 bodies on rejection, exact denied replay, partial-domain-write
+fault injection,
 action-result SQL failure, save→reload→continue, and regular historical
 simulation/world-scheduler/economy tests. A release requires **focused
 `paid-food-fast` + full `test` Python 3.11 and 3.12** on the final PR SHA,
