@@ -165,3 +165,51 @@ def test_observer_fails_closed_on_forged_wage_journal(tmp_path):
                      WHERE amount_minor=-20""")
     with pytest.raises(AssertionError, match="employer -20"):
         committed_economic_stages(store, world.world_id)
+
+
+def test_unavailable_source_and_separate_manager_worker_choice_are_not_core_denials(tmp_path):
+    from types import SimpleNamespace
+    from app.experiments.paid_timed_harvest import VoluntaryPaidHarvestScheduler
+    from app.simulation.individual_economic_agency import HarvestChoice
+
+    (store, world, people, _, seller, facility, natural, source,
+     economy, compensation, contract, _) = paid_case(tmp_path, fee=20)
+    job = SimpleNamespace(
+        manager_id="seller", worker_id="buyer",
+        organization_id=seller.organization_id, facility_id=facility.facility_id,
+        contract_id=contract.contract_id,
+    )
+
+    class Decisions:
+        def __init__(self, actor_to_decline):
+            self.actor_to_decline = actor_to_decline
+
+        def decide(self, request):
+            return HarvestChoice(quantity=0 if request.actor_id == self.actor_to_decline
+                                 else min(1, request.available_quantity))
+
+    empty = natural.create_source(
+        world.world_id, "town", "grain", "kg",
+        capacity=6, initial_quantity=0, regeneration_per_day=0,
+    )
+    natural.advance_day(empty.source_id, 0, world.simulation_time)
+    result = VoluntaryPaidHarvestScheduler(
+        store, fee_minor=20, provider=Decisions("none"),
+    ).run(world, job, empty.source_id, 0)
+    assert result.source_unavailable
+    assert not result.manager_declined
+    assert not result.worker_declined
+    assert not result.domain_rejected
+    assert not result.offered
+
+    for declining, expected in (("seller", "manager_declined"),
+                                ("buyer", "worker_declined")):
+        result = VoluntaryPaidHarvestScheduler(
+            store, fee_minor=20, provider=Decisions(declining),
+        ).run(world, job, source.source_id, 0)
+        assert getattr(result, expected)
+        assert result.offered == (declining == "buyer")
+        assert not result.worker_accepted
+        assert not result.domain_rejected
+    assert natural.get_source(source.source_id).available_quantity == 5
+    assert economy.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == 0
