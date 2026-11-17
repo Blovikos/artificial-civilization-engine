@@ -96,7 +96,8 @@ transaction, never reporting success.
    On crash/restart an exact matching action ID and proposal returns its
    saved result with no replayed time/material/memory; a changed
    world/actor/action-type/parameter combination raises. Both accepted and
-   rejected harvest attempts have durable identities. A stale preflight
+   rejected harvest attempts have durable SHA-256 fingerprints; raw resident
+   rationale and invalid proposal parameters are not persisted as events. A stale preflight
    never overwrites newer world state.
 
 A preflight refusal is **not** a successfully elapsed harvest interval; the
@@ -107,9 +108,9 @@ remain distinct; private internal context is never written into them.
 ## 4. Schema, compatibility, rollout
 
 `SQLiteStore.initialize()` idempotently creates two additive tables:
-`timed_harvest_requests_v1(action_id, request_identity_json)` for all harvest
+`timed_harvest_requests_v1(action_id, request_fingerprint)` for all harvest
 proposals and `timed_harvest_actions_v1(action_id, world_id, character_id,
-request_identity_json, duration_seconds, receipt_json)` for accepted
+request_fingerprint, duration_seconds, receipt_json)` for accepted
 settlements. Existing `WorldState.schema_version=1`, world and character
 snapshot formats, action ledger and `RenewableHarvest` format are unchanged.
 No old instant harvests are reinterpreted as time-bearing. The rollback
