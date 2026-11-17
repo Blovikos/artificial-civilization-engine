@@ -66,7 +66,18 @@ def test_invalid_priority_refused_without_creating_world(tmp_path):
     for label,kwargs in (
         ("invalid",{"afternoon_purchase_order":"all-first"}),
         ("unsupported",{"afternoon_purchase_order":"workers-first"}),
-        ("premarket",{"afternoon_purchase_order":"workers-first","prework_paid_market":True}),
+        ("premarket",{
+            "afternoon_purchase_order":"workers-first",
+            "prework_paid_market":True,
+            "individual_households":True,
+            "individual_work_and_harvest":True,
+            "individual_recovery":True,
+            "sequential_care":True,
+            "paid_morning_care":True,
+            "paid_food_world_time":True,
+            "coordinated_labor_market":True,
+            "adaptive":True,
+        }),
     ):
         p=tmp_path/label
         with pytest.raises(ValueError,match="retail ordering"):
