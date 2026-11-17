@@ -391,3 +391,141 @@ def test_active_remote_facility_does_not_grant_local_harvest(tmp_path):
     assert not result.result.accepted
     assert _journal_counts(store, source) == (0, 0)
     assert natural.audit_source(source.source_id)["closing_quantity"] == 5
+
+
+@pytest.mark.parametrize("damage", [
+    "future_replacement", "negative_replacement", "deleted_day_zero",
+    "extra_future", "invented_day_zero_growth",
+])
+def test_corrupted_regeneration_day_index_is_rejected_before_material_credit(tmp_path, damage):
+    """QA #99 P2: equal COUNT/SUM is not evidence of a continuous day journal."""
+    store, world, people, orgs, seller, _, facility, _, natural, source = _case(tmp_path)
+    owned_before = [(s.stack_id, s.quantity)
+                    for s in orgs.list_resources(seller.organization_id)]
+    start = world.simulation_time
+    with store._connect() as c:
+        if damage == "future_replacement":
+            c.execute(
+                "UPDATE renewable_regeneration SET day=999 WHERE source_id=? AND day=0",
+                (source.source_id,),
+            )
+        elif damage == "negative_replacement":
+            c.execute(
+                "UPDATE renewable_regeneration SET day=-1 WHERE source_id=? AND day=0",
+                (source.source_id,),
+            )
+        elif damage == "deleted_day_zero":
+            c.execute("DELETE FROM renewable_regeneration WHERE source_id=?",
+                      (source.source_id,))
+        elif damage == "extra_future":
+            c.execute("INSERT INTO renewable_regeneration VALUES(?,?,?)",
+                      (source.source_id, 999, 0))
+        elif damage == "invented_day_zero_growth":
+            c.execute(
+                "UPDATE renewable_regeneration SET generated_quantity=1 WHERE source_id=? AND day=0",
+                (source.source_id,),
+            )
+    if damage == "future_replacement":
+        with store._connect() as c:
+            rows = c.execute(
+                "SELECT day, generated_quantity FROM renewable_regeneration WHERE source_id=?",
+                (source.source_id,),
+            ).fetchall()
+            assert [(r["day"], r["generated_quantity"]) for r in rows] == [(999, 0)]
+
+    rejected = _run(store, world, people, _proposal(
+        world, source, seller, facility, action_id=f"bad-day-{damage}",
+    ))
+    assert rejected.result.accepted is False
+    assert rejected.result.failure_code == "harvest_preflight_rejected"
+    assert natural.get_source(source.source_id).available_quantity == 5
+    assert _journal_counts(store, source) == (0, 0)
+    assert [(s.stack_id, s.quantity)
+            for s in orgs.list_resources(seller.organization_id)] == owned_before
+    assert not any(e.event_type == EventType.NATURAL_RESOURCE_HARVESTED
+                   for e in rejected.events)
+    # Core's ordinary rejected-action tick remains: no accepted harvest interval
+    # (1800 s), labor intensity or material settlement is charged.
+    assert world.simulation_time == start + timedelta(seconds=world.tick_duration_seconds)
+    assert people[0].body.physical_condition.acute_fatigue == 0
+    with pytest.raises(AssertionError, match="regeneration|checkpoints"):
+        natural.audit_source(source.source_id)
+
+
+def test_future_day_replaces_real_day_one_even_with_matching_counts_and_sums(tmp_path):
+    """A valid day-0 + day-1 journal becomes invalid if day 1 is forged."""
+    store, world, people, _, seller, _, facility, _, natural, source = _case(
+        tmp_path, initial=2, renewal=2,
+    )
+    world.properties["sleep_duration_seconds"] = 16 * 3600
+    store.save_world(world)
+    sleep = ActionProposal(
+        action_id="cross-to-day-one", world_id=world.world_id,
+        actor_character_id="seller", action_type="sleep", parameters={},
+    )
+    assert _run(store, world, people, sleep).result.accepted
+    assert natural.advance_day(source.source_id, 1, world.simulation_time) == 2
+    assert natural.audit_source(source.source_id)["regenerated_quantity"] == 2
+    with store._connect() as c:
+        c.execute("UPDATE renewable_regeneration SET day=999 WHERE source_id=? AND day=1",
+                  (source.source_id,))
+    rejected = _run(store, world, people, _proposal(
+        world, source, seller, facility,
+        action_id="forged-day-one", quantity=1, local_day=1,
+    ))
+    assert rejected.result.failure_code == "harvest_preflight_rejected"
+    assert natural.get_source(source.source_id).available_quantity == 4
+    assert _journal_counts(store, source) == (0, 0)
+    with pytest.raises(AssertionError, match="contiguous"):
+        natural.audit_source(source.source_id)
+
+
+def test_duplicate_day_is_rejected_by_persisted_primary_key(tmp_path):
+    """SQLite's (source_id,day) key forbids duplicate regeneration receipts."""
+    import sqlite3
+
+    store, _, _, _, _, _, _, _, _, source = _case(tmp_path)
+    with pytest.raises(sqlite3.IntegrityError):
+        with store._connect() as c:
+            c.execute("INSERT INTO renewable_regeneration VALUES(?,?,?)",
+                      (source.source_id, 0, 0))
+
+
+def test_journal_corruption_after_authorize_rolls_back_whole_timed_action(tmp_path):
+    """Settlement rechecks the journal under Core's lock before any source debit."""
+    store, world, people, orgs, seller, _, facility, _, natural, source = _case(tmp_path)
+    old_world = store.load_world(world.world_id)
+    old_bodies = {p.character_id: store.load_character(p.character_id).body.model_dump_json()
+                  for p in people}
+    old_stacks = [(s.stack_id, s.quantity)
+                  for s in orgs.list_resources(seller.organization_id)]
+    events_before = len(store.list_events(world.world_id))
+
+    class CorruptBetweenPreflightAndSettlement(TimedRenewableHarvestAuthority):
+        def authorize(self, world, actor, request, store):
+            terms = super().authorize(world, actor, request, store)
+            with store._connect() as connection:
+                connection.execute(
+                    "UPDATE renewable_regeneration SET day=999 WHERE source_id=? AND day=0",
+                    (request.source_id,),
+                )
+            return terms
+
+    from app.simulation.renewable_resources import RenewableResourceError
+    with pytest.raises(RenewableResourceError, match="contiguous"):
+        _run(store, world, people, _proposal(
+            world, source, seller, facility, action_id="tampered-in-race",
+        ), authority=CorruptBetweenPreflightAndSettlement())
+    assert store.load_world(world.world_id) == old_world
+    assert world == old_world
+    assert {p.character_id: store.load_character(p.character_id).body.model_dump_json()
+            for p in people} == old_bodies
+    assert [(s.stack_id, s.quantity)
+            for s in orgs.list_resources(seller.organization_id)] == old_stacks
+    assert len(store.list_events(world.world_id)) == events_before
+    assert natural.get_source(source.source_id).available_quantity == 5
+    assert _journal_counts(store, source) == (0, 0)
+    assert store.get_action_result("tampered-in-race") is None
+    # The externally corrupted journal is not silently repaired by rollback.
+    with pytest.raises(AssertionError, match="contiguous"):
+        natural.audit_source(source.source_id)

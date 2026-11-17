@@ -92,13 +92,10 @@ class TimedRenewableHarvestAuthority:
             raise RenewableResourceError("Resource lacks verified opening provenance.")
         if not 0 <= source.available_quantity <= source.capacity:
             raise RenewableResourceError("Resource stock exceeds finite capacity.")
-        checkpoints = c.execute(
-            """SELECT COALESCE(SUM(generated_quantity),0) amount, COUNT(*) n
-               FROM renewable_regeneration WHERE source_id=?""",
-            (source.source_id,),
-        ).fetchone()
-        if checkpoints["n"] != source.last_advanced_day + 1:
-            raise RenewableResourceError("Resource regeneration checkpoints are incomplete.")
+        # Validate the exact day indices, day-zero rule and individual flows,
+        # including again under Core's settlement transaction. COUNT/SUM alone
+        # could admit a forged future day with an unchanged aggregate.
+        regenerated = RenewableResourceEngine._verified_regeneration_total(c, source)
         harvest_rows = c.execute(
             "SELECT harvest_json FROM renewable_harvests WHERE source_id=?",
             (source.source_id,),
@@ -110,7 +107,7 @@ class TimedRenewableHarvestAuthority:
                     or old.quantity <= 0):
                 raise RenewableResourceError("Resource harvest journal is inconsistent.")
             harvested += old.quantity
-        if opening + checkpoints["amount"] - harvested != source.available_quantity:
+        if opening + regenerated - harvested != source.available_quantity:
             raise RenewableResourceError("Finite source stock does not reconcile to journals.")
 
     @staticmethod
@@ -148,8 +145,7 @@ class TimedRenewableHarvestAuthority:
             raise RenewableResourceError("Predicted post-harvest body exceeds physical limits.")
 
     def __init__(self, compensation=None):
-        # Economist's optional trusted worker authority; default keeps the
-        # historical Biology manager-only and *unpaid* route unchanged.
+        # Optional Economist rights; the legacy Biology authority is unpaid.
         self.compensation = compensation
 
     def _inspect(self, c, world: WorldState, actor: CharacterState,
@@ -164,9 +160,6 @@ class TimedRenewableHarvestAuthority:
         try:
             OrganizationEngine._manager(c, request.organization_id, actor.character_id)
         except OrganizationError:
-            # Employee rights are distinct from management office. The trusted
-            # in-connection economic service requires manager offer, worker
-            # acceptance, active employment, locality and company liquidity.
             if self.compensation is None:
                 raise
             self.compensation.resolve(c, world, actor, request)
@@ -257,8 +250,6 @@ class TimedRenewableHarvestAuthority:
             validate_worker=validate_worker if worker_agreement is not None else None,
         )
         if worker_agreement is not None:
-            # After genuine material and event receipts, before Core commits
-            # snapshots/action result. Any payroll failure aborts ALL writes.
             self.compensation.settle(
                 connection, world, actor, request, worker_agreement,
                 material, event, action_id, completed_at,
