@@ -12,13 +12,13 @@
 
 ## 2. Proposed minimally changed physical estimand (requires Biology signoff)
 
-Pre-register the following **study-specific, persisted**, actor-uneditable, `grain|kg` physical opt-in for **T1 only**. The six-unit maximum from v1 is unchanged:
+Pre-register the following **study-specific, persisted**, actor-uneditable, `grain|units` physical opt-in for **T1 only**. The six-unit maximum from v1 is unchanged. The current economic scenario receipts use `grain:units`; the Biology specification's `grain|kg` JSON is only a sample and would not match that source:
 
 ```json
 {
   "timed_harvest_epoch_utc_v1": "2035-01-01T00:00:00+00:00",
   "timed_harvest_physics_v1": {
-    "grain|kg": {
+    "grain|units": {
       "seconds_per_unit": 600,
       "max_duration_seconds": 3600,
       "labor_intensity": 0.8333333333333334,
@@ -32,7 +32,7 @@ Pre-register the following **study-specific, persisted**, actor-uneditable, `gra
 }
 ```
 
-**Prospective coefficient rationale, NOT evidence of calibrated human biology:** preserve the *v1 maximum-six-unit reference* of 3,600 seconds and approximately 0.10 additional labor energy, while admitting the quantity-proportional, single-interval model that Biology actually exposes. Six units × 600 seconds = 3,600; using the current code's `min(0.5, labor_intensity × duration_seconds/3600 × 0.12)`, six units at intensity 5/6 gives 0.10 to floating-point tolerance. Existing physical adaptation additionally charges acute fatigue and ordinary needs; **0.10 is not total energy loss**. This is a deliberate **unit-quantity linear model** (10 virtual minutes per grain unit) with no empirical biological validation. Biology must confirm the unit `grain|kg`, scenario limits and gate constants rather than treating example configuration as physiological truth. If these coefficients are rejected by the domain owner, **do not substitute** `900/0.5` silently; file a separately versioned v3 (or return to fixed-action hook discussion) before outcome inspection.
+**Prospective coefficient rationale, NOT evidence of calibrated human biology:** preserve the *v1 maximum-six-unit reference* of 3,600 seconds and approximately 0.10 additional labor energy, while admitting the quantity-proportional, single-interval model that Biology actually exposes. Six units × 600 seconds = 3,600; using the current code's `min(0.5, labor_intensity × duration_seconds/3600 × 0.12)`, six units at intensity 5/6 gives 0.10 to floating-point tolerance. Existing physical adaptation additionally charges acute fatigue and ordinary needs; **0.10 is not total energy loss**. This is a deliberate **unit-quantity linear model** (10 virtual minutes per grain unit) with no empirical biological validation. Biology must confirm the actual fixture unit `grain|units` (not the Biology example's `grain|kg`), scenario limits and gate constants rather than treating example configuration as physiological truth. If these coefficients are rejected by the domain owner, **do not substitute** `900/0.5` silently; file a separately versioned v3 (or return to fixed-action hook discussion) before outcome inspection.
 
 For a committed harvest of integer `q ∈ {1,...,6}`:
 
