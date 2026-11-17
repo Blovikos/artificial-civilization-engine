@@ -30,6 +30,27 @@ current snapshot version and all preexisting resource history. No
 double-write adapter that calls instant `harvest()` and then the engine.
 No new scheduler, payment source, cash rule or ecological coefficient.
 
+### Rejected-attempt CAS hardening (Core #95, 2026-11-17; pending QA)
+
+The initial #102 code checked the complete population only when the trusted
+domain accepted a harvest. Rejected or malformed proposals could otherwise
+persist an ordinary 60-second tick without the complete resident set or
+without comparing stale persisted snapshots. This violates shared-clock
+consistency even though a 60-second rejection is itself legitimate.
+
+We require an immutable pre-step world/full-population envelope for **every
+new** harvest attempt, prior to authority/payload validation, and apply
+identical `BEGIN IMMEDIATE` world/population CAS at commit for both outcomes.
+A rejected attempt commits exactly one **ordinary** refusal interval and normal
+needs for every inhabitant if CAS passes; stale/partial/missing snapshots fail
+without any committed clock, body, event, memory or action result. An accepted
+attempt still settles material (+ optional authorized Economist payment) using
+the same connection and a single action/event/result transaction. Replay is
+read-only with immutable action identity. This is additive to the in-process
+Core API and **does not change SQLite schema**. No alteration to Research A5,
+Biology physical coefficients, Economist wage rules, or PR #88 sleep semantics
+is implied. Until independent QA/Lead acceptance: **HOLD**.
+
 ## Alternatives rejected
 
 - Sleep/time afterwards: two commits cannot atomically recover after crash.

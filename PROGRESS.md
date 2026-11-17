@@ -771,6 +771,49 @@ agreement. This change does not introduce overlap, production rates or payroll;
 PR-head focused/full 3.11/3.12 CI and relevant regressions must still be verified.
 
 
+## 104. Core #95 rejected-harvest full-population CAS (2026-11-17; HOLD)
+
+After inspecting `main@0895e27e346f5dba24d6e6648c0d40b73ed1ee64`
+and `Core #102@63195823fe34a0240f736b49e989584bca05223e`,
+identified a consistency hole: accepted harvest was protected by full-world /
+full-population `BEGIN IMMEDIATE` CAS, while denied, malformed and
+missing-authority proposals could persist an ordinary rejection tick without
+the same CAS or full resident evolution. The separate Core-owned hardening
+branch `core/issue-95-rejected-harvest-cas-hardening` adds immutable
+`TimedHarvestPreconditions` for every non-replayed harvest, checked at
+`SQLiteStore.commit_step` before world/time/body/event/result writes for
+**both** outcomes. A valid refusal still spends exactly one ordinary 60-second
+tick (no extra harvest exertion/material/pay); stale or absent population aborts
+without a partial clock or receipt. Additive Python API; no schema migration.
+Negative tests target omitted/partial data, actor mismatch, stale snapshots,
+two competing rejection requests, 12 residents, SQL-trigger rollback and
+restart/changed-parameter replay. Downstream Biology #106, Economist #109
+and independent QA #111 **have not been rebased or modified** by this branch.
+Research A5 remains an owner decision; QA and Lead approval are required
+before merge. Update the PR SHA and actual completed CI evidence separately;
+no tested/merged release status is implied here.
+
+
 ## Pending Biology & Ecology integration — Issue #97 (stacked draft)
 
 As of 2026-11-17, `main` remained `0895e27e346f5dba24d6e6648c0d40b73ed1ee64` when Biology began Issue #97. Core PR #102 (unmerged at integration start, head `63195823fe34a0240f736b49e989584bca05223e`) adds `TimedHarvestAuthority.authorize/settle`, serial shared-world time, and atomic step settlement. Biology has proposed an opt-in real finite source adapter in an explicitly stacked branch, including an in-connection reusable material transfer, scenario-persisted duration and physical gates, trusted exertion routed through Core's existing body-effects path, a virtual-day anchor, and negative/rollback/replay tests. **This text records proposed code in an open review branch, not merged implementation, accepted inter-domain contracts or final successful CI.** Core has now accepted the narrow trusted exertion field for this stacked PR, but Economist #98 still owns paid-worker rights and wage settlement; Research #96 must resolve the frozen treatment mismatch before any 96-world run. QA #99 P2 exposed a COUNT/SUM-equivalent corruption (day 0 replaced by day 999). Biology's draft branch now validates the **exact ordered regeneration day sequence** and per-day finite flow both in preflight and under Core's settlement lock, with adversarial negative, restart-compatibility and rollback tests. This is not merged and **new-head CI 3.11/3.12 is still a release gate**. Rejected preflight retains Core's ordinary tick, not a harvest labor charge. [Design](docs/specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md); [Core contract](docs/specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md).
+
+
+## Biology #97 / Issue #121 — Core #114 author-owned stack integration (2026-11-17)
+
+Reviewed canonical Core #102 at `5ffb2c5074130446e5a8d697df52428370804440` after Core #114 entered that
+dependency (not `main`). Kept Biology #106 historic authored commits at
+`cd2fe6a494ff39fa8d40c7d1b8a36077d91292bf` and merged this Core parent into the same stacked Draft branch,
+preserving trusted `labor_intensity` and existing resource physics. Core
+owns required `TimedHarvestPreconditions` for all fresh accepted, denied,
+malformed and missing-authority requests, actor-matching complete population,
+and exact in-connection CAS at `BEGIN IMMEDIATE`; valid denials advance one
+ordinary tick for every resident, stale/partial/fault/replay cannot advance.
+Biology retains canonical SQL↔JSON `renewable_harvests` identity and
+logical same-source/firm/day uniqueness, ordered regeneration, real finite
+stock→owned stack transfer, body safety and preflight+locked settlement.
+No payroll, general time, wages or physiological coefficients changed.
+Research proposed v2 still requires cross-domain pre-outcome approval and
+a valid actor/contract-matched T0 control. Keep PR #106 Draft/HOLD; the
+next Economist author restack, independent QA #117 and exact-final-SHA CI
+are mandatory. Historical runs on other SHAs are not release evidence.
