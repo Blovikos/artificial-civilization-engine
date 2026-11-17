@@ -387,6 +387,33 @@ def test_underfunded_twenty_minor_service_cannot_create_wage_or_inventory(
     assert econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == 0
 
 
+def test_other_organization_cannot_claim_worker_service_or_original_stack(tmp_path):
+    (store, world, people, orgs, seller, fac, natural, source,
+     econ, compensation, contract, offer) = paid_case(tmp_path)
+    rival = orgs.create_organization(
+        world.world_id, "seller", "Second independent company",
+        "RUB", occurred_at=world.simulation_time,
+    )
+    rival_facility = orgs.register_facility(
+        rival.organization_id, "seller", "town", "Rival plot",
+        "mill", occurred_at=world.simulation_time,
+    )
+    counts = _transfer_counts(store)
+    treasury = econ.get_account(seller.treasury_account_id).balance_minor
+    result = _run(
+        store, world, people,
+        _proposal(world, source, seller, fac, action_id="wrong-employer",
+                  organization_id=rival.organization_id,
+                  facility_id=rival_facility.facility_id),
+        compensation,
+    )
+    assert not result.result.accepted
+    assert _transfer_counts(store) == counts
+    assert natural.get_source(source.source_id).available_quantity == 5
+    assert econ.get_account(seller.treasury_account_id).balance_minor == treasury
+    assert econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == 0
+
+
 def test_active_contract_and_co_location_revocation_fail_closed(tmp_path):
     (store, world, people, _, seller, fac, natural, source,
      econ, compensation, contract, _) = paid_case(tmp_path)
