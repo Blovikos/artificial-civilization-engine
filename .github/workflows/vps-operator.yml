@@ -10,6 +10,7 @@ on:
         default: inspect
         options:
           - inspect
+          - inspect-ace-vps
           - restart-ace-vps
           - restart-ace-heavy
 
@@ -22,7 +23,7 @@ concurrency:
 
 jobs:
   inspect:
-    name: Inspect runner host (read-only)
+    name: Inspect heavy runner host (read-only)
     if: >-
       github.ref == 'refs/heads/main' &&
       github.actor == github.repository_owner &&
@@ -36,6 +37,7 @@ jobs:
           set -Eeuo pipefail
           echo "GitHub run: $GITHUB_RUN_ID"
           echo "Runner: $RUNNER_NAME ($RUNNER_OS/$RUNNER_ARCH)"
+          echo "OS user: $(id -un) (uid=$(id -u))"
           echo "Host: $(hostname)"
           echo "Kernel: $(uname -sr)"
           uptime
@@ -43,7 +45,43 @@ jobs:
           nproc
           free -h
           printf '\nStorage:\n'
-          df -h -P / /home
+          df -h -P / "$RUNNER_TEMP" /home
+          printf '\nRunner service unit names (not credentials):\n'
+          systemctl list-units --type=service --all --no-legend --no-pager 'actions.runner.*' || true
+          printf '\nRunner.Listener process counts:\n'
+          ps -eo comm= | awk '$1 == "Runner.Listener" { n++ } END { printf "Runner.Listener: %d\n", n+0 }'
+          printf '\nMaintenance helper:\n'
+          if [[ -x /usr/local/sbin/ace-runner-service ]]; then
+            echo 'Installed (restart still requires explicit sudoers and root-owned unit mapping)'
+          else
+            echo 'Not installed; diagnostic access only'
+          fi
+          echo 'Inspect GitHub Actions job metadata for actual labels and assignments.'
+
+  inspect-vps:
+    name: Inspect ordinary runner host (read-only)
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      inputs.operation == 'inspect-ace-vps'
+    runs-on: [self-hosted, linux, x64, ace-vps]
+    timeout-minutes: 5
+    steps:
+      - name: Report bounded host and runner health
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "GitHub run: $GITHUB_RUN_ID"
+          echo "Runner: $RUNNER_NAME ($RUNNER_OS/$RUNNER_ARCH)"
+          echo "OS user: $(id -un) (uid=$(id -u))"
+          echo "Host: $(hostname)"
+          echo "Kernel: $(uname -sr)"
+          uptime
+          printf '\nCPU / memory:\n'
+          nproc
+          free -h
+          printf '\nStorage:\n'
+          df -h -P / "$RUNNER_TEMP" /home
           printf '\nRunner service unit names (not credentials):\n'
           systemctl list-units --type=service --all --no-legend --no-pager 'actions.runner.*' || true
           printf '\nRunner.Listener process counts:\n'
