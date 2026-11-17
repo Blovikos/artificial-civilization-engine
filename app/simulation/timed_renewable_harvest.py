@@ -96,17 +96,13 @@ class TimedRenewableHarvestAuthority:
         # including again under Core's settlement transaction. COUNT/SUM alone
         # could admit a forged future day with an unchanged aggregate.
         regenerated = RenewableResourceEngine._verified_regeneration_total(c, source)
-        harvest_rows = c.execute(
-            "SELECT harvest_json FROM renewable_harvests WHERE source_id=?",
-            (source.source_id,),
-        ).fetchall()
-        harvested = 0
-        for row in harvest_rows:
-            old = RenewableHarvest.model_validate_json(row["harvest_json"])
-            if (old.source_id != source.source_id or old.world_id != source.world_id
-                    or old.quantity <= 0):
-                raise RenewableResourceError("Resource harvest journal is inconsistent.")
-            harvested += old.quantity
+        # Check every indexed receipt field (including day) against its
+        # canonical JSON before accepting any material claim. Run again in
+        # Core's existing BEGIN IMMEDIATE settlement transaction.
+        harvested = sum(
+            receipt.quantity
+            for receipt in RenewableResourceEngine._verified_harvest_receipts(c, source)
+        )
         if opening + regenerated - harvested != source.available_quantity:
             raise RenewableResourceError("Finite source stock does not reconcile to journals.")
 
