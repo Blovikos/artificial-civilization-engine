@@ -81,3 +81,11 @@ This is capacity routing, not a registration operation: a `paid-food-fast`
 job completing on `ace-vps` proves the existing label works, but a newly
 queued full job only proves correct scheduling once GitHub assigns it to
 that Linux VPS and the actual matrix completes successfully.
+
+## VPS management security (Issue #104)
+
+Both new-host runner services `perviy` and `vtoroy` are known as `actions.runner.Blovikos-artificial-civilization-engine.{perviy,vtoroy}.service`; the owner verified both are active under **the same Unix account `runner`**. GitHub's current private-repository plan does not enforce the attempted `main` branch protection. Therefore **do not install passwordless sudo capabilities for `runner`**: ordinary pull-request jobs could invoke them.
+
+PR #103 proposes only **manual read-only** `inspect` / `inspect-ace-vps` via each existing label. Privileged management is deliberately separated into a new owner-only private `ace-infrastructure` repository with a dedicated `aceops` Unix account, repo-scoped `ace-ops` runner and exactly two allowlisted, root-owned service restart commands, contingent on a one-time trusted bootstrap. This independent management runner must never be registered to ACE itself. No SSH credentials or paid infrastructure are needed. See [VPS operator access](VPS_OPERATOR_ACCESS.md) and [Issue #104](https://github.com/Blovikos/artificial-civilization-engine/issues/104).
+
+A merged read-only workflow and separate management repository do **not** prove live remote access. Record actual manual Actions job IDs, host/user mapping, limited sudo permissions, restart recovery, and overlapping CPU/RAM metrics before closing the issue.
