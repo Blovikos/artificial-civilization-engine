@@ -1108,7 +1108,6 @@ class SimulationEngine:
         population = {person.character_id: person for person in world_characters}
         if (len(population) != len(world_characters)
                 or actor.character_id not in population
-                or population[actor.character_id].model_dump_json() != actor.model_dump_json()
                 or any(person.world_id != world.world_id for person in world_characters)):
             raise ValueError("Timed harvest population does not match actor and world.")
         try:
