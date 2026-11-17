@@ -1,5 +1,7 @@
 """Small SQLite persistence adapter for the first ACE prototype."""
 import sqlite3
+import json
+from uuid import NAMESPACE_URL, uuid5
 from pathlib import Path
 
 from app.domain.models import (
@@ -503,6 +505,109 @@ class SQLiteStore:
                 action_result.model_dump_json(),
             ))
 
+
+    def commit_overlapping_sleep(
+        self, world, characters, events, memories, results, *,
+        batch_id, day, invited, sleepers, duration,
+        expected_world_json, expected_characters,
+    ) -> None:
+        """Atomically settle independent sleep and exactly one global time interval.
+
+        Optimistic predecision snapshots are checked under BEGIN IMMEDIATE.
+        No action result or personal recovery can persist without the whole
+        batch's world/inhabitant snapshots and durable replay identity.
+        """
+        if (not batch_id or type(day) is not int or day < 0
+                or len(invited) != len(set(invited))
+                or len(sleepers) != len(set(sleepers))
+                or not set(sleepers).issubset(invited)
+                or type(duration) is not int or duration < 0):
+            raise ValueError("Malformed simultaneous sleep settlement.")
+        ids = {c.character_id for c in characters}
+        if (ids != set(expected_characters)
+                or any(c.world_id != world.world_id for c in characters)
+                or len(ids) != len(characters)
+                or {r.action_id for r in results} != {
+                    str(uuid5(NAMESPACE_URL,
+                        f"ace:recovery:{world.world_id}:{cid}:{day}"))
+                    for cid in sleepers
+                }
+                or len(results) != len(sleepers)
+                or any(not r.accepted for r in results)
+                or (duration == 0) != (not sleepers)):
+            raise ValueError("Sleep actions and committed population do not reconcile.")
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("""CREATE TABLE IF NOT EXISTS overlapping_sleep_batches(
+                batch_id TEXT PRIMARY KEY, world_id TEXT NOT NULL,
+                local_day INTEGER NOT NULL, invited_json TEXT NOT NULL,
+                slept_json TEXT NOT NULL, duration_seconds INTEGER NOT NULL,
+                UNIQUE(world_id,local_day))""")
+            connection.execute("""CREATE TABLE IF NOT EXISTS daily_recovery_decisions(
+                world_id TEXT NOT NULL, actor_id TEXT NOT NULL,
+                local_day INTEGER NOT NULL, decision TEXT NOT NULL,
+                action_id TEXT, PRIMARY KEY(world_id,actor_id,local_day))""")
+            if connection.execute(
+                "SELECT 1 FROM overlapping_sleep_batches WHERE world_id=? AND local_day=?",
+                (world.world_id,day),
+            ).fetchone():
+                raise DuplicateActionError("Sleep cohort day has already committed.")
+            saved = connection.execute(
+                "SELECT state_json FROM world_snapshots WHERE world_id=?", (world.world_id,)
+            ).fetchone()
+            if not saved or saved["state_json"] != expected_world_json:
+                raise ValueError("World changed after independent sleep decisions.")
+            rows = connection.execute(
+                "SELECT character_id,state_json FROM character_snapshots WHERE world_id=?",
+                (world.world_id,),
+            ).fetchall()
+            if ({r["character_id"]:r["state_json"] for r in rows}
+                    != expected_characters):
+                raise ValueError("Resident changed after independent sleep decisions.")
+            for cid in invited:
+                if connection.execute("""SELECT 1 FROM daily_recovery_decisions
+                    WHERE world_id=? AND actor_id=? AND local_day=?""",
+                    (world.world_id,cid,day)).fetchone():
+                    raise ValueError("Resident already received a recovery opportunity.")
+                action_id=str(uuid5(NAMESPACE_URL,
+                    f"ace:recovery:{world.world_id}:{cid}:{day}"))
+                if connection.execute(
+                    "SELECT 1 FROM action_results WHERE action_id=?", (action_id,)
+                ).fetchone():
+                    raise DuplicateActionError("A serial sleep action already committed.")
+
+            self._upsert_world(connection, world)
+            for character in characters:
+                self._upsert_character(connection,character)
+            for event in events:
+                self._insert_event(connection,event)
+            for memory in memories:
+                if memory.character_id not in sleepers:
+                    raise ValueError("Only consenting sleepers may record sleep memories.")
+                self._insert_memory(connection,memory)
+            for cid in invited:
+                chosen=cid in sleepers
+                connection.execute(
+                    """INSERT INTO daily_recovery_decisions VALUES(?,?,?,?,?)""",
+                    (world.world_id,cid,day,"slept" if chosen else "no_action",
+                     str(uuid5(NAMESPACE_URL,
+                         f"ace:recovery:{world.world_id}:{cid}:{day}")) if chosen else None),
+                )
+            for result in results:
+                cid=next(cid for cid in sleepers if result.action_id==str(
+                    uuid5(NAMESPACE_URL,
+                        f"ace:recovery:{world.world_id}:{cid}:{day}")))
+                connection.execute("""INSERT INTO action_results(
+                    action_id,world_id,character_id,completed_at,result_json
+                ) VALUES(?,?,?,?,?)""",(
+                    result.action_id,world.world_id,cid,
+                    result.completed_at.isoformat(),result.model_dump_json(),
+                ))
+            connection.execute("""INSERT INTO overlapping_sleep_batches
+                VALUES(?,?,?,?,?,?)""",(
+                batch_id,world.world_id,day,json.dumps(invited),
+                json.dumps(sleepers),duration,
+            ))
 
     def commit_message(
         self,

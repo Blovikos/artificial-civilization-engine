@@ -91,3 +91,8 @@ After negative same-day food results, the next integrated research stage instrum
 
 
 **Measured 30-day result:** [16-world shared-clock experiment](experiments/ANALYSIS_SHARED_CARE_CLOCK_ROTATION_30DAY.md) found that rotating voluntary sleep order does not restore food/work. For fatigued residents with next-morning meals, shifts dropped 8→3, paid meals 19→14 and severe hunger rose 155→160; three other pairs were unchanged, with identical aggregates across seeds. Evidence now justifies an opt-in, atomic **overlap of independently consented sleep** only, not simultaneous markets, payroll or consumption; verify single-clock duration, replay, rollback, and nonparticipant needs before considering wider concurrent scheduling.
+
+
+### Atomic independent sleep overlap: bounded causality experiment
+
+A new opt-in engine batch executes individually consented, identical-duration sleep decisions concurrently, committing one real world interval and all resident updates atomically. This is narrower than general actor concurrency: market, food, work and conflicting world-object operations still use their existing transaction services. The [two-seed, 16-world study](../.github/workflows/overlapping-sleep-study.yml) compares actual serial versus overlapped sleep under both meal schedules. Rollback/restart, independent private decisions, cash/stock invariants and measured time are mandatory. Do not claim livelihood improvements before the study completes. [Specification](specifications/ATOMIC_OVERLAPPING_SLEEP_V1.md).

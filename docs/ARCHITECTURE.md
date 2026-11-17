@@ -279,3 +279,8 @@ The paid household scheduler can offer an independent evening meal after settled
 ## Observer-only shared-clock care and explicit invitation scheduling
 
 Real individual care actions advance everyone through one committed world interval. The opt-in `CareClockAudit` samples worker bodies immediately before and after the existing authoritative steps, counting anonymous actor/bystander exposure and work-gate crossings, without persisting private per-person snapshots or adding information to any provider. A scenario-only daily rotating invitation order changes *when* a voluntary care decision is offered, not whether one occurs or how long it lasts. Multi-actor overlap remains a future architecture decision and must settle all validated action effects and world time transactionally. [Specification](specifications/SHARED_CARE_CLOCK_AND_ROTATION_V1.md).
+
+
+## First narrowly concurrent authoritative action: simultaneous independent sleep
+
+The opt-in overlapping sleep service takes individually authored sleep/no-action choices at one persisted world time, validates each sleep via the standard executor, advances all inhabitants through exactly one shared interval, and commits all effects, bodies, private memories, world time, per-action results and durable batch replay identity in one SQLite write transaction. It rejects stale snapshots, any overlapping action IDs and public food choices (not yet supported in a batch). Sleepers receive their own recovery; bystanders only their ordinary elapsed-time needs. Observer aggregates do not enter any actor's perception. All inventory-mutating, contractual, social and market actions remain serial. [Specification](specifications/ATOMIC_OVERLAPPING_SLEEP_V1.md).
