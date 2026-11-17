@@ -180,6 +180,17 @@ class SQLiteStore:
                     result_json TEXT NOT NULL
                 )
             """)
+            # Additive v1 settlement ledger; historical snapshots stay schema v1.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS timed_harvest_actions_v1 (
+                    action_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    character_id TEXT NOT NULL,
+                    request_identity_json TEXT NOT NULL,
+                    duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
+                    receipt_json TEXT NOT NULL
+                )
+            """)
 
     def save_world(self, world: WorldState) -> None:
         with self._connect() as connection:
@@ -308,6 +319,16 @@ class SQLiteStore:
             return None
         return ActionResult.model_validate_json(row["result_json"])
 
+    def assert_timed_harvest_replay(self, action_id: str, identity: str) -> None:
+        """Accepted replay is legal only with the original immutable request."""
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT request_identity_json FROM timed_harvest_actions_v1
+                WHERE action_id=?
+            """, (action_id,)).fetchone()
+        if row is None or row["request_identity_json"] != identity:
+            raise ValueError("Timed harvest action ID replay changed identity or parameters.")
+
     def commit_step(
         self,
         world: WorldState,
@@ -320,6 +341,7 @@ class SQLiteStore:
         work_session: dict | None = None,
         work_break: dict | None = None,
         owned_food: dict | None = None,
+        timed_harvest=None,
     ) -> None:
         """Atomically persist one completed step, including optional work and payroll."""
         if world.world_id != character.world_id:
@@ -332,8 +354,40 @@ class SQLiteStore:
             raise ValueError("Step character snapshots must have unique IDs.")
         if any(item.world_id != world.world_id for item in additional_characters):
             raise ValueError("All step characters must belong to the committed world.")
+        if timed_harvest is not None and (
+            not action_result.accepted
+            or timed_harvest.action_id != action_result.action_id
+            or timed_harvest.world_id != world.world_id
+            or timed_harvest.actor_id != character.character_id
+            or set(ids) != set(timed_harvest.expected_characters)
+        ):
+            raise ValueError("Timed harvest settlement and step identities differ.")
 
         with self._connect() as connection:
+            if timed_harvest is not None:
+                # SQLite writer reservation prevents a competing authoritative
+                # step from slipping between optimistic checks and settlement.
+                connection.execute("BEGIN IMMEDIATE")
+                saved = connection.execute(
+                    "SELECT state_json FROM world_snapshots WHERE world_id=?",
+                    (world.world_id,),
+                ).fetchone()
+                if saved is None or saved["state_json"] != timed_harvest.expected_world_json:
+                    raise ValueError("World changed after timed-harvest preflight.")
+                saved_characters = connection.execute(
+                    "SELECT character_id,state_json FROM character_snapshots WHERE world_id=?",
+                    (world.world_id,),
+                ).fetchall()
+                if ({row["character_id"]: row["state_json"] for row in saved_characters}
+                        != timed_harvest.expected_characters):
+                    raise ValueError("Population changed after timed-harvest preflight.")
+                original = WorldState.model_validate_json(saved["state_json"])
+                from datetime import timedelta
+                if (world.simulation_tick != original.simulation_tick + 1
+                        or world.simulation_time != original.simulation_time + timedelta(
+                            seconds=timed_harvest.authorization.duration_seconds)
+                        or action_result.completed_at != world.simulation_time):
+                    raise ValueError("Timed harvest must advance exactly one shared interval.")
             existing = connection.execute(
                 "SELECT 1 FROM action_results WHERE action_id = ?",
                 (action_result.action_id,),
@@ -347,6 +401,24 @@ class SQLiteStore:
             self._upsert_character(connection, character)
             for additional in additional_characters:
                 self._upsert_character(connection, additional)
+
+            if timed_harvest is not None:
+                from app.simulation.timed_harvest import proposal_identity
+                receipt = timed_harvest.settle(
+                    connection, world, character, action_result.completed_at,
+                )
+                connection.execute("""
+                    INSERT INTO timed_harvest_actions_v1
+                    (action_id,world_id,character_id,request_identity_json,
+                     duration_seconds,receipt_json) VALUES(?,?,?,?,?,?)
+                """, (
+                    action_result.action_id, world.world_id,
+                    character.character_id,
+                    proposal_identity(world.world_id, character.character_id,
+                                      timed_harvest.request),
+                    timed_harvest.authorization.duration_seconds,
+                    receipt.model_dump_json(),
+                ))
 
             if owned_food is not None:
                 # One atomic transaction spans all body clocks, world time,
