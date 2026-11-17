@@ -28,6 +28,7 @@ from app.simulation.own_firm_recovery import OwnFirmRecoveryProvider
 from app.experiments.circulation_diagnostics import food_purchase_reachability, summarize_circulation
 from app.experiments.work_food_pipeline import WorkFoodPipelineAudit, summarize_work_food_pipeline
 from app.experiments.care_clock_audit import CareClockAudit, rotated_care_order, summarize_care_clock
+from app.experiments.local_food_purchase_order import afternoon_buyers, summarize_purchase_roles
 from app.experiments.nutrition_readiness_audit import nutrition_readiness_snapshot, summarize_nutrition_readiness
 from app.experiments.food_supply_phases import flour_supply_snapshot, summarize_flour_supply_phases
 from app.experiments.physiology_supply_audit import workforce_snapshot, summarize_physiology_supply
@@ -95,6 +96,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     household_food_reserve_days: int=0,
                     household_protected_cash_minor: int=0,
                     adaptive_initial_price_minor: int=95,
+                    afternoon_purchase_order: str='sorted',
                     opening_flour_per_mill: int=0,
                     opening_wallet_minor: int=0,
                     adaptive_flour_price_minor: int | None=None,
@@ -130,6 +132,15 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 individual_households and paid_morning_care and paid_food_world_time)) or
             (household_food_reserve_days==0 and household_protected_cash_minor!=0)):
         raise ValueError("Food reserve planning needs paid timed morning care, 0-3 reserve days and valid cash.")
+    if afternoon_purchase_order not in ('sorted', 'workers-first') or (
+        afternoon_purchase_order == 'workers-first' and not (
+            individual_households and individual_work_and_harvest
+            and coordinated_labor_market and paid_morning_care
+            and paid_food_world_time and adaptive
+            and not prework_paid_market and not postpayroll_paid_market
+        )
+    ):
+        raise ValueError("Workers-first retail ordering needs postwork individual paid-food economy.")
     if type(afternoon_fresh_flour_only) is not bool or (
         afternoon_fresh_flour_only and not keep_afternoon_flour_listing
     ):
@@ -656,10 +667,15 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 ({job.manager_id for job in jobs} if coordinated_labor_market else set()))])
             if self_directed is not None else None)
         if self_directed is not None:
-            bought=self_directed.run_day(world.world_id,day,world.simulation_time,
-                sorted({job.worker_id for job in jobs} |
-                    ({job.manager_id for job in jobs} if coordinated_labor_market else set())),
-                retain_paid_food=paid_morning_care)
+            buyers=afternoon_buyers(
+                jobs, afternoon_purchase_order,
+                include_managers=coordinated_labor_market,
+            )
+            bought=self_directed.run_day(
+                world.world_id,day,world.simulation_time,buyers,
+                retain_paid_food=paid_morning_care,
+                actor_order='provided' if afternoon_purchase_order=='workers-first' else 'sorted',
+            )
             afternoon_people = sorted({job.worker_id for job in jobs} |
                                       {job.manager_id for job in jobs})
             nutrition_afternoon = (
@@ -687,6 +703,14 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             bought=household.fill_day(world.world_id,day,world.simulation_time)
             eaten=sum(household.consume_owned_flour(world.world_id,job.worker_id,day,
                        world.simulation_time) for job in jobs)
+        afternoon_paid_role_counts = (
+            summarize_purchase_roles(store, world.world_id, day, jobs)
+            if self_directed is not None and coordinated_labor_market else None
+        )
+        if afternoon_paid_role_counts is not None and (
+            afternoon_paid_role_counts["total"] != bought.fulfilled
+        ):
+            raise AssertionError("Completed afternoon purchases must match real role-group receipts.")
         after_household_flour=flour_supply_snapshot(store,world.world_id)
         snap=audit(store,world.world_id)
         public_remaining=snap["public_provisions_remaining"]
@@ -766,6 +790,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "closing_carried_paid_flour_units": closing_paid_flour,
                       "prework_offer_decisions": prework_offer_decisions,
                       "afternoon_flour_offer_decisions": afternoon_flour_offer_decisions,
+                      "afternoon_paid_purchase_roles": afternoon_paid_role_counts,
                       "household_access":access,
                       "skipped_extraction":skipped_extraction,
                       "personal_sleep_actions":care.slept,
@@ -822,6 +847,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
         "adaptive_initial_price_minor":adaptive_initial_price_minor,
+        "afternoon_purchase_order": afternoon_purchase_order,
         "adaptive_flour_price_minor":adaptive_flour_price_minor,
         "opening_flour_per_mill": opening_flour_per_mill,
         "opening_wallet_minor": opening_wallet_minor,

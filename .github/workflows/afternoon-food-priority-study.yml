@@ -1,0 +1,41 @@
+name: ACE real food buyer order and day-five work cliff
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/experiments/afternoon_food_priority_study.py'
+      - 'app/experiments/local_food_purchase_order.py'
+      - 'tests/test_afternoon_food_priority.py'
+      - '.github/workflows/afternoon-food-priority-study.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  actual-buyer-order:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline project
+        run: python -m pip install -e .
+      - name: Study 8 real 30-day food-economy worlds
+        run: python -m app.experiments.afternoon_food_priority_study --output food-priority-results --days 30
+      - name: Archive anonymous role-level comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: food-priority-summary
+          path: food-priority-results/summary.json
+          if-no-files-found: warn
