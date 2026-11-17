@@ -5,6 +5,7 @@ from pathlib import Path
 from app.domain.models import (
     ActionResult,
     CharacterState,
+    EventType,
     ConversationSession,
     MemoryEntry,
     MemorySource,
@@ -180,7 +181,13 @@ class SQLiteStore:
                     result_json TEXT NOT NULL
                 )
             """)
-            # Additive v1 settlement ledger; historical snapshots stay schema v1.
+            # Additive v1 ledger, compatible with pre-existing snapshot schemas.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS timed_harvest_requests_v1 (
+                    action_id TEXT PRIMARY KEY,
+                    request_identity_json TEXT NOT NULL
+                )
+            """)
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS timed_harvest_actions_v1 (
                     action_id TEXT PRIMARY KEY,
@@ -319,6 +326,14 @@ class SQLiteStore:
             return None
         return ActionResult.model_validate_json(row["result_json"])
 
+    def get_timed_harvest_attempt_identity(self, action_id: str) -> str | None:
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT request_identity_json FROM timed_harvest_requests_v1
+                WHERE action_id=?
+            """, (action_id,)).fetchone()
+        return row["request_identity_json"] if row else None
+
     def assert_timed_harvest_replay(self, action_id: str, identity: str) -> None:
         """Accepted replay is legal only with the original immutable request."""
         with self._connect() as connection:
@@ -342,6 +357,7 @@ class SQLiteStore:
         work_break: dict | None = None,
         owned_food: dict | None = None,
         timed_harvest=None,
+        harvest_request_identity: str | None = None,
     ) -> None:
         """Atomically persist one completed step, including optional work and payroll."""
         if world.world_id != character.world_id:
@@ -354,8 +370,11 @@ class SQLiteStore:
             raise ValueError("Step character snapshots must have unique IDs.")
         if any(item.world_id != world.world_id for item in additional_characters):
             raise ValueError("All step characters must belong to the committed world.")
+        if harvest_request_identity is not None and not harvest_request_identity:
+            raise ValueError("Timed harvest request identity must be nonempty.")
         if timed_harvest is not None and (
-            not action_result.accepted
+            harvest_request_identity is None
+            or not action_result.accepted
             or timed_harvest.action_id != action_result.action_id
             or timed_harvest.world_id != world.world_id
             or timed_harvest.actor_id != character.character_id
@@ -407,6 +426,27 @@ class SQLiteStore:
                 receipt = timed_harvest.settle(
                     connection, original, old_actor, action_result.completed_at,
                 )
+                harvest_event_row = connection.execute(
+                    "SELECT event_json FROM world_events WHERE event_id=?",
+                    (receipt.harvest_event_id,),
+                ).fetchone()
+                if harvest_event_row is None:
+                    raise ValueError("Harvest receipt lacks authoritative material event.")
+                material_event = WorldEvent.model_validate_json(
+                    harvest_event_row["event_json"]
+                )
+                if (material_event.world_id != world.world_id
+                        or material_event.event_type != EventType.NATURAL_RESOURCE_HARVESTED
+                        or material_event.actor_character_id != character.character_id
+                        or material_event.correlation_id != action_result.action_id
+                        or material_event.occurred_at != action_result.completed_at
+                        or material_event.payload.get("source_id") != receipt.source_id
+                        or material_event.payload.get("harvest_id") != receipt.harvest_id
+                        or material_event.payload.get("organization_id") != receipt.organization_id
+                        or material_event.payload.get("quantity") != receipt.quantity
+                        or material_event.payload.get("stack_id") != receipt.resulting_stack_id):
+                    raise ValueError("Harvest material event has inconsistent provenance.")
+                action_result.resulting_event_ids.append(receipt.harvest_event_id)
                 connection.execute("""
                     INSERT INTO timed_harvest_actions_v1
                     (action_id,world_id,character_id,request_identity_json,
@@ -419,6 +459,12 @@ class SQLiteStore:
                     timed_harvest.authorization.duration_seconds,
                     receipt.model_dump_json(),
                 ))
+
+            if harvest_request_identity is not None:
+                connection.execute("""
+                    INSERT INTO timed_harvest_requests_v1
+                    (action_id,request_identity_json) VALUES(?,?)
+                """, (action_result.action_id, harvest_request_identity))
 
             self._upsert_world(connection, world)
             self._upsert_character(connection, character)
