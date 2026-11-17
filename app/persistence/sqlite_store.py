@@ -328,6 +328,13 @@ class SQLiteStore:
 
     def get_timed_harvest_attempt_identity(self, action_id: str) -> str | None:
         with self._connect() as connection:
+            if connection.execute("""
+                SELECT 1 FROM sqlite_master
+                WHERE type='table' AND name='timed_harvest_requests_v1'
+            """).fetchone() is None:
+                # An older database may not have run the additive migration
+                # yet; legacy non-harvest replay must remain readable.
+                return None
             row = connection.execute("""
                 SELECT request_identity_json FROM timed_harvest_requests_v1
                 WHERE action_id=?
