@@ -750,3 +750,22 @@ A new research configuration uses three genuine grain/flour firms instead of two
 ### Measured 16-world nutrient and ecology capacity result (2026-11-17)
 
 [Real GitHub Actions research #43995073326](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43995073326) ran seed 77/88 × initial fatigue × historical scarcity / bulk ordinary flour / nutrient-dense no-renewal / nutrient-dense renewable: 16 genuine 30-day worlds with authoritative material conservation and paid ledger receipts. The earlier 12-world capacity-only run proved an additional physical bound: 0.72/day hunger gain exceeds a single ordinary paid meal's 0.55 relief. The nutrient-dense option consumes **3 grain per meal** and gives **0.85 relief**, supported by three actual mills, real company payroll, finite six-grain daily source renewal per mill, and company-financed opening wallets. In rested nutrient-dense renewable worlds, seed 77/88 produced **45/56 completed shifts, 66/88 paid meals, 248/324 true harvested grain**, and kept actual work **10/13** and meals **20/28** during the last ten days, with activity still present on day 30. However severe hunger remains **108/86** person-days, markets/production alternate, and all initially fatigued worlds still have **zero** late-ten-day work and meals or harvest. Neither ordinary capacity nor dense food without renewable inputs maintained late work. [Full measured analysis](docs/experiments/ANALYSIS_ENDOGENOUS_FOOD_CAPACITY_30DAY.md). A complete agricultural time-bearing action, full 12-resident nourishment, and stable daily food equilibrium are **not** yet implemented. Final 3.11/3.12 CI must be verified independently.
+
+
+### Core-owned opt-in timed harvest gateway (Issue #95; 2026-11-17)
+
+Fresh `main` inspected at `0895e27e346f5dba24d6e6648c0d40b73ed1ee64`.
+[Open PR #88](https://github.com/Blovikos/artificial-civilization-engine/pull/88)
+(`13c4509e8b7f17495e36b67afe6e171aff9137d8`) is divergent
+and GitHub reports `mergeable=false`; do not merge based on old SHA CI.
+New Core v1 `harvest_renewable` proposal gateway reuses the serial
+`SimulationEngine.step` duration/all-resident biology and transactional
+`SQLiteStore.commit_step`. It requires a trusted domain-authorized duration
+and synchronous finite material settlement, validates material-event provenance,
+captures immutable accepted/rejected replay identities, rejects stale or partial
+population and rolls back the shared interval after any SQL/material failure.
+Legacy `RenewableResourceEngine.harvest` stays untouched and instant.
+See [specification](docs/specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md).
+Production activation is blocked on Biology/Ecology and Economist ownership
+agreement. This change does not introduce overlap, production rates or payroll;
+PR-head focused/full 3.11/3.12 CI and relevant regressions must still be verified.
