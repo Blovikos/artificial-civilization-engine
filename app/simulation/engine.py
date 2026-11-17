@@ -1554,6 +1554,15 @@ class SimulationEngine:
                     ))
                 other_working[participant.character_id] = copy
 
+        # Preserve the pre-v1 commit_step calling shape for every legacy action
+        # and for custom test stores that implement the historical signature.
+        harvest_commit_kwargs = {}
+        if selected_proposal.action_type == "harvest_renewable":
+            harvest_commit_kwargs["harvest_request_identity"] = attempt_identity(
+                selected_proposal
+            )
+        if execution.timed_harvest is not None and result.accepted:
+            harvest_commit_kwargs["timed_harvest"] = execution.timed_harvest
         self.store.commit_step(
             world=working_world,
             character=working_character,
@@ -1565,11 +1574,7 @@ class SimulationEngine:
             work_session=execution.work_session if result.accepted else None,
             work_break=execution.work_break if result.accepted else None,
             owned_food=execution.owned_food if result.accepted else None,
-            timed_harvest=execution.timed_harvest if result.accepted else None,
-            harvest_request_identity=(
-                attempt_identity(selected_proposal)
-                if selected_proposal.action_type == "harvest_renewable" else None
-            ),
+            **harvest_commit_kwargs,
         )
 
         # Publish the committed state to the caller's objects only after commit.
