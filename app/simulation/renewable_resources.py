@@ -138,6 +138,8 @@ class RenewableResourceEngine:
         Never commits, rolls back or advances a separate clock.
         """
         source = RenewableResourceEngine._source(c, source_id)
+        # Biology #106 authoritative receipt-index audit, inside the Core lock.
+        RenewableResourceEngine._verified_harvest_receipts(c, source)
         if c.execute("""SELECT 1 FROM renewable_harvests
             WHERE source_id=? AND organization_id=? AND day=?""",
             (source_id, organization_id, day)).fetchone():
@@ -232,7 +234,8 @@ class RenewableResourceEngine:
             raise RenewableResourceError("Harvest needs a day and positive integer quantity.")
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            self._source(c, source_id)  # Preserve legacy source existence check on replay.
+            source = self._source(c, source_id)
+            self._verified_harvest_receipts(c, source)
             existing = c.execute("""SELECT harvest_json FROM renewable_harvests
                 WHERE source_id=? AND organization_id=? AND day=?""",
                 (source_id, organization_id, day)).fetchone()
@@ -282,6 +285,55 @@ class RenewableResourceEngine:
             raise RenewableResourceError("Source regeneration checkpoints are incomplete.")
         return total
 
+    @staticmethod
+    def _verified_harvest_receipts(c, source):
+        """Validate each receipt's indexed identity against its JSON provenance.
+
+        SQL uniqueness alone is insufficient: a forged indexed day could
+        reopen the same organization's claim while leaving material totals
+        unchanged. This check is called from preflight, locked settlement,
+        legacy extraction/replay and the independent ecological audit.
+        Historical receipts retain their original schema and need no backfill.
+        """
+        receipts = []
+        claims = set()
+        # Inspect indexed rows plus receipts whose indexed source was moved to
+        # another source by corruption. A source_id-filtered query would miss
+        # those rows and could reopen the old firm's legacy claim.
+        rows = c.execute(
+            """SELECT harvest_id, source_id, organization_id, day, harvest_json
+               FROM renewable_harvests ORDER BY source_id, day, organization_id, harvest_id"""
+        )
+        for row in rows:
+            try:
+                receipt = RenewableHarvest.model_validate_json(row["harvest_json"])
+            except ValueError as exc:
+                raise RenewableResourceError(
+                    "Source harvest journal contains an invalid receipt."
+                ) from exc
+            if (row["source_id"] != source.source_id
+                    and receipt.source_id != source.source_id):
+                continue
+            if (row["harvest_id"] != receipt.harvest_id
+                    or row["source_id"] != receipt.source_id
+                    or row["organization_id"] != receipt.organization_id
+                    or type(row["day"]) is not int
+                    or row["day"] != receipt.day
+                    or receipt.source_id != source.source_id
+                    or receipt.world_id != source.world_id
+                    or receipt.day > source.last_advanced_day):
+                raise RenewableResourceError(
+                    "Source harvest journal indexed identity or day is inconsistent."
+                )
+            claim = (receipt.source_id, receipt.organization_id, receipt.day)
+            if claim in claims:
+                raise RenewableResourceError(
+                    "Source harvest journal contains a duplicate daily claim."
+                )
+            claims.add(claim)
+            receipts.append(receipt)
+        return receipts
+
     def audit_source(self, source_id):
         """Validate physical pool conservation from immutable emission journals."""
         with self.store._connect() as c:
@@ -290,11 +342,7 @@ class RenewableResourceEngine:
                 regenerated=self._verified_regeneration_total(c, source)
             except RenewableResourceError as exc:
                 raise AssertionError(str(exc)) from exc
-            rows=c.execute("""SELECT harvest_json FROM renewable_harvests WHERE source_id=?""",
-                           (source_id,)).fetchall()
-            receipts=[RenewableHarvest.model_validate_json(r["harvest_json"]) for r in rows]
-            if any(r.world_id!=source.world_id or r.quantity<=0 for r in receipts):
-                raise AssertionError("Source harvest journal disagrees with world.")
+            receipts=self._verified_harvest_receipts(c, source)
             harvested=sum(r.quantity for r in receipts)
             # The opening source quantity must be independent of current stock
             # and journal totals; otherwise a missing debit could 'redefine'
