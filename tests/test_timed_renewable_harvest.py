@@ -217,6 +217,7 @@ def test_replay_after_restart_is_exact_and_cannot_debit_twice(tmp_path):
     original = _run(store, world, people, proposal)
     assert original.result.accepted
     prior_time = world.simulation_time
+    prior_energy = people[0].body.energy
     restarted = SQLiteStore(store.database_path)
     restarted.initialize()
     saved_world = restarted.load_world(world.world_id)
@@ -225,6 +226,7 @@ def test_replay_after_restart_is_exact_and_cannot_debit_twice(tmp_path):
     assert replayed.result == original.result
     assert replayed.events == []
     assert saved_world.simulation_time == prior_time
+    assert saved_people[0].body.energy == prior_energy
     assert natural.get_source(source.source_id).available_quantity == 3
     assert _journal_counts(store, source) == (1, 1)
     with pytest.raises(ValueError, match="changed"):
@@ -309,3 +311,83 @@ def test_invalid_physics_and_corrupt_material_provenance_fail_closed(tmp_path):
                   _proposal(world2, source2, seller2, sfac2))
     assert not denied.result.accepted
     assert _journal_counts(store2, source2) == (0, 0)
+
+
+def test_regeneration_checkpoint_after_real_elapsed_day_stays_finite(tmp_path):
+    store, world, people, _, seller, _, sfac, _, natural, source = _case(
+        tmp_path, initial=2, renewal=2,
+    )
+    # A real Core sleep action, not setting or incrementing a second clock,
+    # advances the global world to virtual day 1 before regeneration.
+    world.properties["sleep_duration_seconds"] = 16 * 3600
+    store.save_world(world)
+    assert _run(
+        store, world, people, _proposal(world, source, seller, sfac),
+    ).result.accepted
+    assert natural.get_source(source.source_id).available_quantity == 0
+    sleep = ActionProposal(
+        action_id="bio-sleep-between-days", world_id=world.world_id,
+        actor_character_id="seller", action_type="sleep", parameters={},
+    )
+    assert _run(store, world, people, sleep).result.accepted
+    assert world.simulation_time.day == 4
+    assert natural.advance_day(source.source_id, 1, world.simulation_time) == 2
+    second = _run(
+        store, world, people,
+        _proposal(world, source, seller, sfac, action_id="bio-harvest-day-1",
+                  quantity=1, local_day=1),
+    )
+    assert second.result.accepted
+    assert _journal_counts(store, source) == (2, 2)
+    assert natural.audit_source(source.source_id) == {
+        "source_id": source.source_id, "resource_type": "grain",
+        "unit": "kg", "opening_quantity": 2, "regenerated_quantity": 2,
+        "harvested_quantity": 3, "closing_quantity": 1,
+        "capacity": 5, "days_advanced": 2,
+    }
+
+
+def test_settlement_rechecks_stock_changed_after_preflight(tmp_path):
+    store, world, people, _, seller, buyer, sfac, bfac, natural, source = _case(
+        tmp_path,
+    )
+
+    class RacingAuthority(TimedRenewableHarvestAuthority):
+        def authorize(self, world, actor, request, store):
+            terms = super().authorize(world, actor, request, store)
+            # A separate valid old-style consumer extracts in the gap between
+            # preflight and Core's BEGIN IMMEDIATE. That extraction persists;
+            # the now-unfulfillable timed action must roll back completely.
+            natural.harvest(
+                source.source_id, buyer.organization_id, "buyer",
+                bfac.facility_id, 0, 4, world.simulation_time,
+            )
+            return terms
+
+    initial_body = store.load_character("seller").body
+    with pytest.raises(ValueError, match="Insufficient finite source stock"):
+        _run(store, world, people, _proposal(world, source, seller, sfac),
+             authority=RacingAuthority())
+    assert world.simulation_tick == 0
+    assert store.load_world(world.world_id).simulation_tick == 0
+    assert store.load_character("seller").body == initial_body
+    assert natural.audit_source(source.source_id)["closing_quantity"] == 1
+    assert natural.audit_source(source.source_id)["harvested_quantity"] == 4
+    assert _journal_counts(store, source) == (1, 0)
+    assert store.get_action_result("bio-harvest-1") is None
+
+
+def test_active_remote_facility_does_not_grant_local_harvest(tmp_path):
+    store, world, people, orgs, seller, _, sfac, _, natural, source = _case(tmp_path)
+    remote = orgs.register_facility(
+        seller.organization_id, "seller", "elsewhere",
+        "Remote site", "mill", occurred_at=world.simulation_time,
+    )
+    result = _run(
+        store, world, people,
+        _proposal(world, source, seller, sfac,
+                  facility_id=remote.facility_id),
+    )
+    assert not result.result.accepted
+    assert _journal_counts(store, source) == (0, 0)
+    assert natural.audit_source(source.source_id)["closing_quantity"] == 5
