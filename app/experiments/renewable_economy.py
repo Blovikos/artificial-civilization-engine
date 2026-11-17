@@ -45,6 +45,9 @@ from app.simulation.local_vacancy_response import LocalVacancyResponse
 from app.simulation.economy import EconomicEngine
 from app.simulation.employment import EmploymentEngine
 from app.experiments.paid_timed_harvest import VoluntaryPaidHarvestScheduler
+from app.experiments.paid_harvest_economic_audit import (
+    matched_pre_offer_manifest, committed_economic_stages,
+)
 from app.domain.models import PhysicalConditionState
 from app.simulation.paid_work_commitment import PaidWorkCommitment
 from app.simulation.livelihood_planning import PrivateLivelihoodPlanner
@@ -503,6 +506,17 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     "flour", "Opening retail flour", opening_flour_per_mill,
                     "units", "renewable_trial_opening_flour", world.simulation_time,
                 )
+    paired_pre_offer = (
+        matched_pre_offer_manifest(
+            store, world, jobs, sources, invited_food_buyers,
+            fee_minor=timed_harvest_fee_minor,
+        ) if timed_harvest_fee_minor is not None else None
+    )
+    if paired_pre_offer is not None:
+        (output / "paid-harvest-pre-offer.json").write_text(
+            json.dumps(paired_pre_offer, sort_keys=True, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
     market=EnterpriseEngine(store)
     firm_history=FirmCashHistory(store) if firm_cash_discipline else None
     def produced_flour_stacks() -> set[str]:
@@ -595,6 +609,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         regenerated=harvested=0
         skipped_extraction=0
         harvest_wages_minor=harvest_actions=harvest_worker_refusals=0
+        harvest_manager_refusals=harvest_domain_denials=0
         for job,source_id in sources:
             # Actual virtual-day checkpoint for opt-in time-bearing actions.
             # The old instantaneous fixture retains its original day cadence.
@@ -623,6 +638,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 harvest_wages_minor += attempt.wage_minor
                 harvest_actions += int(attempt.accepted)
                 harvest_worker_refusals += int(attempt.worker_declined)
+                harvest_manager_refusals += int(attempt.manager_declined)
+                harvest_domain_denials += int(attempt.domain_rejected)
                 skipped_extraction += int(not attempt.accepted)
                 continue
             regenerated+=natural.advance_day(source_id,day,world.simulation_time)
@@ -936,6 +953,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                        "timed_harvest_actions":harvest_actions,
                        "harvest_wages_paid_minor":harvest_wages_minor,
                        "harvest_worker_refusals":harvest_worker_refusals,
+                       "harvest_manager_refusals":harvest_manager_refusals,
+                       "harvest_core_denials":harvest_domain_denials,
                       "invited_food_buyers":len(invited_food_buyers),
                       "observed_residents":len(closing_population),
                       "severe_hunger_residents_12":sum(
@@ -1052,7 +1071,13 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             and len(grain_sources)*regeneration_per_day >= grain_per_portion*needed_portions),
     }
     balances=[enterprise_cash_bridge(market,job.organization_id) for job in jobs]
+    harvest_committed_stages = (
+        committed_economic_stages(store, world.world_id)
+        if timed_harvest_fee_minor is not None else None
+    )
     report={
+        "pre_offer_matching": paired_pre_offer,
+        "harvest_committed_economic_stages": harvest_committed_stages,
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
         "food_capacity_profile":food_capacity_profile,
