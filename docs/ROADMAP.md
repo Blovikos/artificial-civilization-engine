@@ -127,3 +127,8 @@ Review [v1 contract](specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md),
 [ADR 0004](decisions/0004-atomic-time-bearing-harvest-gateway.md), and
 [Issue #95](https://github.com/Blovikos/artificial-civilization-engine/issues/95).
 Do not count this gateway as evidence of sustainable community food supply.
+
+
+### Pending integration: finite time-bearing renewable extraction (Issue #97)
+
+A stacked, opt-in Biology adapter is under review against [Core gateway #102](https://github.com/Blovikos/artificial-civilization-engine/pull/102). The causal target is a finite local source debited into an authorized organization-owned stack while every resident experiences one shared virtual interval and the actor pays configured energy/fatigue costs. It includes no mandatory harvest, no wages, no auto-refresh, and rejects overnight actions until the daily regeneration contract is agreed. See [Biology design](specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md). This is **pending PR review and CI**, not an implemented capability in main or an evidence of ecological sustainability. Economist #98 owns any later paid participation.
