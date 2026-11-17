@@ -78,10 +78,12 @@ def compare_livelihood_capacity(*, output: Path, days: int = 30,
             arms = {}
             for name, profile, regen in (
                 ("historical-scarcity", "baseline", 1),
-                ("capacity-without-renewal", "balanced-mills", 0),
-                ("capacity-with-renewal", "balanced-mills", 4),
+                ("bulk-flour-without-nutrition", "balanced-mills", 4),
+                ("nutritious-no-renewal", "dense-meals", 0),
+                ("nutritious-and-renewable", "dense-meals", 6),
             ):
-                balanced = profile == "balanced-mills"
+                balanced = profile != "baseline"
+                dense = profile == "dense-meals"
                 report = renewable_trial(
                     output=output/group/name, seed=seed, days=days,
                     adaptive=True, regeneration_per_day=regen,
@@ -95,23 +97,25 @@ def compare_livelihood_capacity(*, output: Path, days: int = 30,
                     afternoon_purchase_role_audit=True,
                     harvest_feasibility_audit=True, work_food_pipeline_audit=True,
                     food_capacity_profile=profile,
-                    harvest_reserve_batches=6 if balanced else 12,
+                    harvest_reserve_batches=4 if dense else 6 if balanced else 12,
                     opening_wallet_minor=100 if balanced else 0,
                     adaptive_initial_price_minor=100 if balanced else 95,
                 )
                 outcome = _outcome(report)
                 if outcome["capacity_bounds"]["physically_sufficient_throughput_if_all_choose_to_act"] != (
-                    balanced and regen == 4
+                    dense and regen == 6
                 ):
                     raise AssertionError("Physical supply upper bound is inconsistent.")
                 arms[name] = outcome
             groups[group] = arms
     summary = {
-        "protocol": "ACE voluntary paid-food physical capacity and ecology v1",
+        "protocol": "ACE paid-food material and nutrition feasibility v1",
         "days": days, "seeds": list(seeds), "groups": groups,
         "limitations": [
+            "The theoretical bound includes physiological daily hunger and one-meal authority.",
             "A theoretically sufficient throughput does not guarantee livelihood.",
-            "The multi-variable balanced scenario is not a single-factor causal treatment.",
+            "Historical, bulk and dense food recipes differ in disclosed infrastructure.",
+            "Only the dense-food renewal versus zero-renewal contrast isolates ecology.",
             "Opening personal wallets transfer funds from their own company, never mint money.",
             "Every manager may decline harvest and every worker may decline employment.",
             "Harvest transactions do not yet consume a physical work-time action.",
