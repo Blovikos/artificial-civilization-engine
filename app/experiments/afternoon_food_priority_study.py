@@ -39,6 +39,7 @@ def compare_afternoon_priority(*, output: Path, days: int=30,
                     finite_community_food=True, community_meals_per_location=0,
                     coordinated_labor_market=True, firm_cash_discipline=True,
                     afternoon_purchase_order=order,
+                    afternoon_purchase_role_audit=True,
                 )
                 if (not report["money_conserved"] or report["funding_during_run_minor"]!=0
                     or not all(b["reconciles"] for b in report["enterprise_cash_bridges"])

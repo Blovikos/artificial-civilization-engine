@@ -97,6 +97,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     household_protected_cash_minor: int=0,
                     adaptive_initial_price_minor: int=95,
                     afternoon_purchase_order: str='sorted',
+                    afternoon_purchase_role_audit: bool=False,
                     opening_flour_per_mill: int=0,
                     opening_wallet_minor: int=0,
                     adaptive_flour_price_minor: int | None=None,
@@ -132,6 +133,13 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 individual_households and paid_morning_care and paid_food_world_time)) or
             (household_food_reserve_days==0 and household_protected_cash_minor!=0)):
         raise ValueError("Food reserve planning needs paid timed morning care, 0-3 reserve days and valid cash.")
+    if type(afternoon_purchase_role_audit) is not bool or (
+        afternoon_purchase_role_audit and not (
+            individual_households and coordinated_labor_market
+            and not prework_paid_market and not postpayroll_paid_market
+        )
+    ):
+        raise ValueError("Role-level purchase audit requires a single postwork market window.")
     if afternoon_purchase_order not in ('sorted', 'workers-first') or (
         afternoon_purchase_order == 'workers-first' and not (
             individual_households and individual_work_and_harvest
@@ -705,7 +713,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                        world.simulation_time) for job in jobs)
         afternoon_paid_role_counts = (
             summarize_purchase_roles(store, world.world_id, day, jobs)
-            if self_directed is not None and coordinated_labor_market else None
+            if afternoon_purchase_role_audit else None
         )
         if afternoon_paid_role_counts is not None and (
             afternoon_paid_role_counts["total"] != bought.fulfilled
@@ -848,6 +856,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "seed":seed,"days":days,"adaptive":adaptive,
         "adaptive_initial_price_minor":adaptive_initial_price_minor,
         "afternoon_purchase_order": afternoon_purchase_order,
+        "afternoon_purchase_role_audit": afternoon_purchase_role_audit,
         "adaptive_flour_price_minor":adaptive_flour_price_minor,
         "opening_flour_per_mill": opening_flour_per_mill,
         "opening_wallet_minor": opening_wallet_minor,

@@ -41,8 +41,11 @@ any stock remains.
 
 The baseline is unchanged `'sorted'`, and the new policy is restricted to
 individual, timed postwork paid-food economies with no early purchase
-window. An observer counts confirmed purchased flour by purchaser's **role
-only** per day. Private buyer IDs never enter any public summary and the
+window. The opt-in `afternoon_purchase_role_audit=True` observer counts
+confirmed purchased flour by purchaser's **role only** per day. This
+observer is intentionally restricted to a single after-work market window:
+early and post-payroll alternative window checkpoints are different
+protocols and must not be mixed into one afternoon receipt count. Private buyer IDs never enter any public summary and the
 observer cannot influence the next participant's proposal.
 
 ## Matched diagnostic protocol
