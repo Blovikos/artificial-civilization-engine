@@ -35,7 +35,7 @@ class PersistedClockFrame:
     persisted_at: str
     simulation_tick: int
     elapsed_seconds: int
-    population_ids: tuple[str, ...]
+    population_ids: list[str]
     body_age_days: dict[str, float]
     body_sha256: str
     world_sha256: str
@@ -144,7 +144,7 @@ class StrictStudyClock:
             persisted_at=instant.isoformat(),
             simulation_tick=persisted.simulation_tick,
             elapsed_seconds=int(elapsed),
-            population_ids=STUDY_RESIDENTS,
+            population_ids=list(STUDY_RESIDENTS),
             body_age_days={person.character_id: person.body.age_days for person in population},
             body_sha256=hashlib.sha256(
                 json.dumps(
