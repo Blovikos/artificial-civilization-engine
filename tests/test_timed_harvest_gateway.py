@@ -166,6 +166,8 @@ def test_timed_harvest_commits_one_clock_all_bodies_material_and_two_causal_even
                           if e.event_type == EventType.NATURAL_RESOURCE_HARVESTED)
     assert resource_event.correlation_id == "harvest-1"
     assert resource_event.event_id in result.resulting_event_ids
+    assert resource_event.event_id in {e.event_id for e in step.events}
+    assert set(result.resulting_event_ids).issubset({e.event_id for e in step.events})
     assert all(e.world_id == world.world_id for e in store.list_events(world.world_id))
 
 
