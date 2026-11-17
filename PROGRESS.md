@@ -817,3 +817,56 @@ Research proposed v2 still requires cross-domain pre-outcome approval and
 a valid actor/contract-matched T0 control. Keep PR #106 Draft/HOLD; the
 next Economist author restack, independent QA #117 and exact-final-SHA CI
 are mandatory. Historical runs on other SHAs are not release evidence.
+
+### Issue #98: draft time-bearing contractual worker-harvest integration (2026-11-17)
+
+A separate Economist branch stacked on Biology #106 (itself on Core #102)
+implements a review candidate, distinct from preparatory H6/H12 #105.
+The previous manager-only instantaneous extraction remains unchanged.
+An explicit manager service offer and independent nonmanager worker
+acceptance bind existing active employment, membership, local facility
+and source, with no permission for managers to pay themselves. Core's
+existing action/transaction advances the whole population clock,
+debits finite ecology, credits only real organization-owned grain,
+and writes a correlated event and immutable service receipt; an
+optional P1 fee debits true treasury and credits worker wallet through
+two balanced ledger entries within that transaction. P0 deliberately
+pays zero. Negative checks cover no consent, liquidity, wrong rights,
+rollback after both material and payroll, and replay after restart.
+
+The six-firm fixture is opt-in; all 12 wallets/people remain real and
+H12 offers all 12 local paid food opportunities, with no fabricated
+meals or cash. Engineering-only body parameters remain a blocker to
+the frozen Research #101 treatment; **no A0–A5 outcomes or sustained
+economy are claimed**. This stage is awaiting final exact-SHA CI,
+independent QA #99, Lead #93 and Bio/Core contract signoff, and an
+approved Research prospective amendment if necessary. No merge.
+
+## Economist #98 / QA #111 audit — 2026-11-17 (stacked draft, not in main)
+
+Starting candidate `151e9a36`; parent Core #102 `63195823`.
+QA #111 `8d709acf` proved that corrupting only
+`renewable_harvests.day` after a paid accepted day-zero harvest reopened a
+second accepted firm/source/day claim. Initial QA full 3.11 was **664 passed,
+1 failed**; this is not a green release result. Biology #106 later supplied
+author-owned physical receipt identity validation at `cd2fe6a` (including
+legacy and timed paths). Economist #109 incorporates that Bio fix by a
+two-parent integration commit, without rewriting the Biology branch.
+
+Economist separately validates historical paid/unpaid service→material
+identity and linkage to the accepted manager-offer/worker-consent agreement,
+real employer, worker and signed P1 transaction; current settlement validates
+actual owned stack, material event and additive debit/credit entry references
+before returning. An unbalanced or missing historical wage journal denies
+a new service. New tests probe forged SQL day, ledger mutation, 19-minor
+liquidity denial and 12-body full rollback. The independent QA #111 tests,
+release-head dual-Python fast/full CI, approvals and relevant offline evidence
+must all be rechecked on the **final new SHA**; the historical old green run
+does not clear the new QA P2. Research #101 A5/T1 semantics still differ from
+the engineering-only profile; no 96-world science or sustainability inference
+without prospective amendment. **Do not merge.**
+
+
+### Issue #121 — Economist restack onto Core #114 + Biology #106 (candidate; QA HOLD)
+
+Economist #109 now incorporates canonical Core #102 rejected-path full-population, actor-matching, exact world/body CAS under `BEGIN IMMEDIATE` from Core #114 and Biology #106's reviewed finite-source and SQL↔JSON receipt guards. The opt-in separate manager offer and employee consent, active employment contract, same-world local rights and 0/20-minor treasury-funded service remain intact. Only accepted physically recorded material extraction can trigger the balanced 20-minor company-to-worker transfer; P0 records material/service but no wage. Refused fresh proposals consume one ordinary 60-second tick after complete CAS, while stale/partial/SQL-fault/replay cannot persist time, bodies, owned stock or payroll. Previous `df90d7e` CI 677/677 does not test this integration. Independent unchanged QA #117, exact final-SHA fast/full Python 3.11/3.12, Lead review and a prospectively approved Research v2 are separate gates; no A0–A5 claim, merge or sustainability evidence.

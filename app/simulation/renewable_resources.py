@@ -130,7 +130,7 @@ class RenewableResourceEngine:
     @staticmethod
     def _harvest_in_connection(c, source_id, organization_id, actor_id,
                                facility_id, day, quantity, occurred_at, *,
-                               action_id=None):
+                               action_id=None, validate_worker=None):
         """Canonical finite transfer; caller owns the SQLite transaction.
 
         The same material and organization authority path is used by the
@@ -138,15 +138,19 @@ class RenewableResourceEngine:
         Never commits, rolls back or advances a separate clock.
         """
         source = RenewableResourceEngine._source(c, source_id)
-        # Never authorize a second transfer on a corrupted SQL day projection.
-        # This also protects the historical instantaneous extraction path.
+        # Biology #106 authoritative receipt-index audit, inside the Core lock.
         RenewableResourceEngine._verified_harvest_receipts(c, source)
         if c.execute("""SELECT 1 FROM renewable_harvests
             WHERE source_id=? AND organization_id=? AND day=?""",
             (source_id, organization_id, day)).fetchone():
             raise RenewableResourceError("Source organization already harvested this day.")
         org = OrganizationEngine._org(c, organization_id)
-        OrganizationEngine._manager(c, organization_id, actor_id)
+        if validate_worker is None:
+            OrganizationEngine._manager(c, organization_id, actor_id)
+        else:
+            # Only an opted-in trusted timed worker adapter may supply this.
+            # Legacy instant harvesting remains manager-only.
+            validate_worker(c, source_id, organization_id, actor_id, facility_id)
         if org.world_id != source.world_id or org.status != OrganizationStatus.ACTIVE:
             raise RenewableResourceError("Harvesting organization is not active in source world.")
         facility_row = c.execute("""SELECT facility_json FROM organization_facilities
@@ -231,7 +235,6 @@ class RenewableResourceEngine:
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
             source = self._source(c, source_id)
-            # Replays must not bypass validation of persisted receipt identities.
             self._verified_harvest_receipts(c, source)
             existing = c.execute("""SELECT harvest_json FROM renewable_harvests
                 WHERE source_id=? AND organization_id=? AND day=?""",
@@ -337,6 +340,8 @@ class RenewableResourceEngine:
             source=self._source(c,source_id)
             try:
                 regenerated=self._verified_regeneration_total(c, source)
+                # Biology's audit API reports physical corruption as AssertionError.
+                # Keep the receipt validator under the same exception boundary.
                 receipts=self._verified_harvest_receipts(c, source)
             except RenewableResourceError as exc:
                 raise AssertionError(str(exc)) from exc

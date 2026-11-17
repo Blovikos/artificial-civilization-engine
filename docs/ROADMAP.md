@@ -148,3 +148,36 @@ SQL-index/JSON identity checks. Denied committed requests spend one ordinary
 tick; stale/missing population and settlement faults spend none. Economist
 #109 and unchanged independent QA #117 still require exact-SHA integration.
 Prospective Research v2 is not an approved experiment.
+
+### Issue #98: contractual harvest and twelve-person food chain — integration review
+
+A new **stacked, unmerged** Economist integration candidate builds on Core
+#102 and Biology #106 and carries the six-firm H6/H12 fixture from #105.
+It adds independently consented employee extraction, actual time/body cost,
+firm-owned grain, source-correlated cash settlement (0/20 minor units),
+preserved manager no-self-wage restrictions and existing paid flour
+production/retail/household mechanics. The existing three-firm and
+instant manager paths remain default. Acceptance requires exact-head
+Python 3.11+3.12 fast/full CI, QA/Lead review and an appropriately
+controlled offline study. **Research #101's preregistered exact
+3600-second/0.10-energy arm and UTC horizon are not yet implemented by
+the Bio time-per-unit policy; the engineering toggle is not confirmatory.**
+No guaranteed continuation or food security is implied.
+
+### Draft next gate: Economist #98 QA #111 integration audit (2026-11-17)
+
+Core #102's atomic accepted timed action and Biology #106's physical
+receipt-index checks remain independent authority boundaries. The stacked
+Economist PR #109 now checks historical service-vs-material identity,
+agreement/worker/employer links, exact paid-wage ledger references, and
+organization-owned inventory under the same Core transaction. It also tests
+fault-injected rollback of all 12 bodies and the paid-food chain. This is
+a **candidate under independent QA HOLD**, not main implementation or proof of
+continuous survival. Require final 3.11/3.12 paid-food-fast/full success, QA
+#99 negative recheck, Lead signoff and a prospectively aligned Research #101
+protocol before approving or interpreting a 96-world study.
+
+
+### Issue #121 economic stack reassembly — release blocked
+
+The Economist #109 candidate is restacked on Biology #106 after Biology consumed Core #114 in canonical Core #102. The combined CAS applies to accepted and rejected harvests, retaining Biology's finite-source/receipt guard and Economist's separate worker consent, active contract, 0/20-minor ledger, true company liquidity, preserved production/retail and all-twelve-resident voluntary nutrition opportunities. The old green `df90d7e` matrix is superseded. Release still requires exact-new-SHA four-job CI, unchanged independent QA #117 negative cases (nine previously red CAS controls), domain and Lead acceptance and Research v2 prospective decision. Remain Draft: no main merge or 96-world interpretation.

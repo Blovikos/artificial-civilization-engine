@@ -326,3 +326,53 @@ no persisted effects. Biology's exact ordered regeneration checkpoints and
 indexed SQL-to-JSON harvest receipt identity are checked at preflight and
 again within that one transaction. PR #106 stays Draft pending Economist and
 independent QA; this integration is not part of `main`.
+
+## Opt-in contractual paid finite-source extraction — Economist #98 (proposed)
+
+A distinct worker-service agreement is offered by an active local firm's
+authorized manager and independently accepted by its contracted nonmanager
+worker. The manager never becomes a paid employee simply by holding office,
+and cannot create a contract paying themselves. An ordinary production
+employment contract is necessary but not sufficient to authorize resource
+extraction. Actor-facing decisions use visible local source and the firm's
+own stock; no global firm inventory or coworker wallets are exposed.
+
+The authoritative proposed route is:
+`manager offer → worker harvest choice and acceptance →
+Core harvest_renewable → Bio physical/source revalidation →
+finite natural source debit + actual organization-owned grain stack →
+Economist in-connection 0/20 minor worker fee →
+Core world/body/clock/action/replay commit →
+contracted production → locally offered flour → independently paid and
+consumed meals`. One Core transaction spans harvest ownership, ledger
+and physical outcomes; later production and retail have separate existing
+validated receipts. Refusal, depleted source, insolvent treasury, bodily
+limits and unused offers remain legitimate failed paths. Earlier legacy
+instant manager harvest remains opt-out and unpaid. Cross-domain changes
+and Research #101 physics require owner acceptance; this is not
+production rollout or approved preregistered A0–A5.
+
+### Draft #98 economic service provenance after QA #111 (unmerged)
+
+The opt-in paid time-bearing harvest has distinct manager offer and
+nonmanager-worker acceptance backed by employment/membership, co-located
+organization/source/facility, and a real employer treasury. Biology #106 owns
+finite-source receipt-index audits on both instant and timed paths; Economist
+#98 additionally joins each accepted service to its physical `harvest_id`,
+action, accepted agreement, stock ownership and double-entry wage transaction,
+including replayed and historical same-firm/day service records. Core #102 owns
+the single serial world clock, full population persistence and transactional
+rollback; neither Biology nor Economist creates an independent action clock.
+
+This stacked draft keeps the preexisting grain→workshop→local
+sale→household purchase→time-bearing paid eating chain intact, with no
+guaranteed buyers or survival. See
+`docs/specifications/PAID_HARVEST_ECONOMIC_HANDOFF_V1.md`.
+The Research #101 physics/rejection-path contract mismatch remains open;
+QA and Architect approval, dual-Python final SHA CI and compatible offline
+evidence are required before merge.
+
+
+### Combined Core/Biology/Economist CAS and payroll boundary (Issue #121; unmerged)
+
+The canonical Core #102 rejected-path CAS fix from #114 now precedes both accepted and denied new timed harvest requests: actor-matching complete population snapshots, full-world and all-resident serialized snapshot equality inside the same `BEGIN IMMEDIATE`, and one ordinary 60s rejection interval only when that precondition is valid. Biology #106 remains responsible for finite source, physical feasibility, canonical indexed-versus-JSON harvest identity, and locked material settlement. Economist's existing worker-specific consent/employment authority and signed 0/20-minor service ledger operate *inside that same settlement* after the physical transfer. No second payroll clock, second harvest transaction, guaranteed supply or private actor state exposure is introduced. Stale/partial/replay/SQL error cannot create a second wage or persistent physical action. This stacked integration requires independent QA #117 before main release.
