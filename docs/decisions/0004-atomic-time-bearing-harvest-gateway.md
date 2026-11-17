@@ -22,7 +22,7 @@ locality, ownership, resources and bodily viability. The existing
 `SimulationEngine.step` owns one interval for every resident. Extend only
 its existing `SQLiteStore.commit_step` transaction boundary with optional
 domain settlement under `BEGIN IMMEDIATE`, complete population/world
-snapshot comparison, material event verification and immutable replay
+snapshot comparison, material event verification and immutable hashed replay
 identity for accepted/rejected attempts. No implicit default domain adapter.
 
 Use two **additive v1 tables** for replay identity and receipt. Retain
