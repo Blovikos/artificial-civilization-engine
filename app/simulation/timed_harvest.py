@@ -33,6 +33,11 @@ class TimedHarvestAuthorization(ACEModel):
     """Trusted biology/authority answer; no implicit or default elapsed time."""
 
     duration_seconds: int = Field(gt=0, strict=True)
+    # Trusted exertion scalar; no agent-supplied body effect. None keeps
+    # pre-domain Core fake authorities backward-compatible (no exertion).
+    labor_intensity: float | None = Field(
+        default=None, gt=0, le=1, strict=True, allow_inf_nan=False,
+    )
 
 
 class TimedHarvestReceipt(ACEModel):

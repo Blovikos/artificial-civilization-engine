@@ -1123,6 +1123,8 @@ class SimulationEngine:
                 "source_id": request.source_id, "organization_id": request.organization_id,
                 "facility_id": request.facility_id, "local_day": request.local_day,
                 "quantity": request.quantity, "duration_seconds": terms.duration_seconds,
+                **({"labor_intensity": terms.labor_intensity}
+                   if terms.labor_intensity is not None else {}),
             },
         )
         return ActionExecution(
@@ -1132,6 +1134,10 @@ class SimulationEngine:
                 resulting_event_ids=[event.event_id], completed_at=completed_at,
             ),
             event=event, duration_seconds=terms.duration_seconds,
+            body_effects=(
+                {"labor_intensity": terms.labor_intensity}
+                if terms.labor_intensity is not None else None
+            ),
             timed_harvest=TimedHarvestCommit(
                 action_id=proposal.action_id, world_id=world.world_id,
                 actor_id=actor.character_id, request=request,

@@ -134,3 +134,17 @@ world time. Biology #106 and Economist #109 remain independently owned,
 stacked integration dependencies; independent QA #111 and final-SHA CI are
 required. Do not count this gateway as evidence of sustainable community food
 supply.
+
+
+### Pending integration: finite time-bearing renewable extraction (Issue #97)
+
+A stacked, opt-in Biology adapter is under review against [Core gateway #102](https://github.com/Blovikos/artificial-civilization-engine/pull/102). The causal target is a finite local source debited into an authorized organization-owned stack while every resident experiences one shared virtual interval and the actor pays configured energy/fatigue costs. It includes no mandatory harvest, no wages, no auto-refresh, and rejects overnight actions until the daily regeneration contract is agreed. See [Biology design](specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md). A QA #99 P2 hardening pass in the same stacked draft rejects forged/missing/future regeneration checkpoints before material credit; exact day-order and balance both matter, and settlement faults roll back the shared transaction. Research's frozen 3600s/0.10-per-action protocol is not equivalent to quantity-proportional v1 physics, so its treatment requires explicit pre-outcome amendment or a reviewed new interface before any 96-world study. This remains **pending new-head PR review and CI**, not implemented in main or evidence of ecological sustainability. Economist #98 owns any later paid participation.
+
+**Core #114 restack gate:** the canonical Core #102 dependency now includes
+full-population, actor-matching in-transaction CAS for accepted **and denied**
+new harvests. The Biology #106 stacked integration preserves accepted
+per-unit time/exertion, finite material transfer, regeneration sequence and
+SQL-index/JSON identity checks. Denied committed requests spend one ordinary
+tick; stale/missing population and settlement faults spend none. Economist
+#109 and unchanged independent QA #117 still require exact-SHA integration.
+Prospective Research v2 is not an approved experiment.
