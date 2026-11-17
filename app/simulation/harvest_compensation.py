@@ -20,7 +20,7 @@ from app.domain.economy import (
 from app.domain.labor import EmploymentContract, EmploymentStatus
 from app.domain.models import ACEModel, CharacterState, EventType, WorldEvent, new_id
 from app.domain.organization import (
-    OrganizationFacility, OrganizationRole, OrganizationStatus,
+    OrganizationFacility, OrganizationResourceStack, OrganizationRole, OrganizationStatus,
 )
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.organizations import OrganizationEngine
@@ -58,6 +58,14 @@ class HarvestServicePayment(ACEModel):
     worker_id: str
     amount_minor: int = Field(ge=0, strict=True)
     transaction_id: str | None = None
+    # Optional additive audit fields; historical v1 rows remain readable.
+    employment_contract_id: str | None = None
+    employer_account_id: str | None = None
+    worker_account_id: str | None = None
+    currency: str | None = None
+    harvest_event_id: str | None = None
+    debit_entry_id: str | None = None
+    credit_entry_id: str | None = None
     occurred_at: datetime
 
 
@@ -96,6 +104,77 @@ class HarvestCompensationEngine:
         if account.balance_minor != row["balance_minor"]:
             raise HarvestServiceError("Harvest service account and balance column disagree.")
         return account
+
+    @staticmethod
+    def _verify_prior_service_links(c, offer: HarvestServiceAgreement, day: int) -> None:
+        """Fail closed on corrupted service/material linkage, not physical laws.
+
+        Each prior accepted service of ANY worker for this firm's source is
+        checked against the immutable material JSON, not merely the SQL day
+        index. Biology must independently validate the full resource journal.
+        """
+        rows = c.execute(
+            """SELECT p.action_id,p.harvest_id,p.world_id AS paid_world,
+                      p.agreement_id,p.transaction_id,p.amount_minor,p.receipt_json,
+                      a.agreement_json,h.source_id AS indexed_source,
+                      h.organization_id AS indexed_org,h.day AS indexed_day,
+                      h.harvest_json,t.transaction_json
+               FROM harvest_service_payments_v1 p
+               JOIN harvest_service_agreements_v1 a ON a.agreement_id=p.agreement_id
+               LEFT JOIN renewable_harvests h ON h.harvest_id=p.harvest_id
+               LEFT JOIN economic_transactions t ON t.transaction_id=p.transaction_id
+               WHERE a.world_id=? AND a.organization_id=? AND a.source_id=?""",
+            (offer.world_id, offer.organization_id, offer.source_id),
+        ).fetchall()
+        for row in rows:
+            if row["harvest_json"] is None:
+                raise HarvestServiceError("Historical service lacks physical harvest.")
+            agreement = HarvestServiceAgreement.model_validate_json(row["agreement_json"])
+            paid = HarvestServicePayment.model_validate_json(row["receipt_json"])
+            physical = RenewableHarvest.model_validate_json(row["harvest_json"])
+            if (agreement.agreement_id != row["agreement_id"]
+                    or agreement.world_id != offer.world_id
+                    or agreement.organization_id != offer.organization_id
+                    or agreement.source_id != offer.source_id
+                    or paid.action_id != row["action_id"]
+                    or paid.harvest_id != row["harvest_id"]
+                    or paid.world_id != row["paid_world"]
+                    or paid.world_id != offer.world_id
+                    or paid.organization_id != offer.organization_id
+                    or paid.agreement_id != agreement.agreement_id
+                    or paid.worker_id != agreement.worker_id
+                    or paid.amount_minor != row["amount_minor"]
+                    or paid.transaction_id != row["transaction_id"]
+                    or physical.harvest_id != paid.harvest_id
+                    or physical.world_id != offer.world_id
+                    or physical.source_id != row["indexed_source"]
+                    or physical.organization_id != row["indexed_org"]
+                    or physical.source_id != offer.source_id
+                    or physical.organization_id != offer.organization_id
+                    or physical.day != row["indexed_day"]):
+                raise HarvestServiceError("Historical paid/material receipt keys disagree.")
+            if paid.amount_minor:
+                if row["transaction_json"] is None:
+                    raise HarvestServiceError("Paid harvest has no payroll transaction.")
+                tx = EconomicTransaction.model_validate_json(row["transaction_json"])
+                entries = c.execute(
+                    """SELECT account_id,amount_minor,currency FROM economic_ledger_entries
+                       WHERE transaction_id=?""", (paid.transaction_id,),
+                ).fetchall()
+                if (tx.transaction_id != paid.transaction_id
+                        or tx.world_id != offer.world_id
+                        or tx.reference_id != agreement.agreement_id
+                        or tx.amount_minor != paid.amount_minor
+                        or len(entries) != 2
+                        or sorted((r["account_id"],r["amount_minor"]) for r in entries)
+                        != sorted(((tx.debit_account_id,-paid.amount_minor),
+                                   (tx.credit_account_id,paid.amount_minor)))
+                        or any(r["currency"] != tx.currency for r in entries)):
+                    raise HarvestServiceError("Prior paid service ledger is not balanced.")
+            elif paid.transaction_id is not None:
+                raise HarvestServiceError("Unpaid service has phantom payroll.")
+            if physical.day == day:
+                raise HarvestServiceError("This firm/source/day already has a settled service.")
 
     @classmethod
     def _check_binding(cls, c, offer: HarvestServiceAgreement) -> tuple:
@@ -252,6 +331,7 @@ class HarvestCompensationEngine:
                 or source.location_id != facility.location_id
                 or world.simulation_time < contract.started_at):
             raise HarvestServiceError("Worker is not employed and local at action time.")
+        self._verify_prior_service_links(c, offer, request.local_day)
         if treasury.balance_minor < offer.fee_minor:
             raise HarvestServiceError("Employer cannot fund the agreed harvest compensation.")
         return offer
@@ -267,16 +347,56 @@ class HarvestCompensationEngine:
         expected_harvest_id = str(uuid5(
             NAMESPACE_URL, f"ace:harvest:receipt:{world.world_id}:{action_id}",
         ))
+        material_row = c.execute(
+            """SELECT source_id,organization_id,day,harvest_json FROM renewable_harvests
+               WHERE harvest_id=?""", (material.harvest_id,),
+        ).fetchone()
+        stack_row = c.execute(
+            """SELECT world_id,organization_id,location_id,resource_type,quantity,stack_json
+               FROM organization_resources WHERE stack_id=?""",
+            (material.resulting_stack_id,),
+        ).fetchone()
+        recorded = (RenewableHarvest.model_validate_json(material_row["harvest_json"])
+                    if material_row is not None else None)
+        stack = (OrganizationResourceStack.model_validate_json(stack_row["stack_json"])
+                 if stack_row is not None else None)
+        _, _, source, _, _, _ = self._check_binding(c, offer)
         if (material.harvest_id != expected_harvest_id
                 or material.world_id != world.world_id
                 or material.organization_id != offer.organization_id
                 or material.source_id != offer.source_id
                 or material.facility_id != offer.facility_id
                 or material.quantity != request.quantity
+                or material.day != request.local_day
+                or material.occurred_at != occurred_at
+                or recorded != material
+                or material_row["source_id"] != material.source_id
+                or material_row["organization_id"] != material.organization_id
+                or material_row["day"] != material.day
+                or stack is None
+                or stack.stack_id != material.resulting_stack_id
+                or stack.world_id != world.world_id
+                or stack.organization_id != offer.organization_id
+                or stack.location_id != source.location_id
+                or stack.resource_type != source.resource_type
+                or stack.unit != source.unit
+                or stack.quantity != material.quantity
+                or stack_row["world_id"] != stack.world_id
+                or stack_row["organization_id"] != stack.organization_id
+                or stack_row["location_id"] != stack.location_id
+                or stack_row["resource_type"] != stack.resource_type
+                or stack_row["quantity"] != stack.quantity
+                or event.world_id != world.world_id
+                or event.occurred_at != occurred_at
+                or event.location_id != source.location_id
                 or event.event_type != EventType.NATURAL_RESOURCE_HARVESTED
                 or event.correlation_id != action_id
                 or event.actor_character_id != offer.worker_id
                 or event.payload.get("harvest_id") != material.harvest_id
+                or event.payload.get("source_id") != material.source_id
+                or event.payload.get("organization_id") != material.organization_id
+                or event.payload.get("day") != material.day
+                or event.payload.get("quantity") != material.quantity
                 or event.payload.get("stack_id") != material.resulting_stack_id
                 or c.execute(
                     """SELECT 1 FROM renewable_harvests WHERE harvest_id=?
@@ -298,6 +418,7 @@ class HarvestCompensationEngine:
         org, contract, _, facility, payer, payee = self._check_binding(c, offer)
         amount = offer.fee_minor
         transaction = None
+        entries = ()
         if amount:
             for account in (payer, payee):
                 signed = c.execute(
@@ -377,6 +498,12 @@ class HarvestCompensationEngine:
             agreement_id=offer.agreement_id, worker_id=offer.worker_id,
             amount_minor=amount,
             transaction_id=transaction.transaction_id if transaction else None,
+            employment_contract_id=contract.contract_id,
+            employer_account_id=payer.account_id,
+            worker_account_id=payee.account_id,
+            currency=offer.currency, harvest_event_id=event.event_id,
+            debit_entry_id=entries[0].entry_id if entries else None,
+            credit_entry_id=entries[1].entry_id if entries else None,
             occurred_at=occurred_at,
         )
         c.execute(
