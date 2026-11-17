@@ -769,3 +769,26 @@ See [specification](docs/specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md).
 Production activation is blocked on Biology/Ecology and Economist ownership
 agreement. This change does not introduce overlap, production rates or payroll;
 PR-head focused/full 3.11/3.12 CI and relevant regressions must still be verified.
+
+
+## 104. Core #95 rejected-harvest full-population CAS (2026-11-17; HOLD)
+
+After inspecting `main@0895e27e346f5dba24d6e6648c0d40b73ed1ee64`
+and `Core #102@63195823fe34a0240f736b49e989584bca05223e`,
+identified a consistency hole: accepted harvest was protected by full-world /
+full-population `BEGIN IMMEDIATE` CAS, while denied, malformed and
+missing-authority proposals could persist an ordinary rejection tick without
+the same CAS or full resident evolution. The separate Core-owned hardening
+branch `core/issue-95-rejected-harvest-cas-hardening` adds immutable
+`TimedHarvestPreconditions` for every non-replayed harvest, checked at
+`SQLiteStore.commit_step` before world/time/body/event/result writes for
+**both** outcomes. A valid refusal still spends exactly one ordinary 60-second
+tick (no extra harvest exertion/material/pay); stale or absent population aborts
+without a partial clock or receipt. Additive Python API; no schema migration.
+Negative tests target omitted/partial data, actor mismatch, stale snapshots,
+two competing rejection requests, 12 residents, SQL-trigger rollback and
+restart/changed-parameter replay. Downstream Biology #106, Economist #109
+and independent QA #111 **have not been rebased or modified** by this branch.
+Research A5 remains an owner decision; QA and Lead approval are required
+before merge. Update the PR SHA and actual completed CI evidence separately;
+no tested/merged release status is implied here.
