@@ -308,3 +308,29 @@ does not depend on PR #88's experimental overlapping sleep.
 ### Biology & Ecology: proposed opt-in timed renewable harvest (#97)
 
 The staged Biology adapter (stacked on Core #102; **not yet main**) uses `TimedHarvestAuthority.authorize/settle` to validate finite world sources, preflight body feasibility and transfer harvested stock to organization-owned inventory inside Core's single SQLite step. The legacy `RenewableResourceEngine.harvest()` remains instant; both flows use the same in-connection finite transfer. The scenario must explicitly configure a virtual calendar anchor and per-resource physical parameters. Core owns the clock, action idempotency, global inhabitant progression, final body effects and transaction; Biology does **not** write a second body snapshot or commit time itself. The proposed trusted `labor_intensity` authorization addition is awaiting Core agreement. See [the v1 Biology specification](specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md). No payroll, wage contract, health validation claim or automatic regrowth is implied.
+
+
+## Opt-in contractual paid finite-source extraction — Economist #98 (proposed)
+
+A distinct worker-service agreement is offered by an active local firm's
+authorized manager and independently accepted by its contracted nonmanager
+worker. The manager never becomes a paid employee simply by holding office,
+and cannot create a contract paying themselves. An ordinary production
+employment contract is necessary but not sufficient to authorize resource
+extraction. Actor-facing decisions use visible local source and the firm's
+own stock; no global firm inventory or coworker wallets are exposed.
+
+The authoritative proposed route is:
+`manager offer → worker harvest choice and acceptance →
+Core harvest_renewable → Bio physical/source revalidation →
+finite natural source debit + actual organization-owned grain stack →
+Economist in-connection 0/20 minor worker fee →
+Core world/body/clock/action/replay commit →
+contracted production → locally offered flour → independently paid and
+consumed meals`. One Core transaction spans harvest ownership, ledger
+and physical outcomes; later production and retail have separate existing
+validated receipts. Refusal, depleted source, insolvent treasury, bodily
+limits and unused offers remain legitimate failed paths. Earlier legacy
+instant manager harvest remains opt-out and unpaid. Cross-domain changes
+and Research #101 physics require owner acceptance; this is not
+production rollout or approved preregistered A0–A5.
