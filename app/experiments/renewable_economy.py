@@ -610,6 +610,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         skipped_extraction=0
         harvest_wages_minor=harvest_actions=harvest_worker_refusals=0
         harvest_manager_refusals=harvest_domain_denials=0
+        harvest_schedule_denials=harvest_source_unavailable=0
+        harvest_offers=harvest_worker_acceptances=0
         for job,source_id in sources:
             # Actual virtual-day checkpoint for opt-in time-bearing actions.
             # The old instantaneous fixture retains its original day cadence.
@@ -640,6 +642,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 harvest_worker_refusals += int(attempt.worker_declined)
                 harvest_manager_refusals += int(attempt.manager_declined)
                 harvest_domain_denials += int(attempt.domain_rejected)
+                harvest_schedule_denials += int(attempt.schedule_denied)
+                harvest_source_unavailable += int(attempt.source_unavailable)
+                harvest_offers += int(attempt.offered)
+                harvest_worker_acceptances += int(attempt.worker_accepted)
                 skipped_extraction += int(not attempt.accepted)
                 continue
             regenerated+=natural.advance_day(source_id,day,world.simulation_time)
@@ -955,6 +961,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                        "harvest_worker_refusals":harvest_worker_refusals,
                        "harvest_manager_refusals":harvest_manager_refusals,
                        "harvest_core_denials":harvest_domain_denials,
+                       "harvest_schedule_denials":harvest_schedule_denials,
+                       "harvest_source_unavailable":harvest_source_unavailable,
+                       "harvest_service_offers":harvest_offers,
+                       "harvest_service_worker_acceptances":harvest_worker_acceptances,
                       "invited_food_buyers":len(invited_food_buyers),
                       "observed_residents":len(closing_population),
                       "severe_hunger_residents_12":sum(
