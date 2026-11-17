@@ -529,3 +529,136 @@ def test_journal_corruption_after_authorize_rolls_back_whole_timed_action(tmp_pa
     # The externally corrupted journal is not silently repaired by rollback.
     with pytest.raises(AssertionError, match="contiguous"):
         natural.audit_source(source.source_id)
+
+
+@pytest.mark.parametrize("damage", [
+    "indexed_day", "indexed_source", "indexed_organization", "indexed_harvest_id",
+    "json_day", "json_source", "json_organization", "json_harvest_id",
+])
+def test_corrupted_harvest_receipt_identity_denies_second_transfer(tmp_path, damage):
+    """QA #111 P2: SQL and JSON identities must match despite unchanged totals."""
+    import json
+
+    store, world, people, orgs, seller, _, facility, _, natural, source = _case(tmp_path)
+    first = _run(store, world, people, _proposal(
+        world, source, seller, facility, action_id="one-genuine-harvest",
+    ))
+    assert first.result.accepted
+    baseline_stock = natural.get_source(source.source_id).available_quantity
+    baseline_stacks = [(x.stack_id, x.quantity)
+                       for x in orgs.list_resources(seller.organization_id)]
+    with store._connect() as c:
+        row = c.execute(
+            "SELECT harvest_id, harvest_json FROM renewable_harvests WHERE source_id=?",
+            (source.source_id,),
+        ).fetchone()
+        if damage.startswith("indexed_"):
+            field, forged = {
+                "indexed_day": ("day", 999),
+                "indexed_source": ("source_id", "forged-source"),
+                "indexed_organization": ("organization_id", "forged-org"),
+                "indexed_harvest_id": ("harvest_id", "forged-harvest"),
+            }[damage]
+            c.execute(
+                f"UPDATE renewable_harvests SET {field}=? WHERE harvest_id=?",
+                (forged, row["harvest_id"]),
+            )
+        else:
+            payload = json.loads(row["harvest_json"])
+            field, forged = {
+                "json_day": ("day", 999),
+                "json_source": ("source_id", "forged-source"),
+                "json_organization": ("organization_id", "forged-org"),
+                "json_harvest_id": ("harvest_id", "forged-harvest"),
+            }[damage]
+            payload[field] = forged
+            c.execute(
+                "UPDATE renewable_harvests SET harvest_json=? WHERE harvest_id=?",
+                (json.dumps(payload), row["harvest_id"]),
+            )
+
+    second = _run(store, world, people, _proposal(
+        world, source, seller, facility, action_id=f"duplicate-after-{damage}",
+    ))
+    assert not second.result.accepted
+    assert second.result.failure_code == "harvest_preflight_rejected"
+    assert natural.get_source(source.source_id).available_quantity == baseline_stock
+    assert [(x.stack_id, x.quantity)
+            for x in orgs.list_resources(seller.organization_id)] == baseline_stacks
+    assert _journal_counts(store, source)[1] == 1
+    assert not any(e.event_type == EventType.NATURAL_RESOURCE_HARVESTED
+                   for e in second.events)
+    with pytest.raises(AssertionError, match="journal|reconcile"):
+        natural.audit_source(source.source_id)
+
+
+
+def test_corrupted_harvest_index_is_detected_inside_core_settlement(tmp_path):
+    """An accepted preflight cannot bypass the Core transaction's revalidation."""
+    from app.simulation.renewable_resources import RenewableResourceError
+
+    store, world, people, orgs, seller, buyer, sfac, bfac, natural, source = _case(tmp_path)
+    first = natural.harvest(
+        source.source_id, buyer.organization_id, "buyer", bfac.facility_id,
+        0, 1, world.simulation_time,
+    )
+    assert first.day == 0
+    old_world = store.load_world(world.world_id)
+    old_bodies = {p.character_id: store.load_character(p.character_id).body.model_dump_json()
+                  for p in people}
+    old_events = len(store.list_events(world.world_id))
+    old_stock = natural.get_source(source.source_id).available_quantity
+    old_stacks = [(x.stack_id, x.quantity)
+                  for x in orgs.list_resources(seller.organization_id)]
+
+    class CorruptAfterAuthorize(TimedRenewableHarvestAuthority):
+        def authorize(self, world, actor, request, store):
+            terms = super().authorize(world, actor, request, store)
+            with store._connect() as c:
+                c.execute(
+                    "UPDATE renewable_harvests SET day=999 WHERE harvest_id=?",
+                    (first.harvest_id,),
+                )
+            return terms
+
+    with pytest.raises(RenewableResourceError, match="harvest journal"):
+        _run(store, world, people, _proposal(
+            world, source, seller, sfac, action_id="locked-harvest-day-forgery",
+        ), authority=CorruptAfterAuthorize())
+    assert store.load_world(world.world_id) == old_world
+    assert world == old_world
+    assert {p.character_id: store.load_character(p.character_id).body.model_dump_json()
+            for p in people} == old_bodies
+    assert len(store.list_events(world.world_id)) == old_events
+    assert natural.get_source(source.source_id).available_quantity == old_stock
+    assert [(x.stack_id, x.quantity)
+            for x in orgs.list_resources(seller.organization_id)] == old_stacks
+    assert store.get_action_result("locked-harvest-day-forgery") is None
+
+
+def test_legacy_replay_refuses_corrupted_harvest_day_and_distinct_firms_allowed(tmp_path):
+    """Index corruption cannot reopen legacy claims; two firms may harvest fairly."""
+    from app.simulation.renewable_resources import RenewableResourceError
+
+    store, world, _, _, seller, buyer, sfac, bfac, natural, source = _case(tmp_path)
+    first = natural.harvest(
+        source.source_id, seller.organization_id, "seller",
+        sfac.facility_id, 0, 2, world.simulation_time,
+    )
+    second = natural.harvest(
+        source.source_id, buyer.organization_id, "buyer",
+        bfac.facility_id, 0, 1, world.simulation_time,
+    )
+    assert first.harvest_id != second.harvest_id
+    assert natural.audit_source(source.source_id)["harvested_quantity"] == 3
+    with store._connect() as c:
+        c.execute(
+            "UPDATE renewable_harvests SET day=999 WHERE harvest_id=?",
+            (first.harvest_id,),
+        )
+    with pytest.raises(RenewableResourceError, match="harvest journal"):
+        natural.harvest(
+            source.source_id, seller.organization_id, "seller",
+            sfac.facility_id, 0, 2, world.simulation_time,
+        )
+    assert natural.get_source(source.source_id).available_quantity == 2
