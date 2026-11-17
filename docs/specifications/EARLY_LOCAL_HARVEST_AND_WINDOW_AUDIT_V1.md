@@ -88,3 +88,8 @@ actors cannot be overridden; invalid targets fail before world creation.
 GitHub Actions must finish full Python 3.11/3.12 regression and the
 sixteen-world long experiment before merge or claiming the economics
 are fixed.
+
+
+## Completed empirical result
+
+[30-day study](../experiments/ANALYSIS_EARLY_LOCAL_HARVEST_30DAY.md) successfully measured 16 worlds in [Actions 43989906200](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43989906200). The proactive target generated 6–19 genuine source-reconciled units in initially rested worlds, but no extraction at all when actors started fatigued. Only worker-first/rested worlds converted earlier harvest into one or two extra real shifts, and their last work day moved from 10 to 11. All late ten-day work and food outcomes remained zero. [Dual-Python CI](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43989906050) passed 585 tests per version. These observations do not justify changing the default or claiming food security.
