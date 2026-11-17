@@ -227,14 +227,14 @@ def test_invalid_or_untrusted_requests_cannot_create_material(tmp_path, params):
     assert _amounts(store) == (4, 0, 0, 1)
 
 
-def test_wrong_world_and_actor_cannot_extract(tmp_path):
-    for extra in ({"actor": "intruder"}, {"world": "other"}):
-        store, world, people, authority = _setup(tmp_path / str(len(extra) + int("actor" in extra)))
-        step = SimulationEngine(store, timed_harvest_authority=authority).step(
-            world, people[0], _proposal(**extra), world_characters=people,
-        )
-        assert not step.result.accepted
-        assert _amounts(store) == (4, 0, 0, 1)
+@pytest.mark.parametrize("extra", [{"actor": "intruder"}, {"world": "other"}])
+def test_wrong_world_and_actor_cannot_extract(tmp_path, extra):
+    store, world, people, authority = _setup(tmp_path)
+    step = SimulationEngine(store, timed_harvest_authority=authority).step(
+        world, people[0], _proposal(**extra), world_characters=people,
+    )
+    assert not step.result.accepted
+    assert _amounts(store) == (4, 0, 0, 1)
 
 
 def test_commit_fault_after_material_debit_rolls_everything_back(tmp_path):
@@ -319,10 +319,11 @@ def test_save_reload_continue_and_incompatible_duration_fail_closed(tmp_path):
     assert _amounts(store) == (1, 3, 2, 2)
 
     invalid = _FiniteStubAuthority(duration=True)
-    with pytest.raises(ValueError, match="duration_seconds"):
-        SimulationEngine(reload_store, timed_harvest_authority=invalid).step(
-            updated_world, updated_people[0],
-            _proposal(action_id="harvest-3", quantity=1),
-            world_characters=updated_people,
-        )
-    assert _amounts(store) == (1, 3, 2, 2)
+    rejected = SimulationEngine(reload_store, timed_harvest_authority=invalid).step(
+        updated_world, updated_people[0],
+        _proposal(action_id="harvest-3", quantity=1),
+        world_characters=updated_people,
+    )
+    assert not rejected.result.accepted
+    assert rejected.result.failure_code == "harvest_preflight_rejected"
+    assert _amounts(store) == (1, 3, 2, 3)
