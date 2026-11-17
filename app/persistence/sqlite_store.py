@@ -185,7 +185,7 @@ class SQLiteStore:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS timed_harvest_requests_v1 (
                     action_id TEXT PRIMARY KEY,
-                    request_identity_json TEXT NOT NULL
+                    request_fingerprint TEXT NOT NULL
                 )
             """)
             connection.execute("""
@@ -193,7 +193,7 @@ class SQLiteStore:
                     action_id TEXT PRIMARY KEY,
                     world_id TEXT NOT NULL,
                     character_id TEXT NOT NULL,
-                    request_identity_json TEXT NOT NULL,
+                    request_fingerprint TEXT NOT NULL,
                     duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
                     receipt_json TEXT NOT NULL
                 )
@@ -336,19 +336,19 @@ class SQLiteStore:
                 # yet; legacy non-harvest replay must remain readable.
                 return None
             row = connection.execute("""
-                SELECT request_identity_json FROM timed_harvest_requests_v1
+                SELECT request_fingerprint FROM timed_harvest_requests_v1
                 WHERE action_id=?
             """, (action_id,)).fetchone()
-        return row["request_identity_json"] if row else None
+        return row["request_fingerprint"] if row else None
 
     def assert_timed_harvest_replay(self, action_id: str, identity: str) -> None:
         """Accepted replay is legal only with the original immutable request."""
         with self._connect() as connection:
             row = connection.execute("""
-                SELECT request_identity_json FROM timed_harvest_actions_v1
+                SELECT request_fingerprint FROM timed_harvest_actions_v1
                 WHERE action_id=?
             """, (action_id,)).fetchone()
-        if row is None or row["request_identity_json"] != identity:
+        if row is None or row["request_fingerprint"] != identity:
             raise ValueError("Timed harvest action ID replay changed identity or parameters.")
 
     def commit_step(
@@ -456,7 +456,7 @@ class SQLiteStore:
                 action_result.resulting_event_ids.append(receipt.harvest_event_id)
                 connection.execute("""
                     INSERT INTO timed_harvest_actions_v1
-                    (action_id,world_id,character_id,request_identity_json,
+                    (action_id,world_id,character_id,request_fingerprint,
                      duration_seconds,receipt_json) VALUES(?,?,?,?,?,?)
                 """, (
                     action_result.action_id, world.world_id,
@@ -470,7 +470,7 @@ class SQLiteStore:
             if harvest_request_identity is not None:
                 connection.execute("""
                     INSERT INTO timed_harvest_requests_v1
-                    (action_id,request_identity_json) VALUES(?,?)
+                    (action_id,request_fingerprint) VALUES(?,?)
                 """, (action_result.action_id, harvest_request_identity))
 
             self._upsert_world(connection, world)
