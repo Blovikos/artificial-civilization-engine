@@ -127,74 +127,119 @@ class RenewableResourceEngine:
                          "resource_type":source.resource_type,"quantity":gained}))
             return gained
 
+    @staticmethod
+    def _harvest_in_connection(c, source_id, organization_id, actor_id,
+                               facility_id, day, quantity, occurred_at, *,
+                               action_id=None):
+        """Canonical finite transfer; caller owns the SQLite transaction.
+
+        The same material and organization authority path is used by the
+        historical instant API and Core's time-bearing domain settlement.
+        Never commits, rolls back or advances a separate clock.
+        """
+        source = RenewableResourceEngine._source(c, source_id)
+        if c.execute("""SELECT 1 FROM renewable_harvests
+            WHERE source_id=? AND organization_id=? AND day=?""",
+            (source_id, organization_id, day)).fetchone():
+            raise RenewableResourceError("Source organization already harvested this day.")
+        org = OrganizationEngine._org(c, organization_id)
+        OrganizationEngine._manager(c, organization_id, actor_id)
+        if org.world_id != source.world_id or org.status != OrganizationStatus.ACTIVE:
+            raise RenewableResourceError("Harvesting organization is not active in source world.")
+        facility_row = c.execute("""SELECT facility_json FROM organization_facilities
+            WHERE facility_id=? AND organization_id=? AND active=1""",
+            (facility_id, organization_id)).fetchone()
+        if facility_row is None:
+            raise RenewableResourceError("Active local facility required.")
+        facility = OrganizationFacility.model_validate_json(facility_row["facility_json"])
+        if facility.location_id != source.location_id:
+            raise RenewableResourceError("Source and facility must be co-located.")
+        actor_row = c.execute("""SELECT state_json FROM character_snapshots
+            WHERE world_id=? AND character_id=?""",
+            (source.world_id, actor_id)).fetchone()
+        if actor_row is None or CharacterState.model_validate_json(
+                actor_row["state_json"]).body.location_id != source.location_id:
+            raise RenewableResourceError("Authorized manager must be physically at source.")
+        if source.last_advanced_day != day:
+            raise RenewableResourceError("Source must advance to this day first.")
+        if quantity > source.available_quantity:
+            raise RenewableResourceError("Insufficient regenerating natural stock.")
+
+        from uuid import NAMESPACE_URL, uuid5
+        stack_kwargs = (
+            {"stack_id": str(uuid5(NAMESPACE_URL, f"ace:harvest:stack:{source.world_id}:{action_id}"))}
+            if action_id is not None else {}
+        )
+        receipt_kwargs = (
+            {"harvest_id": str(uuid5(NAMESPACE_URL, f"ace:harvest:receipt:{source.world_id}:{action_id}"))}
+            if action_id is not None else {}
+        )
+        changed = source.model_copy(update={
+            "available_quantity": source.available_quantity - quantity,
+        })
+        stack = OrganizationResourceStack(
+            world_id=source.world_id, organization_id=org.organization_id,
+            location_id=source.location_id, resource_type=source.resource_type,
+            name=source.resource_type.title(), quantity=quantity, unit=source.unit,
+            inventory_cost_minor=None, created_at=occurred_at, updated_at=occurred_at,
+            **stack_kwargs,
+        )
+        receipt = RenewableHarvest(
+            source_id=source_id, world_id=source.world_id,
+            organization_id=organization_id, facility_id=facility_id, day=day,
+            quantity=quantity, resulting_stack_id=stack.stack_id,
+            occurred_at=occurred_at, **receipt_kwargs,
+        )
+        c.execute("UPDATE renewable_sources SET source_json=? WHERE source_id=?",
+                  (changed.model_dump_json(), source_id))
+        c.execute("INSERT INTO organization_resources VALUES(?,?,?,?,?,?,?)", (
+            stack.stack_id, stack.world_id, stack.organization_id,
+            stack.location_id, stack.resource_type, quantity, stack.model_dump_json(),
+        ))
+        c.execute("INSERT INTO renewable_harvests VALUES(?,?,?,?,?)", (
+            receipt.harvest_id, source_id, organization_id, day,
+            receipt.model_dump_json(),
+        ))
+        payload = {
+            "source_id": source_id, "harvest_id": receipt.harvest_id,
+            "organization_id": organization_id, "day": day, "quantity": quantity,
+            "stack_id": stack.stack_id,
+        }
+        if action_id is not None:
+            payload.update({
+                "facility_id": facility_id, "resource_type": source.resource_type,
+                "unit": source.unit,
+            })
+        event = WorldEvent(
+            world_id=source.world_id,
+            event_type=EventType.NATURAL_RESOURCE_HARVESTED,
+            occurred_at=occurred_at, actor_character_id=actor_id,
+            location_id=source.location_id, correlation_id=action_id,
+            payload=payload,
+        )
+        SQLiteStore._insert_event(c, event)
+        return receipt, event
+
     def harvest(self, source_id, organization_id, actor_id, facility_id,
                 day, quantity, occurred_at):
-        """Move bounded physical units to a local organization, atomically.
-
-        At most one extraction by a given organization per source and day.
-        A replay with the same parameters returns the original immutable receipt.
-        """
-        if type(day) is not int or day<0 or type(quantity) is not int or quantity<=0:
+        """Historical instantaneous local transfer (still no clock effects)."""
+        if type(day) is not int or day < 0 or type(quantity) is not int or quantity <= 0:
             raise RenewableResourceError("Harvest needs a day and positive integer quantity.")
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            source=self._source(c,source_id)
-            existing=c.execute("""SELECT harvest_json FROM renewable_harvests
+            existing = c.execute("""SELECT harvest_json FROM renewable_harvests
                 WHERE source_id=? AND organization_id=? AND day=?""",
-                (source_id,organization_id,day)).fetchone()
+                (source_id, organization_id, day)).fetchone()
             if existing:
-                old=RenewableHarvest.model_validate_json(existing["harvest_json"])
-                if (old.facility_id,old.quantity)!=(facility_id,quantity):
+                old = RenewableHarvest.model_validate_json(existing["harvest_json"])
+                if (old.facility_id, old.quantity) != (facility_id, quantity):
                     raise RenewableResourceError("Harvest replay changed its parameters.")
-                # Authorization still applies to idempotent reads of organization operations.
-                OrganizationEngine._manager(c,organization_id,actor_id)
+                OrganizationEngine._manager(c, organization_id, actor_id)
                 return old
-            org=OrganizationEngine._org(c,organization_id)
-            OrganizationEngine._manager(c,organization_id,actor_id)
-            if org.world_id!=source.world_id or org.status!=OrganizationStatus.ACTIVE:
-                raise RenewableResourceError("Harvesting organization is not active in source world.")
-            facility_row=c.execute("""SELECT facility_json FROM organization_facilities
-                WHERE facility_id=? AND organization_id=? AND active=1""",
-                (facility_id,organization_id)).fetchone()
-            if facility_row is None:
-                raise RenewableResourceError("Active local facility required.")
-            facility=OrganizationFacility.model_validate_json(facility_row["facility_json"])
-            if facility.location_id!=source.location_id:
-                raise RenewableResourceError("Source and facility must be co-located.")
-            actor_row=c.execute("""SELECT state_json FROM character_snapshots
-                WHERE world_id=? AND character_id=?""",
-                (source.world_id,actor_id)).fetchone()
-            if actor_row is None or CharacterState.model_validate_json(
-                    actor_row["state_json"]).body.location_id!=source.location_id:
-                raise RenewableResourceError("Authorized manager must be physically at source.")
-            if source.last_advanced_day!=day:
-                raise RenewableResourceError("Source must advance to this day first.")
-            if quantity>source.available_quantity:
-                raise RenewableResourceError("Insufficient regenerating natural stock.")
-            changed=source.model_copy(update={
-                "available_quantity":source.available_quantity-quantity})
-            stack=OrganizationResourceStack(world_id=source.world_id,
-                organization_id=org.organization_id,location_id=source.location_id,
-                resource_type=source.resource_type,name=source.resource_type.title(),
-                quantity=quantity,unit=source.unit,inventory_cost_minor=None,
-                created_at=occurred_at,updated_at=occurred_at)
-            receipt=RenewableHarvest(source_id=source_id,world_id=source.world_id,
-                organization_id=organization_id,facility_id=facility_id,day=day,
-                quantity=quantity,resulting_stack_id=stack.stack_id,occurred_at=occurred_at)
-            c.execute("UPDATE renewable_sources SET source_json=? WHERE source_id=?",
-                      (changed.model_dump_json(),source_id))
-            c.execute("INSERT INTO organization_resources VALUES(?,?,?,?,?,?,?)",
-                (stack.stack_id,stack.world_id,stack.organization_id,stack.location_id,
-                 stack.resource_type,quantity,stack.model_dump_json()))
-            c.execute("INSERT INTO renewable_harvests VALUES(?,?,?,?,?)",
-                      (receipt.harvest_id,source_id,organization_id,day,receipt.model_dump_json()))
-            self.store._insert_event(c,WorldEvent(world_id=source.world_id,
-                event_type=EventType.NATURAL_RESOURCE_HARVESTED,
-                occurred_at=occurred_at,actor_character_id=actor_id,
-                location_id=source.location_id,
-                payload={"source_id":source_id,"harvest_id":receipt.harvest_id,
-                         "organization_id":organization_id,"day":day,
-                         "quantity":quantity,"stack_id":stack.stack_id}))
+            receipt, _ = self._harvest_in_connection(
+                c, source_id, organization_id, actor_id, facility_id,
+                day, quantity, occurred_at,
+            )
             return receipt
 
     def audit_source(self, source_id):
