@@ -15,7 +15,7 @@ The manual-only `.github/workflows/vps-operator.yml` uses `workflow_dispatch` on
 
 Each manual operation is individually selectable. Either inspection can be run without the other runner being online; a requested job cannot run if **its own** matching runner is unavailable. A restart on an offline opposite-role runner still requires a live initiating runner. Operations share a non-cancelling concurrency group; there is no open-ended repair shell.
 
-As of the latest checked jobs, new runner `perviy` accepted `ace-vps` Python jobs on host `aleksejvag-vps-3`, while `vtoroy` accepted `ace-heavy` research on that host. Distinct work roots were `/home/runner/actions-runner/_work` and `/home/runner/actions-runner-1/_work`. Job labels are **selectors**, not a full runner-label inventory. The exact Unix accounts, systemd unit names, and complete registration labels still require host/GitHub administrative verification.
+**Observed label overlap:** the new runner `perviy` accepted `ace-vps` fast jobs while `vtoroy` accepted `ace-vps` full jobs *at the same time* (run 44023177112, 05:32–05:33 UTC); both also accepted `ace-heavy` jobs in earlier runs. Both use host `aleksejvag-vps-3`, with separate work roots `/home/runner/actions-runner/_work` and `/home/runner/actions-runner-1/_work`. Thus both matching roles are demonstrably schedulable on both registrations at those checkpoints. This **is not safe to rely on for cross-service restart routing**. Full current label inventory, Linux UIDs and exact unit names still require administrative verification.
 
 **Important rollout gate:** GitHub's main-branch API snapshot reports `protected: false`. Protect `main` against unreviewed changes to operator workflows and require relevant reviews before granting any passwordless restart rights. A private repository and an owner-actor check are not sufficient privilege isolation. If protection cannot be enabled or untrusted pull-request code can run under a sudo-enabled runner account, remain in inspection-only mode.
 
@@ -35,7 +35,7 @@ sudo systemctl list-unit-files --type=service 'actions.runner.*' --no-pager
 ps -eo user=,pid=,comm= | grep 'Runner.Listener' || true
 ```
 
-In GitHub **Settings → Actions → Runners**, confirm both registrations are online and have distinct intended custom labels `ace-vps` and `ace-heavy` (plus `self-hosted`, `linux`, `x64`). Match the real runner names to exact systemd services. For **each actual unit name copied from the preceding output**, inspect:
+In GitHub **Settings → Actions → Runners**, confirm both registrations are online and inspect all custom labels. Before enabling restarts, remove overlapping role selectors by assigning `ace-vps` only to its intended runner and `ace-heavy` only to its opposite runner (plus built-in `self-hosted`, `linux`, `x64` on each), unless a stronger reviewed scheduling isolation is implemented. Match the real runner names to exact systemd services. For **each actual unit name copied from the preceding output**, inspect:
 
 ```bash
 sudo systemctl show --no-pager -p Id -p User -p LoadState -p ActiveState -p MainPID -p FragmentPath 'ACTUAL_UNIT.service'
@@ -66,7 +66,7 @@ Do **not** use any of these installation commands on an unreviewed PR checkout. 
    sudo stat -c '%U %a %n' /usr/local/sbin/ace-runner-service /etc/ace-runner-ops /etc/ace-runner-ops/*.unit
    ```
 
-   The helper refuses symlinks, non-root-owned or writable mappings, duplicate units, malformed names, root-running services and known same-service cgroups. It uses only `systemctl restart` for the mapped unit; it cannot reinstall a runner, repair a label, or execute arbitrary commands. The cgroup guard is a safety check, **not** a security authorization boundary.
+   The helper refuses symlinks, non-root-owned or writable mappings, duplicate units, malformed names, root-running services and known same-service cgroups **and any caller not running in the mapped opposite service's cgroup**. It uses only `systemctl restart` for the mapped unit; it cannot reinstall a runner, repair a label, or execute arbitrary commands. The cgroup guard is an accident-prevention check, **not** a security authorization boundary; it may fail safely if sudo execution is moved to an unexpected cgroup.
 
 3. If the two runner jobs run under **different Unix accounts**, a trusted administrator may add exactly these per-account commands using `sudo visudo -f /etc/sudoers.d/ace-runner-ops`:
 
