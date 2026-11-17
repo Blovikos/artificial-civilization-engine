@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from app.domain.models import ActionProposal, PhysicalConditionState
+from app.domain.models import ActionProposal, BodyState, CharacterState, PhysicalConditionState
 from app.domain.organization import OrganizationRole
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.economy import EconomicEngine
@@ -157,6 +157,21 @@ def test_worker_consent_commits_paid_real_grain_all_bodies_and_balanced_cash(tmp
         assert (payment["debit_account_id"], payment["credit_account_id"]) == (
             seller.treasury_account_id, wallet.account_id,
         )
+        assert receipt["employment_contract_id"] == contract.contract_id
+        assert receipt["employer_account_id"] == seller.treasury_account_id
+        assert receipt["worker_account_id"] == wallet.account_id
+        assert receipt["currency"] == "RUB"
+        assert receipt["harvest_event_id"]
+        entries = c.execute(
+            """SELECT entry_id,account_id,amount_minor FROM economic_ledger_entries
+               WHERE transaction_id=?""", (receipt["transaction_id"],),
+        ).fetchall()
+        assert {r["entry_id"] for r in entries} == {
+            receipt["debit_entry_id"], receipt["credit_entry_id"],
+        }
+        assert {(r["account_id"],r["amount_minor"]) for r in entries} == {
+            (seller.treasury_account_id,-20), (wallet.account_id,20),
+        }
         assert c.execute(
             "SELECT SUM(amount_minor) FROM economic_ledger_entries WHERE transaction_id=?",
             (receipt["transaction_id"],),
@@ -264,6 +279,14 @@ def test_no_treasury_liquidity_no_worker_wage_or_resource(tmp_path):
 def test_fault_after_cash_material_writes_rolls_everything_back(tmp_path):
     (store, world, people, _, seller, fac, natural, source,
      econ, compensation, _, _) = paid_case(tmp_path)
+    for index in range(8):
+        resident = CharacterState(
+            character_id=f"econ-rollback-{index}", world_id=world.world_id,
+            name=f"Resident {index}", body=BodyState(location_id="town"),
+        )
+        store.save_character(resident)
+        people.append(resident)
+    assert len(people) == 12
     before = _counts(store)
     world_prior = world.model_dump_json()
     bodies_before = [p.body.model_dump_json() for p in people]
@@ -285,6 +308,76 @@ def test_fault_after_cash_material_writes_rolls_everything_back(tmp_path):
     assert natural.audit_source(source.source_id)["closing_quantity"] == 5
     assert econ.get_account(seller.treasury_account_id).balance_minor == treasury
     assert store.get_action_result("paid-harvest-1") is None
+
+
+@pytest.mark.parametrize("fee", [0, 20])
+def test_forged_harvest_day_cannot_reopen_paid_service_or_owned_stack(tmp_path, fee):
+    """QA P2 regression: SQL day changes, immutable harvest receipt stays day zero."""
+    (store, world, people, _, seller, fac, natural, source,
+     econ, compensation, contract, offer) = paid_case(tmp_path, fee=fee)
+    first = _run(store, world, people,
+                 _proposal(world, source, seller, fac), compensation)
+    assert first.result.accepted
+    with store._connect() as c:
+        c.execute(
+            """UPDATE renewable_harvests SET day=999
+               WHERE source_id=? AND organization_id=? AND day=0""",
+            (source.source_id, seller.organization_id),
+        )
+        row = c.execute(
+            """SELECT day,harvest_json FROM renewable_harvests
+               WHERE source_id=? AND organization_id=?""",
+            (source.source_id, seller.organization_id),
+        ).fetchone()
+        assert row["day"] == 999
+        assert json.loads(row["harvest_json"])["day"] == 0
+    counts = _counts(store)
+    remaining = natural.get_source(source.source_id).available_quantity
+    treasury = econ.get_account(seller.treasury_account_id).balance_minor
+    wallet = econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor
+    second = _run(store, world, people,
+                  _proposal(world, source, seller, fac,
+                            action_id="forged-sql-harvest-day"), compensation)
+    assert not second.result.accepted
+    assert _counts(store) == counts
+    assert natural.get_source(source.source_id).available_quantity == remaining
+    assert econ.get_account(seller.treasury_account_id).balance_minor == treasury
+    assert econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == wallet
+
+
+def test_past_wage_ledger_tampering_prevents_new_service_reuse(tmp_path):
+    (store, world, people, _, seller, fac, natural, source,
+     econ, compensation, contract, offer) = paid_case(tmp_path)
+    assert _run(store, world, people,
+                _proposal(world, source, seller, fac), compensation).result.accepted
+    with store._connect() as c:
+        c.execute(
+            """UPDATE economic_ledger_entries SET amount_minor=0
+               WHERE transaction_id=(
+                 SELECT transaction_id FROM harvest_service_payments_v1 LIMIT 1)
+               AND amount_minor=-20"""
+        )
+    before = _counts(store)
+    second = _run(store, world, people,
+                  _proposal(world, source, seller, fac,
+                            action_id="bad-history-new-action"), compensation)
+    assert not second.result.accepted
+    assert _counts(store) == before
+    assert natural.get_source(source.source_id).available_quantity == 3
+
+
+@pytest.mark.parametrize("funding", [0, 19])
+def test_underfunded_twenty_minor_service_cannot_create_wage_or_inventory(
+        tmp_path, funding):
+    (store, world, people, _, seller, fac, natural, source,
+     econ, compensation, _, _) = paid_case(tmp_path, funding=funding)
+    before = _counts(store)
+    declined = _run(store, world, people,
+                    _proposal(world, source, seller, fac), compensation)
+    assert not declined.result.accepted
+    assert _counts(store) == before
+    assert natural.get_source(source.source_id).available_quantity == 5
+    assert econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == 0
 
 
 def test_active_contract_and_co_location_revocation_fail_closed(tmp_path):
