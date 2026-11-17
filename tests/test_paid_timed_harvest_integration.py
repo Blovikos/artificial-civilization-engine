@@ -479,10 +479,13 @@ def test_real_harvest_stack_funds_workshop_output_local_sale_and_paid_meal(tmp_p
     assert natural.audit_source(source.source_id)["closing_quantity"] == 3
     assert sum(a["balance_minor"] for a in _accounts(store)) == total_money_before
     with store._connect() as c:
-        assert c.execute(
-            "SELECT COUNT(*) FROM enterprise_purchases WHERE received_stack_id=?",
-            (purchase.received_stack_id,),
-        ).fetchone()[0] == 1
+        # enterprise_purchases persists the purchase receipt as JSON, not
+        # a denormalized received_stack_id column.
+        assert sum(
+            json.loads(row["purchase_json"])["received_stack_id"]
+            == purchase.received_stack_id
+            for row in c.execute("SELECT purchase_json FROM enterprise_purchases")
+        ) == 1
         assert c.execute(
             "SELECT COUNT(*) FROM household_food_consumption WHERE buyer_character_id='customer'",
         ).fetchone()[0] == 1
