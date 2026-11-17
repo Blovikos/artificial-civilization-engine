@@ -5,6 +5,7 @@ from pathlib import Path
 from app.domain.models import (
     ActionResult,
     CharacterState,
+    EventType,
     ConversationSession,
     MemoryEntry,
     MemorySource,
@@ -180,6 +181,23 @@ class SQLiteStore:
                     result_json TEXT NOT NULL
                 )
             """)
+            # Additive v1 ledger, compatible with pre-existing snapshot schemas.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS timed_harvest_requests_v1 (
+                    action_id TEXT PRIMARY KEY,
+                    request_fingerprint TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS timed_harvest_actions_v1 (
+                    action_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    character_id TEXT NOT NULL,
+                    request_fingerprint TEXT NOT NULL,
+                    duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
+                    receipt_json TEXT NOT NULL
+                )
+            """)
 
     def save_world(self, world: WorldState) -> None:
         with self._connect() as connection:
@@ -308,6 +326,31 @@ class SQLiteStore:
             return None
         return ActionResult.model_validate_json(row["result_json"])
 
+    def get_timed_harvest_attempt_identity(self, action_id: str) -> str | None:
+        with self._connect() as connection:
+            if connection.execute("""
+                SELECT 1 FROM sqlite_master
+                WHERE type='table' AND name='timed_harvest_requests_v1'
+            """).fetchone() is None:
+                # An older database may not have run the additive migration
+                # yet; legacy non-harvest replay must remain readable.
+                return None
+            row = connection.execute("""
+                SELECT request_fingerprint FROM timed_harvest_requests_v1
+                WHERE action_id=?
+            """, (action_id,)).fetchone()
+        return row["request_fingerprint"] if row else None
+
+    def assert_timed_harvest_replay(self, action_id: str, identity: str) -> None:
+        """Accepted replay is legal only with the original immutable request."""
+        with self._connect() as connection:
+            row = connection.execute("""
+                SELECT request_fingerprint FROM timed_harvest_actions_v1
+                WHERE action_id=?
+            """, (action_id,)).fetchone()
+        if row is None or row["request_fingerprint"] != identity:
+            raise ValueError("Timed harvest action ID replay changed identity or parameters.")
+
     def commit_step(
         self,
         world: WorldState,
@@ -320,8 +363,15 @@ class SQLiteStore:
         work_session: dict | None = None,
         work_break: dict | None = None,
         owned_food: dict | None = None,
-    ) -> None:
-        """Atomically persist one completed step, including optional work and payroll."""
+        timed_harvest=None,
+        harvest_request_identity: str | None = None,
+        harvest_preconditions=None,
+    ) -> WorldEvent | None:
+        """Atomically persist one completed step, including optional work and payroll.
+
+        The optional return is a committed material event for the timed-harvest
+        gateway; legacy steps preserve their historical None return.
+        """
         if world.world_id != character.world_id:
             raise ValueError("World and character snapshots must belong together.")
         if action_result.action_id in {""}:
@@ -332,8 +382,61 @@ class SQLiteStore:
             raise ValueError("Step character snapshots must have unique IDs.")
         if any(item.world_id != world.world_id for item in additional_characters):
             raise ValueError("All step characters must belong to the committed world.")
+        if harvest_request_identity is not None and not harvest_request_identity:
+            raise ValueError("Timed harvest request identity must be nonempty.")
+        if timed_harvest is not None and (
+            harvest_request_identity is None
+            or not action_result.accepted
+            or timed_harvest.action_id != action_result.action_id
+            or timed_harvest.world_id != world.world_id
+            or timed_harvest.actor_id != character.character_id
+            or set(ids) != set(timed_harvest.expected_characters)
+        ):
+            raise ValueError("Timed harvest settlement and step identities differ.")
+        if harvest_request_identity is not None:
+            if (harvest_preconditions is None
+                    or set(ids) != set(harvest_preconditions.expected_characters)):
+                raise ValueError("Timed harvest requires complete pre-step population snapshots.")
+            if (timed_harvest is not None
+                    and (timed_harvest.expected_world_json != harvest_preconditions.expected_world_json
+                         or timed_harvest.expected_characters != harvest_preconditions.expected_characters)):
+                raise ValueError("Timed harvest settlement and CAS snapshots differ.")
+            if timed_harvest is None and action_result.accepted:
+                raise ValueError("Accepted timed harvest requires authoritative settlement.")
+        elif harvest_preconditions is not None:
+            raise ValueError("Harvest CAS preconditions require a harvest request identity.")
 
         with self._connect() as connection:
+            if harvest_request_identity is not None:
+                # BOTH accepted and rejected harvest attempts reserve one SQLite
+                # writer and verify the *entire* persisted pre-step population.
+                # A legitimate refusal still spends the ordinary rejection tick.
+                connection.execute("BEGIN IMMEDIATE")
+                saved = connection.execute(
+                    "SELECT state_json FROM world_snapshots WHERE world_id=?",
+                    (world.world_id,),
+                ).fetchone()
+                if (saved is None
+                        or saved["state_json"] != harvest_preconditions.expected_world_json):
+                    raise ValueError("World changed after timed-harvest preflight.")
+                saved_characters = connection.execute(
+                    "SELECT character_id,state_json FROM character_snapshots WHERE world_id=?",
+                    (world.world_id,),
+                ).fetchall()
+                if ({row["character_id"]: row["state_json"] for row in saved_characters}
+                        != harvest_preconditions.expected_characters):
+                    raise ValueError("Population changed after timed-harvest preflight.")
+                original = WorldState.model_validate_json(saved["state_json"])
+                from datetime import timedelta
+                duration = (
+                    timed_harvest.authorization.duration_seconds
+                    if timed_harvest is not None else original.tick_duration_seconds
+                )
+                if (world.simulation_tick != original.simulation_tick + 1
+                        or world.simulation_time != original.simulation_time + timedelta(
+                            seconds=duration)
+                        or action_result.completed_at != world.simulation_time):
+                    raise ValueError("Timed harvest must advance exactly one shared interval.")
             existing = connection.execute(
                 "SELECT 1 FROM action_results WHERE action_id = ?",
                 (action_result.action_id,),
@@ -342,6 +445,56 @@ class SQLiteStore:
                 raise DuplicateActionError(
                     f"Action {action_result.action_id} has already been committed."
                 )
+
+            if timed_harvest is not None:
+                # The trusted domain sees the committed PRE-action world and body.
+                # Material and ownership writes occur inside this very transaction.
+                from app.simulation.timed_harvest import proposal_identity
+                old_actor = CharacterState.model_validate_json(
+                    timed_harvest.expected_characters[character.character_id]
+                )
+                receipt = timed_harvest.settle(
+                    connection, original, old_actor, action_result.completed_at,
+                )
+                harvest_event_row = connection.execute(
+                    "SELECT event_json FROM world_events WHERE event_id=?",
+                    (receipt.harvest_event_id,),
+                ).fetchone()
+                if harvest_event_row is None:
+                    raise ValueError("Harvest receipt lacks authoritative material event.")
+                material_event = WorldEvent.model_validate_json(
+                    harvest_event_row["event_json"]
+                )
+                if (material_event.world_id != world.world_id
+                        or material_event.event_type != EventType.NATURAL_RESOURCE_HARVESTED
+                        or material_event.actor_character_id != character.character_id
+                        or material_event.correlation_id != action_result.action_id
+                        or material_event.occurred_at != action_result.completed_at
+                        or material_event.payload.get("source_id") != receipt.source_id
+                        or material_event.payload.get("harvest_id") != receipt.harvest_id
+                        or material_event.payload.get("organization_id") != receipt.organization_id
+                        or material_event.payload.get("quantity") != receipt.quantity
+                        or material_event.payload.get("stack_id") != receipt.resulting_stack_id):
+                    raise ValueError("Harvest material event has inconsistent provenance.")
+                action_result.resulting_event_ids.append(receipt.harvest_event_id)
+                connection.execute("""
+                    INSERT INTO timed_harvest_actions_v1
+                    (action_id,world_id,character_id,request_fingerprint,
+                     duration_seconds,receipt_json) VALUES(?,?,?,?,?,?)
+                """, (
+                    action_result.action_id, world.world_id,
+                    character.character_id,
+                    proposal_identity(world.world_id, character.character_id,
+                                      timed_harvest.request),
+                    timed_harvest.authorization.duration_seconds,
+                    receipt.model_dump_json(),
+                ))
+
+            if harvest_request_identity is not None:
+                connection.execute("""
+                    INSERT INTO timed_harvest_requests_v1
+                    (action_id,request_fingerprint) VALUES(?,?)
+                """, (action_result.action_id, harvest_request_identity))
 
             self._upsert_world(connection, world)
             self._upsert_character(connection, character)
@@ -502,6 +655,9 @@ class SQLiteStore:
                 action_result.completed_at.isoformat(),
                 action_result.model_dump_json(),
             ))
+        # Return only AFTER the context manager successfully commits.
+        # Do not echo a provisional material event on failure.
+        return material_event if timed_harvest is not None else None
 
 
     def commit_message(

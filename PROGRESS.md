@@ -750,3 +750,123 @@ A new research configuration uses three genuine grain/flour firms instead of two
 ### Measured 16-world nutrient and ecology capacity result (2026-11-17)
 
 [Real GitHub Actions research #43995073326](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43995073326) ran seed 77/88 × initial fatigue × historical scarcity / bulk ordinary flour / nutrient-dense no-renewal / nutrient-dense renewable: 16 genuine 30-day worlds with authoritative material conservation and paid ledger receipts. The earlier 12-world capacity-only run proved an additional physical bound: 0.72/day hunger gain exceeds a single ordinary paid meal's 0.55 relief. The nutrient-dense option consumes **3 grain per meal** and gives **0.85 relief**, supported by three actual mills, real company payroll, finite six-grain daily source renewal per mill, and company-financed opening wallets. In rested nutrient-dense renewable worlds, seed 77/88 produced **45/56 completed shifts, 66/88 paid meals, 248/324 true harvested grain**, and kept actual work **10/13** and meals **20/28** during the last ten days, with activity still present on day 30. However severe hunger remains **108/86** person-days, markets/production alternate, and all initially fatigued worlds still have **zero** late-ten-day work and meals or harvest. Neither ordinary capacity nor dense food without renewable inputs maintained late work. [Full measured analysis](docs/experiments/ANALYSIS_ENDOGENOUS_FOOD_CAPACITY_30DAY.md). A complete agricultural time-bearing action, full 12-resident nourishment, and stable daily food equilibrium are **not** yet implemented. Final 3.11/3.12 CI must be verified independently.
+
+
+### Core-owned opt-in timed harvest gateway (Issue #95; 2026-11-17)
+
+Fresh `main` inspected at `0895e27e346f5dba24d6e6648c0d40b73ed1ee64`.
+[Open PR #88](https://github.com/Blovikos/artificial-civilization-engine/pull/88)
+(`13c4509e8b7f17495e36b67afe6e171aff9137d8`) is divergent
+and GitHub reports `mergeable=false`; do not merge based on old SHA CI.
+New Core v1 `harvest_renewable` proposal gateway reuses the serial
+`SimulationEngine.step` duration/all-resident biology and transactional
+`SQLiteStore.commit_step`. It requires a trusted domain-authorized duration
+and synchronous finite material settlement, validates material-event provenance,
+captures immutable accepted/rejected replay identities, rejects stale or partial
+population and rolls back the shared interval after any SQL/material failure.
+Legacy `RenewableResourceEngine.harvest` stays untouched and instant.
+See [specification](docs/specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md).
+Production activation is blocked on Biology/Ecology and Economist ownership
+agreement. This change does not introduce overlap, production rates or payroll;
+PR-head focused/full 3.11/3.12 CI and relevant regressions must still be verified.
+
+
+## 104. Core #95 rejected-harvest full-population CAS (2026-11-17; HOLD)
+
+After inspecting `main@0895e27e346f5dba24d6e6648c0d40b73ed1ee64`
+and `Core #102@63195823fe34a0240f736b49e989584bca05223e`,
+identified a consistency hole: accepted harvest was protected by full-world /
+full-population `BEGIN IMMEDIATE` CAS, while denied, malformed and
+missing-authority proposals could persist an ordinary rejection tick without
+the same CAS or full resident evolution. The separate Core-owned hardening
+branch `core/issue-95-rejected-harvest-cas-hardening` adds immutable
+`TimedHarvestPreconditions` for every non-replayed harvest, checked at
+`SQLiteStore.commit_step` before world/time/body/event/result writes for
+**both** outcomes. A valid refusal still spends exactly one ordinary 60-second
+tick (no extra harvest exertion/material/pay); stale or absent population aborts
+without a partial clock or receipt. Additive Python API; no schema migration.
+Negative tests target omitted/partial data, actor mismatch, stale snapshots,
+two competing rejection requests, 12 residents, SQL-trigger rollback and
+restart/changed-parameter replay. Downstream Biology #106, Economist #109
+and independent QA #111 **have not been rebased or modified** by this branch.
+Research A5 remains an owner decision; QA and Lead approval are required
+before merge. Update the PR SHA and actual completed CI evidence separately;
+no tested/merged release status is implied here.
+
+
+## Pending Biology & Ecology integration — Issue #97 (stacked draft)
+
+As of 2026-11-17, `main` remained `0895e27e346f5dba24d6e6648c0d40b73ed1ee64` when Biology began Issue #97. Core PR #102 (unmerged at integration start, head `63195823fe34a0240f736b49e989584bca05223e`) adds `TimedHarvestAuthority.authorize/settle`, serial shared-world time, and atomic step settlement. Biology has proposed an opt-in real finite source adapter in an explicitly stacked branch, including an in-connection reusable material transfer, scenario-persisted duration and physical gates, trusted exertion routed through Core's existing body-effects path, a virtual-day anchor, and negative/rollback/replay tests. **This text records proposed code in an open review branch, not merged implementation, accepted inter-domain contracts or final successful CI.** Core has now accepted the narrow trusted exertion field for this stacked PR, but Economist #98 still owns paid-worker rights and wage settlement; Research #96 must resolve the frozen treatment mismatch before any 96-world run. QA #99 P2 exposed a COUNT/SUM-equivalent corruption (day 0 replaced by day 999). Biology's draft branch now validates the **exact ordered regeneration day sequence** and per-day finite flow both in preflight and under Core's settlement lock, with adversarial negative, restart-compatibility and rollback tests. This is not merged and **new-head CI 3.11/3.12 is still a release gate**. Rejected preflight retains Core's ordinary tick, not a harvest labor charge. [Design](docs/specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md); [Core contract](docs/specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md).
+
+
+## Biology #97 / Issue #121 — Core #114 author-owned stack integration (2026-11-17)
+
+Reviewed canonical Core #102 at `5ffb2c5074130446e5a8d697df52428370804440` after Core #114 entered that
+dependency (not `main`). Kept Biology #106 historic authored commits at
+`cd2fe6a494ff39fa8d40c7d1b8a36077d91292bf` and merged this Core parent into the same stacked Draft branch,
+preserving trusted `labor_intensity` and existing resource physics. Core
+owns required `TimedHarvestPreconditions` for all fresh accepted, denied,
+malformed and missing-authority requests, actor-matching complete population,
+and exact in-connection CAS at `BEGIN IMMEDIATE`; valid denials advance one
+ordinary tick for every resident, stale/partial/fault/replay cannot advance.
+Biology retains canonical SQL↔JSON `renewable_harvests` identity and
+logical same-source/firm/day uniqueness, ordered regeneration, real finite
+stock→owned stack transfer, body safety and preflight+locked settlement.
+No payroll, general time, wages or physiological coefficients changed.
+Research proposed v2 still requires cross-domain pre-outcome approval and
+a valid actor/contract-matched T0 control. Keep PR #106 Draft/HOLD; the
+next Economist author restack, independent QA #117 and exact-final-SHA CI
+are mandatory. Historical runs on other SHAs are not release evidence.
+
+### Issue #98: draft time-bearing contractual worker-harvest integration (2026-11-17)
+
+A separate Economist branch stacked on Biology #106 (itself on Core #102)
+implements a review candidate, distinct from preparatory H6/H12 #105.
+The previous manager-only instantaneous extraction remains unchanged.
+An explicit manager service offer and independent nonmanager worker
+acceptance bind existing active employment, membership, local facility
+and source, with no permission for managers to pay themselves. Core's
+existing action/transaction advances the whole population clock,
+debits finite ecology, credits only real organization-owned grain,
+and writes a correlated event and immutable service receipt; an
+optional P1 fee debits true treasury and credits worker wallet through
+two balanced ledger entries within that transaction. P0 deliberately
+pays zero. Negative checks cover no consent, liquidity, wrong rights,
+rollback after both material and payroll, and replay after restart.
+
+The six-firm fixture is opt-in; all 12 wallets/people remain real and
+H12 offers all 12 local paid food opportunities, with no fabricated
+meals or cash. Engineering-only body parameters remain a blocker to
+the frozen Research #101 treatment; **no A0–A5 outcomes or sustained
+economy are claimed**. This stage is awaiting final exact-SHA CI,
+independent QA #99, Lead #93 and Bio/Core contract signoff, and an
+approved Research prospective amendment if necessary. No merge.
+
+## Economist #98 / QA #111 audit — 2026-11-17 (stacked draft, not in main)
+
+Starting candidate `151e9a36`; parent Core #102 `63195823`.
+QA #111 `8d709acf` proved that corrupting only
+`renewable_harvests.day` after a paid accepted day-zero harvest reopened a
+second accepted firm/source/day claim. Initial QA full 3.11 was **664 passed,
+1 failed**; this is not a green release result. Biology #106 later supplied
+author-owned physical receipt identity validation at `cd2fe6a` (including
+legacy and timed paths). Economist #109 incorporates that Bio fix by a
+two-parent integration commit, without rewriting the Biology branch.
+
+Economist separately validates historical paid/unpaid service→material
+identity and linkage to the accepted manager-offer/worker-consent agreement,
+real employer, worker and signed P1 transaction; current settlement validates
+actual owned stack, material event and additive debit/credit entry references
+before returning. An unbalanced or missing historical wage journal denies
+a new service. New tests probe forged SQL day, ledger mutation, 19-minor
+liquidity denial and 12-body full rollback. The independent QA #111 tests,
+release-head dual-Python fast/full CI, approvals and relevant offline evidence
+must all be rechecked on the **final new SHA**; the historical old green run
+does not clear the new QA P2. Research #101 A5/T1 semantics still differ from
+the engineering-only profile; no 96-world science or sustainability inference
+without prospective amendment. **Do not merge.**
+
+
+### Issue #121 — Economist restack onto Core #114 + Biology #106 (candidate; QA HOLD)
+
+Economist #109 now incorporates canonical Core #102 rejected-path full-population, actor-matching, exact world/body CAS under `BEGIN IMMEDIATE` from Core #114 and Biology #106's reviewed finite-source and SQL↔JSON receipt guards. The opt-in separate manager offer and employee consent, active employment contract, same-world local rights and 0/20-minor treasury-funded service remain intact. Only accepted physically recorded material extraction can trigger the balanced 20-minor company-to-worker transfer; P0 records material/service but no wage. Refused fresh proposals consume one ordinary 60-second tick after complete CAS, while stale/partial/SQL-fault/replay cannot persist time, bodies, owned stock or payroll. Previous `df90d7e` CI 677/677 does not test this integration. Independent unchanged QA #117, exact final-SHA fast/full Python 3.11/3.12, Lead review and a prospectively approved Research v2 are separate gates; no A0–A5 claim, merge or sustainability evidence.

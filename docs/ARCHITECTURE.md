@@ -289,3 +289,90 @@ The basic household scheduler offers each individual a private purchase turn aga
 ## Local material reserve as an individual, executable production plan
 
 A production manager's renewable-source harvest is individually proposed from personally visible body condition, local source stock, and their own firm's **local** resource balance. A target input reserve is a policy parameter, never a grant. The scenario can experimentally request an anticipatory 12-batch (=24 units for these recipes) local goal; the ordinary manager provider can decline under severe hunger, exhaustion or low initiative, and the existing authoritative renewable engine verifies extraction, organization access and repeat-safe receipts. The independent audit can count co-occurring stock and bodily gates without revealing private manager snapshots to any agent. See [measured fixture and experimental protocol](specifications/EARLY_LOCAL_HARVEST_AND_WINDOW_AUDIT_V1.md).
+
+
+### Time-bearing extraction action gateway (Core v1, opt-in)
+
+An `harvest_renewable` proposal now has a dedicated typed
+[time-bearing harvest gateway contract](specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md).
+The trusted domain injection computes duration and authorizes local material
+settlement; the ordinary `SimulationEngine.step` advances one shared clock and
+all resident bodies. `SQLiteStore.commit_step` performs source debit, owned
+inventory credit, causal material event, snapshots, private memory and result
+in one optimistic-snapshot-checked SQLite transaction. **All new harvest
+attempts, even refused/malformed/missing-authority, require full pre-step
+population and identical in-transaction world/population CAS**; a valid refusal
+retains the ordinary 60-second rejection tick for every resident, whereas
+a stale/partial snapshot aborts it. Accepted domain settlement may include
+the Economist's authorized in-connection payroll without another clock or
+commit. Replay is immutable and read-only. Existing instant harvest
+remains a separate legacy path until Biology/Ecology and Economist supply and
+review a compliant production adapter. This does not introduce concurrency and
+does not depend on PR #88's experimental overlapping sleep.
+
+
+### Biology & Ecology: proposed opt-in timed renewable harvest (#97)
+
+The staged Biology adapter (stacked on Core #102; **not yet main**) uses `TimedHarvestAuthority.authorize/settle` to validate finite world sources, preflight body feasibility and transfer harvested stock to organization-owned inventory inside Core's single SQLite step. The legacy `RenewableResourceEngine.harvest()` remains instant; both flows use the same in-connection finite transfer. The scenario must explicitly configure a virtual calendar anchor and per-resource physical parameters. Core owns the clock, action idempotency, global inhabitant progression, final body effects and transaction; Biology does **not** write a second body snapshot or commit time itself. Core has accepted the narrowly typed, trusted `labor_intensity` authorization addition for this stacked adapter. The Biology guard now validates each persisted regeneration checkpoint day (0 through `last_advanced_day`), day-zero no-growth and bounded daily flows, in addition to source conservation. The same guard executes on preflight and in the single settlement transaction so a corrupted aggregate-equivalent day journal cannot mint owned inventory. Generic rejected-action ticks remain a distinct Core behavior. See [the v1 Biology specification](specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md). No payroll, wage contract, health validation claim or automatic regrowth is implied.
+
+Core #114 is now an ancestor of this Biology stacked candidate: all **new**
+harvest requests, including preflight-denied, malformed and missing-authority
+actions, require actor-matching, complete same-world population snapshots.
+The same serialized world and every resident are compared under Core's
+`BEGIN IMMEDIATE` before any committed accepted or refused step. An ordinary
+committed refusal advances **one** normal 60s world tick and all bodies without
+harvest exertion, resource credit or wage; stale/partial/SQL faults abort with
+no persisted effects. Biology's exact ordered regeneration checkpoints and
+indexed SQL-to-JSON harvest receipt identity are checked at preflight and
+again within that one transaction. PR #106 stays Draft pending Economist and
+independent QA; this integration is not part of `main`.
+
+## Opt-in contractual paid finite-source extraction — Economist #98 (proposed)
+
+A distinct worker-service agreement is offered by an active local firm's
+authorized manager and independently accepted by its contracted nonmanager
+worker. The manager never becomes a paid employee simply by holding office,
+and cannot create a contract paying themselves. An ordinary production
+employment contract is necessary but not sufficient to authorize resource
+extraction. Actor-facing decisions use visible local source and the firm's
+own stock; no global firm inventory or coworker wallets are exposed.
+
+The authoritative proposed route is:
+`manager offer → worker harvest choice and acceptance →
+Core harvest_renewable → Bio physical/source revalidation →
+finite natural source debit + actual organization-owned grain stack →
+Economist in-connection 0/20 minor worker fee →
+Core world/body/clock/action/replay commit →
+contracted production → locally offered flour → independently paid and
+consumed meals`. One Core transaction spans harvest ownership, ledger
+and physical outcomes; later production and retail have separate existing
+validated receipts. Refusal, depleted source, insolvent treasury, bodily
+limits and unused offers remain legitimate failed paths. Earlier legacy
+instant manager harvest remains opt-out and unpaid. Cross-domain changes
+and Research #101 physics require owner acceptance; this is not
+production rollout or approved preregistered A0–A5.
+
+### Draft #98 economic service provenance after QA #111 (unmerged)
+
+The opt-in paid time-bearing harvest has distinct manager offer and
+nonmanager-worker acceptance backed by employment/membership, co-located
+organization/source/facility, and a real employer treasury. Biology #106 owns
+finite-source receipt-index audits on both instant and timed paths; Economist
+#98 additionally joins each accepted service to its physical `harvest_id`,
+action, accepted agreement, stock ownership and double-entry wage transaction,
+including replayed and historical same-firm/day service records. Core #102 owns
+the single serial world clock, full population persistence and transactional
+rollback; neither Biology nor Economist creates an independent action clock.
+
+This stacked draft keeps the preexisting grain→workshop→local
+sale→household purchase→time-bearing paid eating chain intact, with no
+guaranteed buyers or survival. See
+`docs/specifications/PAID_HARVEST_ECONOMIC_HANDOFF_V1.md`.
+The Research #101 physics/rejection-path contract mismatch remains open;
+QA and Architect approval, dual-Python final SHA CI and compatible offline
+evidence are required before merge.
+
+
+### Combined Core/Biology/Economist CAS and payroll boundary (Issue #121; unmerged)
+
+The canonical Core #102 rejected-path CAS fix from #114 now precedes both accepted and denied new timed harvest requests: actor-matching complete population snapshots, full-world and all-resident serialized snapshot equality inside the same `BEGIN IMMEDIATE`, and one ordinary 60s rejection interval only when that precondition is valid. Biology #106 remains responsible for finite source, physical feasibility, canonical indexed-versus-JSON harvest identity, and locked material settlement. Economist's existing worker-specific consent/employment authority and signed 0/20-minor service ledger operate *inside that same settlement* after the physical transfer. No second payroll clock, second harvest transaction, guaranteed supply or private actor state exposure is introduced. Stale/partial/replay/SQL error cannot create a second wage or persistent physical action. This stacked integration requires independent QA #117 before main release.
