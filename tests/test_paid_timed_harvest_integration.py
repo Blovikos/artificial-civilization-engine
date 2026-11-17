@@ -310,6 +310,13 @@ def test_fault_after_cash_material_writes_rolls_everything_back(tmp_path):
     assert store.get_action_result("paid-harvest-1") is None
 
 
+def _transfer_counts(store):
+    # A failed action still records a replay-safe rejected attempt and generic
+    # rejection tick. It must NOT create a second material or payroll receipt.
+    return {name: value for name, value in _counts(store).items()
+            if name != "timed_harvest_actions_v1"}
+
+
 @pytest.mark.parametrize("fee", [0, 20])
 def test_forged_harvest_day_cannot_reopen_paid_service_or_owned_stack(tmp_path, fee):
     """QA P2 regression: SQL day changes, immutable harvest receipt stays day zero."""
@@ -331,7 +338,7 @@ def test_forged_harvest_day_cannot_reopen_paid_service_or_owned_stack(tmp_path, 
         ).fetchone()
         assert row["day"] == 999
         assert json.loads(row["harvest_json"])["day"] == 0
-    counts = _counts(store)
+    counts = _transfer_counts(store)
     remaining = natural.get_source(source.source_id).available_quantity
     treasury = econ.get_account(seller.treasury_account_id).balance_minor
     wallet = econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor
@@ -339,7 +346,7 @@ def test_forged_harvest_day_cannot_reopen_paid_service_or_owned_stack(tmp_path, 
                   _proposal(world, source, seller, fac,
                             action_id="forged-sql-harvest-day"), compensation)
     assert not second.result.accepted
-    assert _counts(store) == counts
+    assert _transfer_counts(store) == counts
     assert natural.get_source(source.source_id).available_quantity == remaining
     assert econ.get_account(seller.treasury_account_id).balance_minor == treasury
     assert econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == wallet
@@ -357,12 +364,12 @@ def test_past_wage_ledger_tampering_prevents_new_service_reuse(tmp_path):
                  SELECT transaction_id FROM harvest_service_payments_v1 LIMIT 1)
                AND amount_minor=-20"""
         )
-    before = _counts(store)
+    before = _transfer_counts(store)
     second = _run(store, world, people,
                   _proposal(world, source, seller, fac,
                             action_id="bad-history-new-action"), compensation)
     assert not second.result.accepted
-    assert _counts(store) == before
+    assert _transfer_counts(store) == before
     assert natural.get_source(source.source_id).available_quantity == 3
 
 
@@ -371,11 +378,11 @@ def test_underfunded_twenty_minor_service_cannot_create_wage_or_inventory(
         tmp_path, funding):
     (store, world, people, _, seller, fac, natural, source,
      econ, compensation, _, _) = paid_case(tmp_path, funding=funding)
-    before = _counts(store)
+    before = _transfer_counts(store)
     declined = _run(store, world, people,
                     _proposal(world, source, seller, fac), compensation)
     assert not declined.result.accepted
-    assert _counts(store) == before
+    assert _transfer_counts(store) == before
     assert natural.get_source(source.source_id).available_quantity == 5
     assert econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == 0
 
