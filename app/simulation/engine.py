@@ -669,6 +669,14 @@ class ActionExecutor:
                     action_id=proposal.action_id,accepted=False,
                     reason="No unconsumed locally owned flour with purchase provenance.",
                     failure_code="paid_food_unavailable"))
+            # Nutrition is a physical property of the scenario's edible
+            # product, not a discretionary household decision or money grant.
+            relief=world.properties.get("paid_flour_hunger_relief",0.55)
+            if (type(relief) not in (int,float) or not 0<relief<=1):
+                return ActionExecution(ActionResult(
+                    action_id=proposal.action_id,accepted=False,
+                    reason="Purchased food must have valid physical nutritional relief.",
+                    failure_code="invalid_paid_food_nutrition"))
             duration=world.properties.get("paid_food_duration_seconds",1800)
             if type(duration) is not int or not 1<=duration<=86400:
                 return ActionExecution(ActionResult(
@@ -687,7 +695,7 @@ class ActionExecutor:
                     reason="Consumed privately purchased food.",
                     resulting_event_ids=[event.event_id],completed_at=completed),
                 event=event,duration_seconds=duration,
-                body_effects={"hunger_relief":0.55},
+                body_effects={"hunger_relief":relief},
                 owned_food={"world_id":world.world_id,"actor_id":character.character_id,
                     "location_id":character.body.location_id,"local_day":day,
                     "stack_id":stack.stack_id,"consumed_at":completed})
