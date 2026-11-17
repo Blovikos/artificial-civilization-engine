@@ -32,7 +32,8 @@ class EnterpriseWorkplace:
 def seed_workplaces(store: SQLiteStore, world: WorldState,
                     people: list[CharacterState], organizations: list, *,
                     all_flour: bool = False,
-                    flour_batch_output: int = 1) -> list[EnterpriseWorkplace]:
+                    flour_batch_output: int = 1,
+                    grain_per_flour: int = 2) -> list[EnterpriseWorkplace]:
     """Explicit local hiring and physically costed, scenario-defined recipes.
 
     The opt-in food fixture changes infrastructure, not work authority or agency.
@@ -41,6 +42,8 @@ def seed_workplaces(store: SQLiteStore, world: WorldState,
         raise ValueError("Food facility scenario parameters are invalid.")
     if flour_batch_output != 1 and not all_flour:
         raise ValueError("Larger flour batches require explicitly all-flour facilities.")
+    if type(grain_per_flour) is not int or grain_per_flour not in (2, 3) or (grain_per_flour != 2 and not all_flour):
+        raise ValueError("Nutrient-dense grain recipe requires explicitly costed flour facilities.")
     if len(people) < 2 * len(organizations):
         raise ValueError("Integrated economy requires two residents per enterprise.")
     economy=EconomicEngine(store)
@@ -79,9 +82,9 @@ def seed_workplaces(store: SQLiteStore, world: WorldState,
         output="flour" if kind=="grain" else "ingot"
         produced = flour_batch_output if output == "flour" else 1
         recipe=ProductionRecipe(
-            recipe_id=(f"scenario-{kind}-batch-{produced}" if produced != 1 else f"scenario-{kind}"),
+            recipe_id=(f"scenario-{kind}-batch-{produced}-grain-{grain_per_flour}" if produced != 1 else f"scenario-{kind}"),
             name=f"Process {kind}",
-            inputs=[ResourceRequirement(resource_type=kind,quantity=2*produced,unit="units")],
+            inputs=[ResourceRequirement(resource_type=kind,quantity=(grain_per_flour if output == "flour" else 2)*produced,unit="units")],
             output_resource_type=output,output_name=output.title(),
             output_quantity=produced,output_unit="units",duration_seconds=100,
             required_facility_type="workshop",
