@@ -15,7 +15,7 @@ from app.domain.models import (
 from app.domain.organization import OrganizationFacility, OrganizationStatus
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.needs import NeedsEngine
-from app.simulation.organizations import OrganizationEngine
+from app.simulation.organizations import OrganizationEngine, OrganizationError
 from app.simulation.physical_adaptation import PhysicalAdaptationEngine
 from app.simulation.renewable_resources import (
     RenewableHarvest, RenewableResourceEngine, RenewableResourceError,
@@ -147,8 +147,12 @@ class TimedRenewableHarvestAuthority:
                 or future.physical_condition.acute_fatigue > policy.maximum_acute_fatigue):
             raise RenewableResourceError("Predicted post-harvest body exceeds physical limits.")
 
-    @classmethod
-    def _inspect(cls, c, world: WorldState, actor: CharacterState,
+    def __init__(self, compensation=None):
+        # Economist's optional trusted worker authority; default keeps the
+        # historical Biology manager-only and *unpaid* route unchanged.
+        self.compensation = compensation
+
+    def _inspect(self, c, world: WorldState, actor: CharacterState,
                  request: TimedHarvestRequest) -> TimedHarvestAuthorization:
         source = RenewableResourceEngine._source(c, request.source_id)
         if source.world_id != world.world_id or actor.world_id != world.world_id:
@@ -157,7 +161,15 @@ class TimedRenewableHarvestAuthority:
                 or source.location_id not in world.locations):
             raise RenewableResourceError("Actor must be at the actual local source.")
         org = OrganizationEngine._org(c, request.organization_id)
-        OrganizationEngine._manager(c, request.organization_id, actor.character_id)
+        try:
+            OrganizationEngine._manager(c, request.organization_id, actor.character_id)
+        except OrganizationError:
+            # Employee rights are distinct from management office. The trusted
+            # in-connection economic service requires manager offer, worker
+            # acceptance, active employment, locality and company liquidity.
+            if self.compensation is None:
+                raise
+            self.compensation.resolve(c, world, actor, request)
         if org.world_id != world.world_id or org.status != OrganizationStatus.ACTIVE:
             raise RenewableResourceError("Harvest organization is not active in this world.")
         facility_row = c.execute(
@@ -178,10 +190,10 @@ class TimedRenewableHarvestAuthority:
         if actor_row is None or CharacterState.model_validate_json(
                 actor_row["state_json"]).body.location_id != source.location_id:
             raise RenewableResourceError("Persisted actor is not physically at source.")
-        day = cls._day(world, world.simulation_time)
+        day = self._day(world, world.simulation_time)
         if request.local_day != day or source.last_advanced_day != day:
             raise RenewableResourceError("Request day must match the virtual day and checkpoint.")
-        cls._verify_material_balance(c, source)
+        self._verify_material_balance(c, source)
         if c.execute(
             """SELECT 1 FROM renewable_harvests
                WHERE source_id=? AND organization_id=? AND day=?""",
@@ -191,14 +203,14 @@ class TimedRenewableHarvestAuthority:
         if request.quantity > source.available_quantity:
             raise RenewableResourceError("Insufficient finite source stock.")
 
-        policy = cls._policy(world, source.resource_type, source.unit)
+        policy = self._policy(world, source.resource_type, source.unit)
         duration = policy.seconds_per_unit * request.quantity
         if duration > policy.max_duration_seconds or duration > 86400:
             raise RenewableResourceError("Extraction exceeds the configured physical duration limit.")
         completed_at = world.simulation_time + timedelta(seconds=duration)
-        if cls._day(world, completed_at) != day:
+        if self._day(world, completed_at) != day:
             raise RenewableResourceError("Harvest crossing a regeneration day is unsupported.")
-        cls._verify_body(actor, policy, duration)
+        self._verify_body(actor, policy, duration)
         return TimedHarvestAuthorization(
             duration_seconds=duration, labor_intensity=policy.labor_intensity,
         )
@@ -220,11 +232,37 @@ class TimedRenewableHarvestAuthority:
                 or completed_at != world.simulation_time + timedelta(
                     seconds=terms.duration_seconds)):
             raise RenewableResourceError("Harvest authorization or completion time changed.")
+        worker_agreement = None
+        try:
+            OrganizationEngine._manager(connection, request.organization_id,
+                                        actor.character_id)
+        except OrganizationError:
+            if self.compensation is None:
+                raise
+            worker_agreement = self.compensation.resolve(
+                connection, world, actor, request,
+            )
+
+        def validate_worker(c, source_id, organization_id, actor_id, facility_id):
+            if (source_id, organization_id, actor_id, facility_id) != (
+                    request.source_id, request.organization_id,
+                    actor.character_id, request.facility_id):
+                raise RenewableResourceError("Harvest worker authority mismatches source or owner.")
+            self.compensation.resolve(c, world, actor, request)
+
         material, event = RenewableResourceEngine._harvest_in_connection(
             connection, request.source_id, request.organization_id,
             actor.character_id, request.facility_id, request.local_day,
             request.quantity, completed_at, action_id=action_id,
+            validate_worker=validate_worker if worker_agreement is not None else None,
         )
+        if worker_agreement is not None:
+            # After genuine material and event receipts, before Core commits
+            # snapshots/action result. Any payroll failure aborts ALL writes.
+            self.compensation.settle(
+                connection, world, actor, request, worker_agreement,
+                material, event, action_id, completed_at,
+            )
         return TimedHarvestReceipt(
             action_id=action_id, harvest_id=material.harvest_id,
             world_id=world.world_id, actor_id=actor.character_id,
