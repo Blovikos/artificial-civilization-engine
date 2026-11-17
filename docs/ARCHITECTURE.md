@@ -376,3 +376,16 @@ evidence are required before merge.
 ### Combined Core/Biology/Economist CAS and payroll boundary (Issue #121; unmerged)
 
 The canonical Core #102 rejected-path CAS fix from #114 now precedes both accepted and denied new timed harvest requests: actor-matching complete population snapshots, full-world and all-resident serialized snapshot equality inside the same `BEGIN IMMEDIATE`, and one ordinary 60s rejection interval only when that precondition is valid. Biology #106 remains responsible for finite source, physical feasibility, canonical indexed-versus-JSON harvest identity, and locked material settlement. Economist's existing worker-specific consent/employment authority and signed 0/20-minor service ledger operate *inside that same settlement* after the physical transfer. No second payroll clock, second harvest transaction, guaranteed supply or private actor state exposure is introduced. Stale/partial/replay/SQL error cannot create a second wage or persistent physical action. This stacked integration requires independent QA #117 before main release.
+
+## Strict research virtual-clock gate (Issue #129; opt-in, not a world scheduler)
+
+The 30-day paid-harvest offline experiment may enable
+`app/experiments/strict_study_clock.py`. It checks persisted world and the
+full 12-body population at exact UTC day boundaries, and refuses to fabricate
+unearned calendar time or charge a legacy daily needs remainder.
+Evidence is an external observer receipt, not a world event or commit.
+The existing serialized Core engine and domain services remain the sole
+time/body authority; the old experiment defaults and SQLite schemas are
+unchanged. A boundary audit cannot independently prove every intermediate
+action duration or physiology debit. See
+[contract](specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V1.md).
