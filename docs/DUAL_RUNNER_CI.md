@@ -137,16 +137,31 @@ as a new-host acceptance check, and do not restart the old server.
 
 **New-host live evidence is emerging (17 November, 05:14 UTC).**
 The [research run 44022646260](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022646260)
-assigned `real-food-capacity` to **runner ID 27, name `vtoroy`,
-labels `[self-hosted, linux, x64, ace-heavy]`**. At the time inspected,
-the job was `in_progress`: this proves assignment/start on a
-contemporaneous `ace-heavy` registration, **not** job success or verified
-physical capacity. At the same time [Python run 44022646194](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022646194)
-had four `ace-vps` matrix cells `queued`, all still without a runner ID.
-A queued job alone does not prove offline status; it could be waiting on a
-busy runner. The admin runner-list endpoint is not exposed by the
-connected GitHub client, so **present-time registration online/offline for
-both runners and the new `ace-vps` runner identity remain unverified**.
+assigned `real-food-capacity` to **new runner 27, `vtoroy`**, and
+[run 44022929635](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022929635)
+assigned that same requested `ace-heavy` job to **new runner 26,
+`perviy`**. Both job logs report **machine `aleksejvag-vps-3`**,
+with independent work roots:
+`/home/runner/actions-runner-1/_work` (27) and
+`/home/runner/actions-runner/_work` (26). Thus both runner processes
+**did start jobs on the new common machine**, and both matched jobs that
+requested `[self-hosted, linux, x64, ace-heavy]`. This does not prove
+8-vCPU/16-GiB availability, CPU/RAM isolation or completed studies.
+The cited heavy runs were later `cancelled` as newer commits to that PR
+replaced their runs; do not count them as success or as evidence of a
+crashed runner.
+
+Meanwhile the corresponding Python workflows
+[44022646194](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022646194)
+and [44022929642](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022929642)
+had `ace-vps` cells queued without any assignment, then cancelled when
+superseded. This suggests a **possible missing/mismatched `ace-vps`
+registration label**, not a confirmed outage: job `labels` show
+requirements, **not the full set of labels on each runner**. Check
+both registration records directly before altering labels or blaming
+resource pressure. The admin runner-list endpoint is not exposed by the
+connected GitHub client, so current `online/offline` statuses and full
+label sets remain unverified.
 
 The earlier [docs-only run 44022180951](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022180951)
 and [44022468295](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022468295)
@@ -186,9 +201,14 @@ candidate SHA; `queued`, `cancelled`, and `skipped` are not acceptance.
 
 ### Scheduling and risk decision
 
-Recommended assignment, **subject to verification on the new host**:
-keep one `ace-vps` and one `ace-heavy` registration with disjoint
-custom labels. Existing PR-specific `concurrency` cancels superseded
+Recommended assignment, **subject to checking current labels on both
+new registrations**: ensure exactly one of the two processes (for example
+`perviy`) has `ace-vps`, and the other (`vtoroy`) has `ace-heavy`;
+remove the opposite custom role label from each registration to avoid
+misrouting. This is a runner-registration setting, **not** a reason to
+change `runs-on` in repository workflows. GitHub allows editing labels
+on existing registered runners through Settings → Actions → Runners →
+runner name → Labels; avoid modifying labels during active study jobs. Existing PR-specific `concurrency` cancels superseded
 work of the *same workflow and PR*; it must not cancel independent PRs
 or manual research. Research workflows have narrow code-path triggers.
 Some studies run two seeds as distinct Python processes inside one job,
