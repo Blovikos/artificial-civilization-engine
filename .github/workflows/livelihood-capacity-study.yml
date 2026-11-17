@@ -10,6 +10,7 @@ on:
       - 'app/experiments/economic_activity.py'
       - 'app/experiments/civilization.py'
       - 'app/simulation/manager_service_pay.py'
+      - 'app/simulation/engine.py'
       - 'tests/test_livelihood_capacity.py'
       - '.github/workflows/livelihood-capacity-study.yml'
 
@@ -33,7 +34,7 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install standalone headless study
         run: python -m pip install -e .
-      - name: Compare twelve genuine 30-day worlds and audit material and cash
+      - name: Compare sixteen genuine 30-day worlds and audit material and cash
         run: python -m app.experiments.livelihood_capacity_study --output livelihood-results --days 30
       - name: Upload anonymized measurements
         if: always()
