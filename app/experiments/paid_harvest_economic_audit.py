@@ -283,6 +283,11 @@ def committed_economic_stages(store, world_id: str) -> dict:
             if p.amount_minor == 0:
                 if p.transaction_id is not None or p.debit_entry_id or p.credit_entry_id:
                     raise AssertionError("P0 service must not fabricate payroll.")
+                if c.execute(
+                    "SELECT 1 FROM economic_transactions WHERE world_id=? AND idempotency_key=?",
+                    (world_id, f"harvest-pay:{p.action_id}"),
+                ).fetchone():
+                    raise AssertionError("P0 action has a hidden harvest-pay transaction.")
             elif p.amount_minor == 20:
                 txrow = c.execute(
                     "SELECT transaction_json FROM economic_transactions WHERE transaction_id=?",
@@ -296,9 +301,16 @@ def committed_economic_stages(store, world_id: str) -> dict:
                 if txrow is None or len(entries) != 2:
                     raise AssertionError("P20 must have exactly two ledger entries.")
                 tx = json.loads(txrow["transaction_json"])
+                employer_account, _ = _account(c, world_id, a.organization_id, "organization")
+                worker_account, _ = _account(c, world_id, a.worker_id, "character")
                 if (tx["reference_id"] != a.agreement_id
                         or tx["amount_minor"] != 20
                         or tx["kind"] != "wage_payment"
+                        or tx["world_id"] != world_id
+                        or tx["debit_account_id"] != employer_account
+                        or tx["credit_account_id"] != worker_account
+                        or p.employer_account_id != employer_account
+                        or p.worker_account_id != worker_account
                         or {(x["entry_id"], x["account_id"], x["amount_minor"]) for x in entries}
                         != {(p.debit_entry_id, p.employer_account_id, -20),
                             (p.credit_entry_id, p.worker_account_id, 20)}):
@@ -320,10 +332,27 @@ def committed_economic_stages(store, world_id: str) -> dict:
                WHERE world_id=? AND status='completed'""", (world_id,),
         ):
             order = json.loads(row["order_json"])
-            if order["completed_labor_seconds"] != order["required_labor_seconds"]:
-                raise AssertionError("Production lacks completed labor.")
+            costs = c.execute(
+                """SELECT output_stack_id FROM organization_production_costs
+                   WHERE world_id=? AND organization_id=? AND order_id=?""",
+                (world_id, order["organization_id"], order["order_id"]),
+            ).fetchone()
+            events = [json.loads(x["event_json"]) for x in c.execute(
+                "SELECT event_json FROM world_events WHERE world_id=?",
+                (world_id,),
+            )]
+            if (order["completed_labor_seconds"] != order["required_labor_seconds"]
+                    or costs is None
+                    or not any(
+                        event.get("payload", {}).get("order_id") == order["order_id"]
+                        and event.get("payload", {}).get("output_stack_id") == costs["output_stack_id"]
+                        and event.get("payload", {}).get("quantity") == order["recipe"]["output_quantity"]
+                        for event in events
+                    )):
+                raise AssertionError("Completed production lacks real labor or output receipt.")
             production.append({"order_id": order["order_id"],
                                "organization_id": order["organization_id"],
+                               "output_stack_id": costs["output_stack_id"],
                                "output_type": order["recipe"]["output_resource_type"],
                                "output_quantity": order["recipe"]["output_quantity"]})
         purchases = []
@@ -335,12 +364,28 @@ def committed_economic_stages(store, world_id: str) -> dict:
             purchase = json.loads(row["purchase_json"])
             offer = json.loads(row["offer_json"])
             if purchase["buyer_organization_id"] is None and offer["resource_type"] == "flour":
-                tx = c.execute(
-                    "SELECT 1 FROM economic_transactions WHERE transaction_id=? AND world_id=?",
+                txrow = c.execute(
+                    "SELECT transaction_json FROM economic_transactions WHERE transaction_id=? AND world_id=?",
                     (purchase["transaction_id"], world_id),
                 ).fetchone()
-                if tx is None or purchase["amount_minor"] <= 0:
-                    raise AssertionError("Personal flour purchase lacks real payment.")
+                tx = json.loads(txrow["transaction_json"]) if txrow else None
+                debits = c.execute(
+                    """SELECT account_id,amount_minor FROM economic_ledger_entries
+                       WHERE world_id=? AND transaction_id=?""",
+                    (world_id, purchase["transaction_id"]),
+                ).fetchall()
+                wallet, _ = _account(c, world_id, purchase["buyer_character_id"], "character")
+                seller, _ = _account(c, world_id, offer["seller_organization_id"], "organization")
+                if (tx is None or purchase["amount_minor"] <= 0
+                        or tx["kind"] != "enterprise_sale"
+                        or tx["amount_minor"] != purchase["amount_minor"]
+                        or tx["debit_account_id"] != wallet
+                        or tx["credit_account_id"] != seller
+                        or len(debits) != 2
+                        or {(x["account_id"], x["amount_minor"]) for x in debits}
+                        != {(wallet, -purchase["amount_minor"]),
+                            (seller, purchase["amount_minor"])}):
+                    raise AssertionError("Personal flour purchase lacks balanced real payment.")
                 purchases.append({
                     "purchase_id": purchase["purchase_id"],
                     "buyer_id": purchase["buyer_character_id"],
@@ -356,9 +401,11 @@ def committed_economic_stages(store, world_id: str) -> dict:
                         WHERE world_id=? AND resource_type='flour'
                         ORDER BY local_day,buyer_character_id""", (world_id,),
                  )]
-        buyers = {x["buyer_id"] for x in purchases}
-        if any(meal["buyer_id"] not in buyers for meal in meals):
-            raise AssertionError("Paid meal has no buyer's recorded personal flour purchase.")
+        for buyer in {x["buyer_id"] for x in meals}:
+            bought = sum(p["flour_quantity"] for p in purchases if p["buyer_id"] == buyer)
+            eaten = sum(m["quantity"] for m in meals if m["buyer_id"] == buyer)
+            if eaten > bought:
+                raise AssertionError("Paid flour meals exceed buyer's real purchased units.")
         for receipt in receipts:
             agreement = agreements[receipt["agreement_id"]]
             if agreement.status != "accepted":
