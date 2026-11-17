@@ -245,9 +245,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     )):
         raise ValueError('Care-clock audit needs individual work and real timed personal care.')
     if (type(harvest_reserve_batches) is not int or
-        not 1<=harvest_reserve_batches<=3 or
+        not 1<=harvest_reserve_batches<=12 or
         (harvest_reserve_batches!=1 and not individual_work_and_harvest)):
-        raise ValueError('Finite recipe buffer needs individual harvest and 1-3 batches.')
+        raise ValueError('Finite recipe buffer needs individual harvest and 1-12 batches.')
     if recovery_order not in ('sorted', 'workers-first', 'rotating') or (
         recovery_order != 'sorted' and not individual_recovery
     ):
@@ -896,6 +896,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         "nutrition_readiness_audit": nutrition_readiness_audit,
         "care_clock_audit": care_clock_audit,
         "harvest_reserve_batches": harvest_reserve_batches,
+        "harvest_target_per_local_source_units": 2 * harvest_reserve_batches,
         "recovery_order": recovery_order,
         "enforce_attendance":enforce_attendance,
         "individual_recovery":individual_recovery,
