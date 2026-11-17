@@ -201,8 +201,11 @@ def test_restarted_observer_does_not_upgrade_v1_receipt(tmp_path):
 
 def test_v3_rejects_incompatible_rejection_tick_without_charging_anyone(tmp_path):
     store, world, people, _ = _case(tmp_path)
+    # This negative fixture explicitly models the legacy 12-ticks/day trial;
+    # the common Core harvest fixture correctly has a 60-second tick.
+    world.tick_duration_seconds = 7200
+    store.save_world(world)
     before = StrictStudyClock(store, world.world_id).read(world)
-    assert world.tick_duration_seconds != 60
     path = tmp_path / "tick.json"
     clock = StrictStudyClock(store, world.world_id, evidence_path=path)
     clock.checkpoint(0, "start", world)
@@ -211,6 +214,15 @@ def test_v3_rejects_incompatible_rejection_tick_without_charging_anyone(tmp_path
     _code(exc, "rejection_tick_mismatch")
     assert StrictStudyClock(store, world.world_id).read(world) == before
     assert json.loads(path.read_text())["certified"] is False
+    assert all(store.load_character(p.character_id) == p for p in people)
+
+
+def test_v3_compatible_rejection_tick_is_read_only(tmp_path):
+    store, world, people, _ = _case(tmp_path)
+    before = StrictStudyClock(store, world.world_id).read(world)
+    assert world.tick_duration_seconds == 60
+    StrictStudyClock(store, world.world_id).require_rejection_tick_contract(world)
+    assert StrictStudyClock(store, world.world_id).read(world) == before
     assert all(store.load_character(p.character_id) == p for p in people)
 
 
