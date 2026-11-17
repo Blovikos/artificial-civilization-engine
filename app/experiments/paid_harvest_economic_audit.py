@@ -256,8 +256,20 @@ def compare_fee_arms(p0: dict, p20: dict) -> dict:
         raise AssertionError("P0/P20 opening fixtures differ beyond harvest fee.")
     if p0["matching_sha256"] != p20["matching_sha256"]:
         raise AssertionError("Matching manifest hashes differ.")
-    return {"matched": True, "sha256": p0["matching_sha256"],
-            "only_intervention": "offered_fee_minor=0|20"}
+    return {
+        "matched": True,
+        "matching_kind": "normalized_pre_treatment_economic_contract",
+        "sha256": p0["matching_sha256"],
+        "only_intervention_in_matched_contract": "offered_fee_minor=0|20",
+        # Random UUID-derived offer tie-breaks are not fixed by a canonical
+        # manifest: the Research/Core paired initialization remains a gate.
+        "literal_raw_ids_equal": p0["raw_references"] == p20["raw_references"],
+        "future_equal_price_offer_tie_break_parity_verified": False,
+        "identification_gate": (
+            "Matching economic content is necessary but insufficient while "
+            "equal-price household choices sort by random offer_id."
+        ),
+    }
 
 
 def committed_economic_stages(store, world_id: str) -> dict:
