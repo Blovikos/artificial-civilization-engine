@@ -227,6 +227,7 @@ class RenewableResourceEngine:
             raise RenewableResourceError("Harvest needs a day and positive integer quantity.")
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
+            self._source(c, source_id)  # Preserve legacy source existence check on replay.
             existing = c.execute("""SELECT harvest_json FROM renewable_harvests
                 WHERE source_id=? AND organization_id=? AND day=?""",
                 (source_id, organization_id, day)).fetchone()
