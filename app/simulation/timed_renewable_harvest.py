@@ -6,7 +6,6 @@ scenario physics. No resident controls duration, body effects, stock or wages.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from math import isfinite
 
 from pydantic import Field
 
