@@ -43,7 +43,9 @@ the explicit six-firm fixture). The legacy default remains unchanged.
   authorization, a denial tick or a Biology rule change.
 - `require_fully_charged_day` refuses legacy daily needs catch-up unless
   exactly 86,400 seconds have *already* elapsed through world time in that
-  day. It never charges or restores a body.
+  day. The strict runner then **skips** the legacy buyer-needs checkpoint
+  entirely: that helper emits a misleading full-day activity event even when
+  its computed hunger increment is zero. It never charges or restores a body.
 - Failures raise `StudyClockBlocked(code, detail)`; the run cannot produce a
   successful `renewable-report.json`. The optional
   `strict-clock-audit.json` is an observer receipt containing world ID,
