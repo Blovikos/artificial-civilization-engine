@@ -53,7 +53,7 @@ jobs:
     if: needs.change-scope.outputs.docs-only != 'true'
     runs-on: [self-hosted, linux, x64, ace-vps]
     strategy:
-      max-parallel: 1
+      max-parallel: 2
       matrix:
         python-version: ["3.11", "3.12"]
     defaults:
@@ -61,6 +61,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -78,8 +80,8 @@ jobs:
     # Ordinary Ubuntu VPS handles both Python matrices; reserve High CPU for 30-day studies.
     runs-on: [self-hosted, linux, x64, ace-vps]
     strategy:
-      fail-fast: false  # CI-only QA: collect red full results on BOTH Python versions.
-      max-parallel: 1
+      fail-fast: false  # QA-only: keep both full Python suites running after an invariant failure.
+      max-parallel: 2
       matrix:
         python-version: ["3.11", "3.12"]
     defaults:
@@ -87,6 +89,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -95,4 +99,4 @@ jobs:
       - name: Install project and test dependencies
         run: python -m pip install -e ".[dev]"
       - name: Run tests
-        run: python -m pytest -q -n 2 --dist loadfile --durations=15
+        run: python -m pytest -q -n 4 --dist loadfile --durations=15
