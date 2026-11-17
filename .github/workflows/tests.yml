@@ -78,6 +78,7 @@ jobs:
     # Ordinary Ubuntu VPS handles both Python matrices; reserve High CPU for 30-day studies.
     runs-on: [self-hosted, linux, x64, ace-vps]
     strategy:
+      fail-fast: false  # CI-only QA: collect red full results on BOTH Python versions.
       max-parallel: 1
       matrix:
         python-version: ["3.11", "3.12"]
