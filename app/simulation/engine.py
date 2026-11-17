@@ -25,6 +25,11 @@ from app.simulation.physical_adaptation import PhysicalAdaptationEngine
 from app.simulation.goals import GoalEngine
 from app.simulation.social import select_location_report
 from app.simulation.memory import MemoryQuery, MemoryRetrievalEngine
+from app.simulation.timed_harvest import (
+    TimedHarvestAuthorization, TimedHarvestAuthority, TimedHarvestCommit,
+    TimedHarvestRequest, TimedHarvestPreconditions, proposal_identity, attempt_identity,
+)
+from pydantic import ValidationError
 
 
 def consumable_failure_context_tag(item, action_type: str) -> str:
@@ -527,6 +532,7 @@ class ActionExecution:
     work_session: dict | None = None
     work_break: dict | None = None
     owned_food: dict | None = None
+    timed_harvest: TimedHarvestCommit | None = None
 
 
 class ActionExecutor:
@@ -1058,8 +1064,10 @@ class SimulationEngine:
         executor: ActionExecutor | None = None,
         employment_engine=None,
         shift_engine=None,
+        timed_harvest_authority: TimedHarvestAuthority | None = None,
     ):
         self.store = store
+        self.timed_harvest_authority = timed_harvest_authority
         self.perception = perception or PerceptionEngine()
         self.decision_policy = decision_policy or SimpleDecisionPolicy()
         self.executor = executor or ActionExecutor()
@@ -1072,6 +1080,72 @@ class SimulationEngine:
         self.goal_engine = GoalEngine()
         self.knowledge_engine = KnowledgeEngine()
         self.belief_engine = BeliefEngine()
+
+    def _execute_timed_harvest(
+        self, world: WorldState, actor: CharacterState,
+        proposal: ActionProposal, preconditions: TimedHarvestPreconditions,
+    ) -> ActionExecution:
+        # Population is validated before any harvest outcome, including malformed
+        # requests and missing authorities. Keep ordinary 60-second refusals.
+        if proposal.world_id != world.world_id or proposal.actor_character_id != actor.character_id:
+            return self.executor.execute(world, actor, proposal)
+        if self.timed_harvest_authority is None:
+            return ActionExecution(ActionResult(
+                action_id=proposal.action_id, accepted=False,
+                reason="Timed extraction authority is not configured.",
+                failure_code="harvest_authority_missing",
+            ))
+        try:
+            request = TimedHarvestRequest.model_validate(proposal.parameters)
+        except ValidationError:
+            return ActionExecution(ActionResult(
+                action_id=proposal.action_id, accepted=False,
+                reason="Invalid typed harvest proposal.",
+                failure_code="invalid_harvest_request",
+            ))
+        try:
+            terms = TimedHarvestAuthorization.model_validate(
+                self.timed_harvest_authority.authorize(world, actor, request, self.store)
+            )
+        except ValueError:
+            return ActionExecution(ActionResult(
+                action_id=proposal.action_id, accepted=False,
+                reason="Harvest denied by trusted domain preflight.",
+                failure_code="harvest_preflight_rejected",
+            ))
+        completed_at = world.simulation_time + timedelta(seconds=terms.duration_seconds)
+        event = WorldEvent(
+            world_id=world.world_id, event_type=EventType.ACTION_EXECUTED,
+            actor_character_id=actor.character_id, occurred_at=completed_at,
+            location_id=actor.body.location_id, correlation_id=proposal.action_id,
+            payload={
+                "action_id": proposal.action_id, "action_type": "harvest_renewable",
+                "source_id": request.source_id, "organization_id": request.organization_id,
+                "facility_id": request.facility_id, "local_day": request.local_day,
+                "quantity": request.quantity, "duration_seconds": terms.duration_seconds,
+                **({"labor_intensity": terms.labor_intensity}
+                   if terms.labor_intensity is not None else {}),
+            },
+        )
+        return ActionExecution(
+            result=ActionResult(
+                action_id=proposal.action_id, accepted=True,
+                reason="Validated renewable resource extraction completed.",
+                resulting_event_ids=[event.event_id], completed_at=completed_at,
+            ),
+            event=event, duration_seconds=terms.duration_seconds,
+            body_effects=(
+                {"labor_intensity": terms.labor_intensity}
+                if terms.labor_intensity is not None else None
+            ),
+            timed_harvest=TimedHarvestCommit(
+                action_id=proposal.action_id, world_id=world.world_id,
+                actor_id=actor.character_id, request=request,
+                authorization=terms, authority=self.timed_harvest_authority,
+                expected_world_json=preconditions.expected_world_json,
+                expected_characters=preconditions.expected_characters,
+            ),
+        )
 
     def step(
         self,
@@ -1101,12 +1175,49 @@ class SimulationEngine:
         # again or writing duplicate events and memories.
         previous_result = self.store.get_action_result(selected_proposal.action_id)
         if previous_result is not None:
+            recorded_harvest = self.store.get_timed_harvest_attempt_identity(
+                selected_proposal.action_id
+            )
+            if recorded_harvest is not None or selected_proposal.action_type == "harvest_renewable":
+                if (selected_proposal.world_id != world.world_id
+                        or selected_proposal.actor_character_id != character.character_id
+                        or recorded_harvest != attempt_identity(selected_proposal)):
+                    raise ValueError("Replayed harvest action changed actor, world, type or parameters.")
+                if previous_result.accepted:
+                    request = TimedHarvestRequest.model_validate(selected_proposal.parameters)
+                    self.store.assert_timed_harvest_replay(
+                        selected_proposal.action_id,
+                        proposal_identity(selected_proposal.world_id,
+                                          selected_proposal.actor_character_id, request),
+                    )
             return SimulationStep(
                 observation=observation,
                 proposal=selected_proposal,
                 result=previous_result,
                 events=[],
                 memories=[],
+            )
+
+        harvest_preconditions = None
+        if selected_proposal.action_type == "harvest_renewable":
+            # All NEW attempts, including malformed/missing-authority denials,
+            # must age the complete authoritative world population together.
+            # Exact action-ID replays return above without a fresh population.
+            if world_characters is None:
+                raise ValueError("Timed harvesting requires the complete persisted world population.")
+            population = {person.character_id: person for person in world_characters}
+            if (len(population) != len(world_characters)
+                    or character.character_id not in population
+                    or character.world_id != world.world_id
+                    or any(person.world_id != world.world_id for person in world_characters)):
+                raise ValueError("Timed harvest population does not match actor and world.")
+            if population[character.character_id].model_dump_json() != character.model_dump_json():
+                raise ValueError("Timed harvest actor differs from supplied population snapshot.")
+            harvest_preconditions = TimedHarvestPreconditions(
+                expected_world_json=world.model_dump_json(),
+                expected_characters={
+                    cid: person.model_dump_json() for cid, person in population.items()
+                },
             )
 
         events: list[WorldEvent] = list(goal_events)
@@ -1164,16 +1275,26 @@ class SimulationEngine:
             actor_character_id=working_character.character_id,
             occurred_at=working_world.simulation_time,
             location_id=working_character.body.location_id,
-            payload=selected_proposal.model_dump(mode="json"),
+            payload=(
+                {"action_id": selected_proposal.action_id,
+                 "action_type": selected_proposal.action_type}
+                if selected_proposal.action_type == "harvest_renewable"
+                else selected_proposal.model_dump(mode="json")
+            ),
         ))
 
-        execution = self.executor.execute(
-            working_world, working_character, selected_proposal,
-            world_characters=world_characters or [character],
-            employment_engine=self.employment_engine,
-            shift_engine=self.shift_engine,
-            inventory_store=self.store,
-        )
+        if selected_proposal.action_type == "harvest_renewable":
+            execution = self._execute_timed_harvest(
+                working_world, working_character, selected_proposal, harvest_preconditions,
+            )
+        else:
+            execution = self.executor.execute(
+                working_world, working_character, selected_proposal,
+                world_characters=world_characters or [character],
+                employment_engine=self.employment_engine,
+                shift_engine=self.shift_engine,
+                inventory_store=self.store,
+            )
         result = execution.result
         duration_seconds = execution.duration_seconds or working_world.tick_duration_seconds
         completion_time = working_world.simulation_time + timedelta(seconds=duration_seconds)
@@ -1246,7 +1367,10 @@ class SimulationEngine:
                 payload={
                     "action_id": selected_proposal.action_id,
                     "action_type": selected_proposal.action_type,
-                    "parameters": selected_proposal.parameters,
+                    "parameters": (
+                        {} if selected_proposal.action_type == "harvest_renewable"
+                        else selected_proposal.parameters
+                    ),
                     "reason": result.reason,
                     "failure_code": result.failure_code,
                 },
@@ -1283,9 +1407,13 @@ class SimulationEngine:
                 character_id=working_character.character_id,
                 source=MemorySource.EXPERIENCED,
                 content=(
-                    f"I attempted action '{selected_proposal.action_type}' "
-                    f"with parameters {selected_proposal.parameters}, but it "
-                    f"was rejected: {result.reason}"
+                    f"I attempted renewable extraction, but it was rejected: {result.reason}"
+                    if selected_proposal.action_type == "harvest_renewable"
+                    else (
+                        f"I attempted action '{selected_proposal.action_type}' "
+                        f"with parameters {selected_proposal.parameters}, but it "
+                        f"was rejected: {result.reason}"
+                    )
                 ),
                 event_id=rejection_event.event_id,
                 occurred_at=working_world.simulation_time,
@@ -1457,7 +1585,17 @@ class SimulationEngine:
                     ))
                 other_working[participant.character_id] = copy
 
-        self.store.commit_step(
+        # Preserve the pre-v1 commit_step calling shape for every legacy action
+        # and for custom test stores that implement the historical signature.
+        harvest_commit_kwargs = {}
+        if selected_proposal.action_type == "harvest_renewable":
+            harvest_commit_kwargs["harvest_request_identity"] = attempt_identity(
+                selected_proposal
+            )
+            harvest_commit_kwargs["harvest_preconditions"] = harvest_preconditions
+        if execution.timed_harvest is not None and result.accepted:
+            harvest_commit_kwargs["timed_harvest"] = execution.timed_harvest
+        committed_material_event = self.store.commit_step(
             world=working_world,
             character=working_character,
             events=events,
@@ -1468,7 +1606,12 @@ class SimulationEngine:
             work_session=execution.work_session if result.accepted else None,
             work_break=execution.work_break if result.accepted else None,
             owned_food=execution.owned_food if result.accepted else None,
+            **harvest_commit_kwargs,
         )
+        if committed_material_event is not None:
+            # Core's public step history includes the domain material event,
+            # but only when the shared SQLite settlement has committed.
+            events.append(committed_material_event)
 
         # Publish the committed state to the caller's objects only after commit.
         world.simulation_time = working_world.simulation_time
