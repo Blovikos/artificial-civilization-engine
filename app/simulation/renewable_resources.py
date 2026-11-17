@@ -243,12 +243,48 @@ class RenewableResourceEngine:
             )
             return receipt
 
+    @staticmethod
+    def _verified_regeneration_total(c, source):
+        """Validate every persisted checkpoint, not merely its COUNT and SUM.
+
+        Regeneration starts at day zero with no growth; later days must be
+        contiguous, bounded by the source's recorded day, and individually
+        limited to the configured finite daily flow. Reading ordered rows
+        avoids allocating a range from a potentially corrupted day index.
+        """
+        if source.last_advanced_day < -1:
+            raise RenewableResourceError("Source regeneration day is invalid.")
+        total = 0
+        count = 0
+        rows = c.execute(
+            """SELECT day, generated_quantity FROM renewable_regeneration
+               WHERE source_id=? ORDER BY day""",
+            (source.source_id,),
+        )
+        for expected_day, row in enumerate(rows):
+            day, generated = row["day"], row["generated_quantity"]
+            if type(day) is not int or day != expected_day or day > source.last_advanced_day:
+                raise RenewableResourceError(
+                    "Source regeneration checkpoints must be contiguous from day 0."
+                )
+            if (type(generated) is not int or generated < 0
+                    or (day == 0 and generated != 0)
+                    or (day > 0 and generated > source.regeneration_per_day)):
+                raise RenewableResourceError("Source regeneration flow is invalid.")
+            total += generated
+            count += 1
+        if count != source.last_advanced_day + 1:
+            raise RenewableResourceError("Source regeneration checkpoints are incomplete.")
+        return total
+
     def audit_source(self, source_id):
         """Validate physical pool conservation from immutable emission journals."""
         with self.store._connect() as c:
             source=self._source(c,source_id)
-            regenerated=c.execute("""SELECT COALESCE(SUM(generated_quantity),0) n
-                FROM renewable_regeneration WHERE source_id=?""",(source_id,)).fetchone()["n"]
+            try:
+                regenerated=self._verified_regeneration_total(c, source)
+            except RenewableResourceError as exc:
+                raise AssertionError(str(exc)) from exc
             rows=c.execute("""SELECT harvest_json FROM renewable_harvests WHERE source_id=?""",
                            (source_id,)).fetchall()
             receipts=[RenewableHarvest.model_validate_json(r["harvest_json"]) for r in rows]
@@ -267,9 +303,6 @@ class RenewableResourceEngine:
                 raise AssertionError("Renewable source physical balance does not reconcile.")
             if source.available_quantity>source.capacity:
                 raise AssertionError("Renewable source exceeded environmental capacity.")
-            if c.execute("""SELECT COUNT(*) n FROM renewable_regeneration
-                WHERE source_id=?""",(source_id,)).fetchone()["n"]!=source.last_advanced_day+1:
-                raise AssertionError("Renewable source missed or duplicated a daily checkpoint.")
             return {"source_id":source_id,"resource_type":source.resource_type,
                 "unit":source.unit,"opening_quantity":opening,"regenerated_quantity":int(regenerated),
                 "harvested_quantity":harvested,
