@@ -33,6 +33,16 @@ credited organization stack.quantity == extracted quantity
 ```
 
 No resource is created from event text, a proposed action, or a forged source.
+
+A regeneration journal is valid only when its **ordered exact day keys** are
+`0, 1, ..., last_advanced_day` (or empty for `-1`). Each checkpoint has
+an integer nonnegative finite flow, day 0 generates exactly zero, and later
+entries may not exceed the source's configured regeneration-per-day. The
+`(source_id, day)` primary key prohibits duplicates. Both the domain's
+read-only source audit and the timed authorization/settlement recheck these
+conditions; a COUNT/SUM-equivalent future-day forgery is **not** a real
+regeneration checkpoint. The balance equation alone cannot authenticate a
+corrupted day index, so **both** sequence and balance must pass.
 The in-connection transfer `RenewableResourceEngine._harvest_in_connection`
 is shared with the historic instantaneous API. The new adapter invokes it
 only from `TimedHarvestAuthority.settle(connection, ...)` under Core's
@@ -182,7 +192,42 @@ and crash/restart. Core #102's separate fake authority suite remains required.
 relevant *offline* matched study with fixed policy before any scientific claim.
 No sustainability conclusion follows from unit tests or one seed.
 
-## 6. Pending inter-domain decisions
+## 6. QA P2 journal tampering and research protocol boundary (2026-11-17)
+
+The QA #99 P2 reproducer replaced a genuine day-0 journal row with day 999
+while preserving COUNT=1 and SUM=0. The original material-balance check
+therefore accepted a nonexistent checkpoint. The revised check traverses
+the persisted ordered day indices, rejects missing/future/negative/duplicate
+checkpoints and invalid day-zero/over-rate growth, then reconciles opening +
+regeneration - harvested = stock. Checks happen at preflight **and again in
+Core's existing BEGIN IMMEDIATE** before any source debit/owned-stack credit.
+Independent tests cover a valid two-day journal, malformed indices, the
+database duplicate-day key and an injected corruption after authorization:
+on settlement error, world/body/time/material receipts are rolled back.
+A preflight refusal follows Core's existing 60-second ordinary rejected-action
+tick, but receives no accepted harvest interval, additional labor fatigue,
+material movement or financial credit. This distinction must remain explicit
+in the Research A5 protocol. Old snapshot schema remains v1; no guessed
+journal rows or source balances are backfilled.
+
+Research #96 / preregistration PR #101 freezes up-to-6-unit harvest at
+**3600 seconds and exactly 0.10 extra actor energy per accepted action**.
+Those fixed-per-action terms cannot be represented for *every* positive
+quantity by v1's strictly amount-proportional seconds-per-unit and the
+existing energy formula `min(0.5, intensity * (seconds/3600) * 0.12)`.
+A *possible, uncalibrated experimental mapping* for a **six-unit action only**
+is `seconds_per_unit=600`, `max_duration_seconds=3600`,
+`labor_intensity=5/6`. It yields 3600 s and nominal extra actor energy
+0.10 for 6 units, but shorter amounts take 600 s/unit with proportional
+extra energy (1/60 per unit), plus ordinary shared-time needs costs and
+nonlinear acute-fatigue changes. This is **not physical validation** and not
+a protocol-compatible implementation of the frozen fixed-action treatment.
+Research/Lead must explicitly approve a versioned *pre-outcome* amendment
+or request a separately reviewed Core/biology fixed-action contract.
+No 96-world treatment run or wage/worker-rights implementation is authorized
+by this patch.
+
+## 7. Pending inter-domain decisions
 
 - **Core #95 / PR #102:** approve trusted optional exertion field and its
   existing body-effects hook; validate shared-time and PR #88 compatibility.
