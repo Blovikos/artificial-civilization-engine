@@ -798,3 +798,27 @@ the frozen Research #101 treatment; **no A0–A5 outcomes or sustained
 economy are claimed**. This stage is awaiting final exact-SHA CI,
 independent QA #99, Lead #93 and Bio/Core contract signoff, and an
 approved Research prospective amendment if necessary. No merge.
+
+## Economist #98 / QA #111 audit — 2026-11-17 (stacked draft, not in main)
+
+Starting candidate `151e9a36`; parent Core #102 `63195823`.
+QA #111 `8d709acf` proved that corrupting only
+`renewable_harvests.day` after a paid accepted day-zero harvest reopened a
+second accepted firm/source/day claim. Initial QA full 3.11 was **664 passed,
+1 failed**; this is not a green release result. Biology #106 later supplied
+author-owned physical receipt identity validation at `cd2fe6a` (including
+legacy and timed paths). Economist #109 incorporates that Bio fix by a
+two-parent integration commit, without rewriting the Biology branch.
+
+Economist separately validates historical paid/unpaid service→material
+identity and linkage to the accepted manager-offer/worker-consent agreement,
+real employer, worker and signed P1 transaction; current settlement validates
+actual owned stack, material event and additive debit/credit entry references
+before returning. An unbalanced or missing historical wage journal denies
+a new service. New tests probe forged SQL day, ledger mutation, 19-minor
+liquidity denial and 12-body full rollback. The independent QA #111 tests,
+release-head dual-Python fast/full CI, approvals and relevant offline evidence
+must all be rechecked on the **final new SHA**; the historical old green run
+does not clear the new QA P2. Research #101 A5/T1 semantics still differ from
+the engineering-only profile; no 96-world science or sustainability inference
+without prospective amendment. **Do not merge.**
