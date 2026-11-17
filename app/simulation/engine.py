@@ -1182,7 +1182,9 @@ class SimulationEngine:
                 selected_proposal.action_id
             )
             if recorded_harvest is not None or selected_proposal.action_type == "harvest_renewable":
-                if recorded_harvest != attempt_identity(selected_proposal):
+                if (selected_proposal.world_id != world.world_id
+                        or selected_proposal.actor_character_id != character.character_id
+                        or recorded_harvest != attempt_identity(selected_proposal)):
                     raise ValueError("Replayed harvest action changed actor, world, type or parameters.")
                 if previous_result.accepted:
                     request = TimedHarvestRequest.model_validate(selected_proposal.parameters)
