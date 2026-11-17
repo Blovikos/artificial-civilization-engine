@@ -30,8 +30,17 @@ class EnterpriseWorkplace:
 
 
 def seed_workplaces(store: SQLiteStore, world: WorldState,
-                    people: list[CharacterState], organizations: list) -> list[EnterpriseWorkplace]:
-    """Explicit consensual scenario hiring, at workers' own starting locations."""
+                    people: list[CharacterState], organizations: list, *,
+                    all_flour: bool = False,
+                    flour_batch_output: int = 1) -> list[EnterpriseWorkplace]:
+    """Explicit local hiring and physically costed, scenario-defined recipes.
+
+    The opt-in food fixture changes infrastructure, not work authority or agency.
+    """
+    if type(all_flour) is not bool or type(flour_batch_output) is not int or not 1 <= flour_batch_output <= 4:
+        raise ValueError("Food facility scenario parameters are invalid.")
+    if flour_batch_output != 1 and not all_flour:
+        raise ValueError("Larger flour batches require explicitly all-flour facilities.")
     if len(people) < 2 * len(organizations):
         raise ValueError("Integrated economy requires two residents per enterprise.")
     economy=EconomicEngine(store)
@@ -66,13 +75,15 @@ def seed_workplaces(store: SQLiteStore, world: WorldState,
         application=labor.apply(world.world_id,worker.character_id,posting.job_id,world.simulation_time)
         contract=labor.decide_application(application.application_id,manager.character_id,True,
                                            world.simulation_time)
-        kind="grain" if index%2==0 else "ore"
+        kind="grain" if all_flour or index%2==0 else "ore"
         output="flour" if kind=="grain" else "ingot"
+        produced = flour_batch_output if output == "flour" else 1
         recipe=ProductionRecipe(
-            recipe_id=f"scenario-{kind}",name=f"Process {kind}",
-            inputs=[ResourceRequirement(resource_type=kind,quantity=2,unit="units")],
+            recipe_id=(f"scenario-{kind}-batch-{produced}" if produced != 1 else f"scenario-{kind}"),
+            name=f"Process {kind}",
+            inputs=[ResourceRequirement(resource_type=kind,quantity=2*produced,unit="units")],
             output_resource_type=output,output_name=output.title(),
-            output_quantity=1,output_unit="units",duration_seconds=100,
+            output_quantity=produced,output_unit="units",duration_seconds=100,
             required_facility_type="workshop",
         )
         result.append(EnterpriseWorkplace(
