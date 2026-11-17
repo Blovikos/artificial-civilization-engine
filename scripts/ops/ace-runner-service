@@ -33,7 +33,7 @@ read_mapping() {
   check_path "$file" file
   mapfile -t entries < "$file" || die "could not read: $file"
   [[ "${#entries[@]}" -eq 1 ]] || die "mapping must contain exactly one line: $file"
-  [[ "${entries[0]}" =~ ^actions\\.runner\\.[A-Za-z0-9_.@-]+\\.service$ ]] || die "invalid runner unit name: $file"
+  [[ "${entries[0]}" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || die "invalid runner unit name: $file"
   printf '%s\n' "${entries[0]}"
 }
 
