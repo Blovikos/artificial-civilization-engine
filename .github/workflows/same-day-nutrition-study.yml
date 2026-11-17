@@ -7,12 +7,14 @@ on:
     paths:
       - 'app/experiments/same_day_nutrition_study.py'
       - 'app/experiments/nutrition_readiness_audit.py'
-      - 'app/experiments/renewable_economy.py'
-      - 'app/simulation/autonomous_households.py'
-      - '.github/workflows/same-day-nutrition-study.yml'
+      - 'tests/test_same_day_nutrition.py'
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   paired-nutrition:

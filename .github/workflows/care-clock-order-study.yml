@@ -7,13 +7,14 @@ on:
     paths:
       - 'app/experiments/care_clock_audit.py'
       - 'app/experiments/care_clock_order_study.py'
-      - 'app/experiments/renewable_economy.py'
-      - 'app/simulation/daily_personal_recovery.py'
-      - 'app/simulation/autonomous_households.py'
-      - '.github/workflows/care-clock-order-study.yml'
+      - 'tests/test_care_clock_audit.py'
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   longitudinal:

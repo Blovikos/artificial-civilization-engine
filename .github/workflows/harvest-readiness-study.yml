@@ -4,12 +4,9 @@ on:
   pull_request:
     paths:
       - 'app/experiments/harvest_recovery_order_study.py'
-      - 'app/experiments/renewable_economy.py'
       - 'app/simulation/harvest_feasibility.py'
       - 'app/simulation/individual_economic_agency.py'
-      - 'app/simulation/daily_personal_recovery.py'
       - 'tests/test_harvest_feasibility.py'
-      - '.github/workflows/harvest-readiness-study.yml'
   workflow_dispatch:
 
 permissions:
