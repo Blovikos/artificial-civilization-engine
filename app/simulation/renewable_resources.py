@@ -130,7 +130,7 @@ class RenewableResourceEngine:
     @staticmethod
     def _harvest_in_connection(c, source_id, organization_id, actor_id,
                                facility_id, day, quantity, occurred_at, *,
-                               action_id=None):
+                               action_id=None, validate_worker=None):
         """Canonical finite transfer; caller owns the SQLite transaction.
 
         The same material and organization authority path is used by the
@@ -143,7 +143,12 @@ class RenewableResourceEngine:
             (source_id, organization_id, day)).fetchone():
             raise RenewableResourceError("Source organization already harvested this day.")
         org = OrganizationEngine._org(c, organization_id)
-        OrganizationEngine._manager(c, organization_id, actor_id)
+        if validate_worker is None:
+            OrganizationEngine._manager(c, organization_id, actor_id)
+        else:
+            # Called only from an opt-in trusted domain adapter. Legacy instant
+            # harvesting has no callback and stays manager-only.
+            validate_worker(c, source_id, organization_id, actor_id, facility_id)
         if org.world_id != source.world_id or org.status != OrganizationStatus.ACTIVE:
             raise RenewableResourceError("Harvesting organization is not active in source world.")
         facility_row = c.execute("""SELECT facility_json FROM organization_facilities
