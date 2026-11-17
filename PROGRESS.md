@@ -769,3 +769,8 @@ See [specification](docs/specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md).
 Production activation is blocked on Biology/Ecology and Economist ownership
 agreement. This change does not introduce overlap, production rates or payroll;
 PR-head focused/full 3.11/3.12 CI and relevant regressions must still be verified.
+
+
+## Pending Biology & Ecology integration — Issue #97 (stacked draft)
+
+As of 2026-11-17, `main` remained `0895e27e346f5dba24d6e6648c0d40b73ed1ee64` when Biology began Issue #97. Core PR #102 (unmerged at integration start, head `63195823fe34a0240f736b49e989584bca05223e`) adds `TimedHarvestAuthority.authorize/settle`, serial shared-world time, and atomic step settlement. Biology has proposed an opt-in real finite source adapter in an explicitly stacked branch, including an in-connection reusable material transfer, scenario-persisted duration and physical gates, trusted exertion routed through Core's existing body-effects path, a virtual-day anchor, and negative/rollback/replay tests. **This text records proposed code in an open review branch, not merged implementation, accepted inter-domain contracts or final successful CI.** Core must review the additive exertion field; Economist #98 must confirm paid-worker rights and financial semantics; Research #96 must provide offline matched evidence. [Design](docs/specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md); [Core contract](docs/specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md).
