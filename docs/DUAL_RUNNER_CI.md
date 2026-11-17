@@ -30,7 +30,10 @@ remain on manually authorized GitHub-hosted `ubuntu-latest`, not self-hosted.
 ## Documentation-only changes
 
 The Python tests workflow still starts for pull requests and pushes to
-`main`. A lightweight GitHub-hosted job checks the complete Git diff.
+`main`. A lightweight `ace-vps` self-hosted job checks the complete Git diff.
+This avoids a dependency on GitHub-hosted runner provisioning for the
+canonical test workflow. The classifier executes only a checkout and Git diff;
+it does not run Python tests, scripts from the PR, or paid providers.
 Changes limited to `docs/**`, `README.md`, and `PROGRESS.md` skip both
 self-hosted matrices. A change outside those paths keeps the normal matrices
 eligible. If the base revision cannot be compared, the workflow uses the
@@ -129,8 +132,12 @@ that Linux VPS and the actual matrix completes successfully.
    Historical successful `restart-perviy` is not proof of the third runner.
    Do not modify operator sudoers as part of ordinary CI scaling.
 
-The existing `change-scope` job uses a minimal GitHub-hosted classifier;
-**no ACE Python tests or studies are moved to hosted runners**. Docs-only
+The `change-scope` classifier now uses the existing `ace-vps` Linux
+self-hosted pool after GitHub-hosted pre-runner failures on canonical
+PR #109/#124 (Issue #125). The underlying GitHub-hosted provisioning
+reason was not exposed in available job logs; this is an operational
+workaround, not a claim that billing, availability, or YAML was proven faulty.
+**No ACE Python tests or studies are moved to hosted runners**. Docs-only
 Python matrix skipping, narrowly scoped study paths, pip cache, and PR-only
 supersession cancellation stay unchanged. Acceptance remains open until the
 actual runner IDs, three-way overlap, resource readings and final-SHA CI

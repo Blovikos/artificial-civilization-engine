@@ -17,7 +17,8 @@ concurrency:
 jobs:
   change-scope:
     name: Detect documentation-only changes
-    runs-on: ubuntu-latest
+    # Keep the small classifier independent of GitHub-hosted provisioning.
+    runs-on: [self-hosted, linux, x64, ace-vps]
     outputs:
       docs-only: ${{ steps.diff.outputs.docs-only }}
     steps:
