@@ -373,3 +373,227 @@ def test_private_policy_rationale_is_not_in_events_memories_or_replay_ledger(tmp
     digest = store.get_timed_harvest_attempt_identity("harvest-1")
     assert len(digest) == 64
     assert digest.isascii()
+
+
+# Rejected-harvest hardening: these regress on Core #102 before full-population
+# admission and locked CAS were shared by accepted and rejected paths.
+@pytest.mark.parametrize("denial", ["missing_authority", "malformed", "preflight"])
+@pytest.mark.parametrize("supplied", ["omitted", "partial"])
+def test_rejected_harvest_requires_complete_population_even_on_early_denial(
+        tmp_path, denial, supplied):
+    store, world, people, authority = _setup(
+        tmp_path, people=("alice", "bob", "clara"),
+    )
+    if denial == "missing_authority":
+        authority = None
+    elif denial == "preflight":
+        authority.denied = True
+    proposal = _proposal(quantity=False) if denial == "malformed" else _proposal()
+    population = None if supplied == "omitted" else people[:2]
+    before = [store.load_character(p.character_id).model_dump_json() for p in people]
+    with pytest.raises(ValueError, match="complete persisted|Population changed"):
+        SimulationEngine(store, timed_harvest_authority=authority).step(
+            world, people[0], proposal, world_characters=population,
+        )
+    assert world.simulation_tick == 0
+    assert store.load_world(world.world_id).simulation_tick == 0
+    assert [store.load_character(p.character_id).model_dump_json()
+            for p in people] == before
+    assert _amounts(store) == (4, 0, 0, 0)
+    assert store.get_action_result(proposal.action_id) is None
+    assert store.list_events(world.world_id) == []
+
+
+def test_rejected_harvest_fails_if_actor_differs_from_population_copy(tmp_path):
+    store, world, people, _ = _setup(tmp_path)
+    separate_actor = people[0].model_copy(deep=True)
+    separate_actor.body.hunger = 0.42
+    with pytest.raises(ValueError, match="actor differs"):
+        SimulationEngine(store).step(
+            world, separate_actor, _proposal(), world_characters=people,
+        )
+    assert store.load_world(world.world_id).simulation_tick == 0
+    assert _amounts(store) == (4, 0, 0, 0)
+
+
+@pytest.mark.parametrize("denial", ["missing_authority", "malformed", "preflight"])
+def test_twelve_body_rejected_harvest_advances_once_and_replays_exactly(
+        tmp_path, denial):
+    names = tuple(f"resident-{index:03d}" for index in range(12))
+    store, world, people, authority = _setup(tmp_path, people=names)
+    if denial == "missing_authority":
+        authority = None
+    elif denial == "preflight":
+        authority.denied = True
+    proposal = _proposal(actor=names[0])
+    if denial == "malformed":
+        proposal = _proposal(actor=names[0], quantity=False)
+    previous_bodies = {
+        p.character_id: p.body.model_dump_json() for p in people
+    }
+    step = SimulationEngine(store, timed_harvest_authority=authority).step(
+        world, people[0], proposal, world_characters=people,
+    )
+    assert step.result.accepted is False
+    assert world.simulation_tick == 1
+    assert world.simulation_time == datetime(
+        2030, 1, 1, tzinfo=timezone.utc,
+    ) + timedelta(seconds=60)
+    assert _amounts(store) == (4, 0, 0, 1)
+    assert all(p.body.model_dump_json() != previous_bodies[p.character_id]
+               for p in people)
+    assert all(store.load_character(p.character_id).body == p.body
+               for p in people)
+    stored_events = len(store.list_events(world.world_id))
+    stored_memories = len(store.list_memories(people[0].character_id))
+    before_replay_bodies = [p.body.model_dump_json() for p in people]
+
+    restarted = SQLiteStore(store.database_path)
+    restarted.initialize()
+    reloaded_world = restarted.load_world(world.world_id)
+    reloaded_people = [restarted.load_character(p.character_id) for p in people]
+    replay = SimulationEngine(
+        restarted, timed_harvest_authority=authority,
+    ).step(reloaded_world, reloaded_people[0], proposal)
+    assert replay.result == step.result
+    assert replay.events == []
+    assert reloaded_world.simulation_time == world.simulation_time
+    assert [p.body.model_dump_json() for p in reloaded_people] == before_replay_bodies
+    assert len(store.list_events(world.world_id)) == stored_events
+    assert len(store.list_memories(people[0].character_id)) == stored_memories
+    assert _amounts(store) == (4, 0, 0, 1)
+    with pytest.raises(ValueError, match="changed"):
+        SimulationEngine(restarted).step(
+            reloaded_world, reloaded_people[0],
+            _proposal(actor=names[0], quantity=3),
+        )
+    assert _amounts(store) == (4, 0, 0, 1)
+
+
+@pytest.mark.parametrize("stale", ["world", "population"])
+@pytest.mark.parametrize("denial", ["missing_authority", "malformed", "preflight"])
+def test_stale_rejected_harvest_aborts_entire_step(tmp_path, stale, denial):
+    store, world, people, authority = _setup(
+        tmp_path, people=("alice", "bob", "clara"),
+    )
+    if stale == "world":
+        updated = store.load_world(world.world_id)
+        updated.properties["external_edit"] = "authoritative"
+        store.save_world(updated)
+    else:
+        updated = store.load_character("clara")
+        updated.body.hunger = 0.67
+        store.save_character(updated)
+    if denial == "missing_authority":
+        authority = None
+    elif denial == "preflight":
+        authority.denied = True
+    proposal = _proposal(quantity=False) if denial == "malformed" else _proposal()
+    with pytest.raises(ValueError, match="World changed|Population changed"):
+        SimulationEngine(store, timed_harvest_authority=authority).step(
+            world, people[0], proposal, world_characters=people,
+        )
+    assert world.simulation_tick == 0
+    assert store.load_world(world.world_id).simulation_tick == 0
+    if stale == "world":
+        assert store.load_world(world.world_id).properties["external_edit"] == "authoritative"
+    else:
+        assert store.load_character("clara").body.hunger == 0.67
+    assert _amounts(store) == (4, 0, 0, 0)
+    assert store.get_action_result(proposal.action_id) is None
+    assert store.list_events(world.world_id) == []
+
+
+def test_rejected_preflight_race_rechecks_world_and_population_under_lock(tmp_path):
+    class _MutateThenDeny(_FiniteStubAuthority):
+        def authorize(self, world, actor, request, store):
+            changed_world = store.load_world(world.world_id)
+            changed_world.properties["concurrent_world_write"] = True
+            store.save_world(changed_world)
+            changed_person = store.load_character("bob")
+            changed_person.body.hunger = 0.71
+            store.save_character(changed_person)
+            raise ValueError("Permission denied after concurrent changes.")
+
+    store, world, people, _ = _setup(tmp_path)
+    with pytest.raises(ValueError, match="World changed|Population changed"):
+        SimulationEngine(store, timed_harvest_authority=_MutateThenDeny()).step(
+            world, people[0], _proposal(), world_characters=people,
+        )
+    assert store.load_world(world.world_id).simulation_tick == 0
+    assert store.load_character("bob").body.hunger == 0.71
+    assert _amounts(store) == (4, 0, 0, 0)
+
+
+def test_competing_rejected_harvests_cannot_double_clock_or_erase_bodies(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    rendezvous = Barrier(2)
+
+    class _SynchronizedDenial(_FiniteStubAuthority):
+        def authorize(self, world, actor, request, store):
+            rendezvous.wait(timeout=10)
+            raise ValueError("Two preflights observe the same initial clock.")
+
+    names = tuple(f"resident-{index:03d}" for index in range(12))
+    store, world, people, _ = _setup(tmp_path, people=names)
+    authority = _SynchronizedDenial()
+
+    def attempt(action_id):
+        local_world = world.model_copy(deep=True)
+        local_people = [p.model_copy(deep=True) for p in people]
+        return SimulationEngine(store, timed_harvest_authority=authority).step(
+            local_world, local_people[0],
+            _proposal(action_id=action_id, actor=names[0]),
+            world_characters=local_people,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(attempt, f"rejection-race-{index}") for index in range(2)]
+        results, errors = [], []
+        for future in futures:
+            try:
+                results.append(future.result())
+            except ValueError as error:
+                errors.append(error)
+    assert len(results) == len(errors) == 1
+    assert not results[0].result.accepted
+    assert "World changed" in str(errors[0])
+    committed = store.load_world(world.world_id)
+    assert committed.simulation_tick == 1
+    assert committed.simulation_time == world.simulation_time + timedelta(seconds=60)
+    assert _amounts(store) == (4, 0, 0, 1)
+    assert sum(store.get_action_result(f"rejection-race-{index}") is not None
+               for index in range(2)) == 1
+    assert all(store.load_character(p.character_id).body != p.body
+               for p in people)
+
+
+def test_rejected_harvest_sql_fault_rolls_back_all_twelve_bodies_and_clock(tmp_path):
+    names = tuple(f"resident-{index:03d}" for index in range(12))
+    store, world, people, authority = _setup(tmp_path, people=names)
+    authority.denied = True
+    before_world = store.load_world(world.world_id).model_dump_json()
+    before_people = {
+        p.character_id: store.load_character(p.character_id).model_dump_json()
+        for p in people
+    }
+    with store._connect() as connection:
+        connection.execute("""
+            CREATE TRIGGER fail_denied_harvest BEFORE INSERT ON action_results
+            BEGIN SELECT RAISE(ABORT, 'injected denied harvest rollback'); END
+        """)
+    with pytest.raises(sqlite3.IntegrityError, match="injected denied harvest rollback"):
+        SimulationEngine(store, timed_harvest_authority=authority).step(
+            world, people[0], _proposal(actor=names[0]), world_characters=people,
+        )
+    assert world.simulation_tick == 0
+    assert all(p.model_dump_json() == before_people[p.character_id] for p in people)
+    assert store.load_world(world.world_id).model_dump_json() == before_world
+    assert {p.character_id: store.load_character(p.character_id).model_dump_json()
+            for p in people} == before_people
+    assert store.list_events(world.world_id) == []
+    assert store.list_memories(names[0]) == []
+    assert store.get_action_result("harvest-1") is None
+    assert _amounts(store) == (4, 0, 0, 0)
