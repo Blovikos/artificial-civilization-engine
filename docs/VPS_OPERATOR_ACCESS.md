@@ -66,7 +66,7 @@ Do **not** use any of these installation commands on an unreviewed PR checkout. 
    sudo stat -c '%U %a %n' /usr/local/sbin/ace-runner-service /etc/ace-runner-ops /etc/ace-runner-ops/*.unit
    ```
 
-   The helper refuses symlinks, non-root-owned or writable mappings, duplicate units, malformed names, root-running services and known same-service cgroups **and any caller not running in the mapped opposite service's cgroup**. It uses only `systemctl restart` for the mapped unit; it cannot reinstall a runner, repair a label, or execute arbitrary commands. The cgroup guard is an accident-prevention check, **not** a security authorization boundary; it may fail safely if sudo execution is moved to an unexpected cgroup.
+   The helper pins `/bin/bash -p` (no inherited Bash startup environment), sets a fixed `PATH`, and calls the local systemd **system** manager. It refuses symlinks, non-root-owned or writable mappings, duplicate units, malformed names, root-running services, known same-service cgroups, **and any caller not running in the mapped opposite service's cgroup**. It uses only `systemctl restart` for the mapped unit; it cannot reinstall a runner, repair a label, or execute arbitrary commands. The cgroup guard is an accident-prevention check, **not** a security authorization boundary; it may fail safely if sudo execution is moved to an unexpected cgroup.
 
 3. If the two runner jobs run under **different Unix accounts**, a trusted administrator may add exactly these per-account commands using `sudo visudo -f /etc/sudoers.d/ace-runner-ops`:
 
