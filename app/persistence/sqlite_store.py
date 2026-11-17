@@ -365,8 +365,12 @@ class SQLiteStore:
         owned_food: dict | None = None,
         timed_harvest=None,
         harvest_request_identity: str | None = None,
-    ) -> None:
-        """Atomically persist one completed step, including optional work and payroll."""
+    ) -> WorldEvent | None:
+        """Atomically persist one completed step, including optional work and payroll.
+
+        The optional return is a committed material event for the timed-harvest
+        gateway; legacy steps preserve their historical None return.
+        """
         if world.world_id != character.world_id:
             raise ValueError("World and character snapshots must belong together.")
         if action_result.action_id in {""}:
@@ -632,6 +636,9 @@ class SQLiteStore:
                 action_result.completed_at.isoformat(),
                 action_result.model_dump_json(),
             ))
+        # Return only AFTER the context manager successfully commits.
+        # Do not echo a provisional material event on failure.
+        return material_event if timed_harvest is not None else None
 
 
     def commit_message(
