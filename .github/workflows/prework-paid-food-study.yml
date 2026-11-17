@@ -6,9 +6,7 @@ on:
       - 'app/simulation/autonomous_households.py'
       - 'app/experiments/prework_paid_food_study.py'
       - 'app/experiments/opening_flour_study.py'
-      - 'app/experiments/renewable_economy.py'
       - 'tests/test_prework_paid_food.py'
-      - '.github/workflows/prework-paid-food-study.yml'
   workflow_dispatch:
     inputs:
       days:

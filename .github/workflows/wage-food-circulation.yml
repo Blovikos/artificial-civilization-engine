@@ -5,9 +5,7 @@ on:
     paths:
       - 'app/experiments/circulation_diagnostics.py'
       - 'app/experiments/wage_food_circulation_study.py'
-      - 'app/experiments/renewable_economy.py'
       - 'tests/test_wage_food_circulation.py'
-      - '.github/workflows/wage-food-circulation.yml'
   workflow_dispatch:
     inputs:
       days:
