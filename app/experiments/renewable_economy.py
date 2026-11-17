@@ -675,6 +675,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             # Core already charged every resident for elapsed harvest intervals.
             # Prevent the daily checkpoint from charging that same time twice.
             already_elapsed=min(86400,int((world.simulation_time-care_started_at).total_seconds()))
+        if strict_clock is not None:
+            # Legacy per-day needs catch-up cannot bill for time not committed
+            # through Core steps. Fail closed rather than mint phantom physiology.
+            strict_clock.require_fully_charged_day(day, already_elapsed, world)
         needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time,
             already_elapsed_seconds=already_elapsed)
         # Eat individually purchased, locally retained food only after the
