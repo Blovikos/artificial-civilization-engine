@@ -117,6 +117,10 @@ def test_real_source_extraction_charges_everybody_one_interval_and_actor_load(tm
     assert record.payload["unit"] == "kg"
     assert record.event_id in response.result.resulting_event_ids
     assert len(response.result.resulting_event_ids) == 2
+    executed = next(e for e in store.list_events(world.world_id)
+                    if e.event_type == EventType.ACTION_EXECUTED
+                    and e.correlation_id == "bio-harvest-1")
+    assert executed.payload["labor_intensity"] == 0.5
     with store._connect() as c:
         assert c.execute(
             "SELECT receipt_json FROM timed_harvest_actions_v1 WHERE action_id=?",
