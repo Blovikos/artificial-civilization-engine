@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from inspect import signature
 from collections import Counter
 from datetime import timedelta
 from math import ceil
@@ -71,6 +72,25 @@ class _FreshFlourRetail:
         }))
 
 
+def _paired_provider_fingerprint(provider, *, default: str) -> dict:
+    """Require explicit safe public config for an injected paired-arm provider.
+
+    Never serialize provider.__dict__: it may contain memory, prompts or keys.
+    """
+    if provider is None:
+        return {"implementation": default, "configuration": "built-in"}
+    method = getattr(provider, "paired_policy_fingerprint", None)
+    if not callable(method):
+        raise ValueError("Injected P0/P20 providers require paired_policy_fingerprint().")
+    declared = method()
+    if not isinstance(declared, str) or not declared.strip():
+        raise ValueError("Public paired_policy_fingerprint must be a nonempty string.")
+    return {
+        "implementation": f"{type(provider).__module__}.{type(provider).__qualname__}",
+        "public_fingerprint": declared,
+    }
+
+
 def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     adaptive: bool=False, regeneration_per_day: int=2,
                     individual_households: bool=False,
@@ -114,6 +134,27 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     resident_provider=None,
                     firm_cash_discipline: bool=False,
                     firm_crisis_management: bool=False):
+    # Freeze the ENTIRE public experiment call before initialization and before
+    # any treatment-dependent action. Only output path and fee are excluded.
+    invocation = locals().copy()
+    pre_offer_scenario_policy = None
+    if timed_harvest_fee_minor is not None:
+        pre_offer_scenario_policy = {
+            name: invocation[name]
+            for name in signature(renewable_trial).parameters
+            if name not in ("output", "timed_harvest_fee_minor",
+                            "enterprise_provider", "resident_provider")
+        }
+        pre_offer_scenario_policy["providers"] = {
+            "resident": _paired_provider_fingerprint(
+                resident_provider,
+                default="NeedsAwareHarvestProvider + built-in household/care",
+            ),
+            "enterprise": _paired_provider_fingerprint(
+                enterprise_provider,
+                default="OwnCashAdaptiveProvider/OwnFirmRecoveryProvider (scenario selected)",
+            ),
+        }
     if (type(firm_crisis_management) is not bool or
             (firm_crisis_management and not firm_cash_discipline)):
         raise ValueError("Autonomous crisis policy requires opt-in firm cash discipline.")
@@ -511,6 +552,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             store, world, jobs, sources, invited_food_buyers,
             fee_minor=timed_harvest_fee_minor, planned_days=days,
             harvest_reserve_batches=harvest_reserve_batches,
+            policy_configuration=pre_offer_scenario_policy,
         ) if timed_harvest_fee_minor is not None else None
     )
     if paired_pre_offer is not None:
@@ -682,8 +724,16 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             # Core already charged every resident for elapsed harvest intervals.
             # Prevent the daily checkpoint from charging that same time twice.
             already_elapsed=min(86400,int((world.simulation_time-care_started_at).total_seconds()))
-        needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time,
-            already_elapsed_seconds=already_elapsed)
+        needs=household.advance_buyer_needs(
+            world.world_id, day, world.simulation_time,
+            already_elapsed_seconds=already_elapsed,
+            # Food invitations affect market rights, NEVER the number of
+            # bodies experiencing ordinary hunger in H6 versus H12.
+            resident_ids=(
+                tuple(sorted(person.character_id for person in people))
+                if study_food_invites is not None else None
+            ),
+        )
         # Eat individually purchased, locally retained food only after the
         # already elapsed day's hunger has been accounted for, but before
         # today's employment offer. Otherwise the same daily hunger tick

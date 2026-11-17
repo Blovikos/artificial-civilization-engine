@@ -50,7 +50,8 @@ def _account(c, world_id: str, owner_id: str, kind: str) -> tuple[str, int]:
 
 def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
                                *, fee_minor: int, planned_days: int,
-                               harvest_reserve_batches: int) -> dict:
+                               harvest_reserve_batches: int,
+                               policy_configuration: dict) -> dict:
     """Observe BEFORE any harvest offer; no fee-dependent action has occurred.
 
     The manifest includes all 12 bodies/wallets, six real worker contracts and
@@ -64,6 +65,12 @@ def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
             or type(harvest_reserve_batches) is not int
             or harvest_reserve_batches < 1):
         raise ValueError("Pre-offer schedule and local stock target must be positive.")
+    if not isinstance(policy_configuration, dict) or not policy_configuration:
+        raise AssertionError("Paired experiment needs an explicit pre-offer policy configuration.")
+    persisted_world = store.load_world(world.world_id)
+    if (persisted_world is None or
+            persisted_world.model_dump(mode="json") != world.model_dump(mode="json")):
+        raise AssertionError("Pre-offer world properties/clock must match authoritative SQLite.")
     if len(jobs) != 6 or len(sources) != 6:
         raise AssertionError("Paired fixture must contain six workplaces/sources.")
     if len({j.manager_id for j in jobs} | {j.worker_id for j in jobs}) != 12:
@@ -88,6 +95,16 @@ def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
                 "actor": person.character_id,
                 "locality": person.body.location_id,
                 "initiative": person.traits.get("initiative", 0.5),
+                "traits": dict(sorted(person.traits.items())),
+                "skills": dict(sorted(person.skills.items())),
+                # Compare private initial state without exporting memories,
+                # beliefs, individual plans or relationships to the observer.
+                "private_control_sha256": _canonical_hash(person.model_dump(
+                    mode="json", exclude={
+                        "created_at", "character_id", "world_id", "name",
+                        "body", "traits", "skills",
+                    },
+                )),
                 "body": person.body.model_dump(mode="json"),
                 "wallet_minor": balance,
             })
@@ -234,12 +251,17 @@ def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
         "planned_days": planned_days,
         "harvest_reserve_batches": harvest_reserve_batches,
         "tick_seconds": world.tick_duration_seconds,
+        # All persisted world policies, objects, geography and event-clock
+        # starting fields matter. A changed feeding-relief coefficient must
+        # fail P0/P20 matching, not disappear behind a partial hash.
+        "world_state": persisted_world.model_dump(mode="json"),
+        "scenario_policy": policy_configuration,
         "timed_physics": world.properties.get("timed_harvest_physics_v1"),
         "residents": people, "jobs": canonical_jobs, "invited_buyers": sorted(invited_buyers),
         "notices": notices,
     }
     return {
-        "schema": "ace.paired_harvest_pre_offer.v1",
+        "schema": "ace.paired_harvest_pre_offer.v2",
         "treatment_fee_minor": fee_minor,
         "matching_sha256": _canonical_hash(canonical),
         "matching": canonical,
@@ -256,6 +278,11 @@ def compare_fee_arms(p0: dict, p20: dict) -> dict:
         raise AssertionError("P0/P20 opening fixtures differ beyond harvest fee.")
     if p0["matching_sha256"] != p20["matching_sha256"]:
         raise AssertionError("Matching manifest hashes differ.")
+    if (p0.get("schema") != "ace.paired_harvest_pre_offer.v2" or
+            p20.get("schema") != "ace.paired_harvest_pre_offer.v2" or
+            p0["matching_sha256"] != _canonical_hash(p0["matching"]) or
+            p20["matching_sha256"] != _canonical_hash(p20["matching"])):
+        raise AssertionError("Matching manifest schema/digest cannot be trusted.")
     return {
         "matched": True,
         "matching_kind": "normalized_pre_treatment_economic_contract",

@@ -4,6 +4,7 @@ Small offline fixtures, not Research v3 outcome worlds. Production/retail is
 observed rather than presumed from potential capacity.
 """
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -13,6 +14,10 @@ from app.experiments.paid_harvest_economic_audit import (
 from app.experiments.renewable_economy import renewable_trial
 from app.simulation.enterprise import EnterpriseEngine
 from app.simulation.household_market import HouseholdDemandMarket
+from app.simulation.economy import EconomicEngine
+from app.simulation.needs import NeedsEngine
+from app.persistence.sqlite_store import SQLiteStore
+from app.domain.models import BodyState, CharacterState, WorldState
 from app.simulation.renewable_resources import RenewableResourceEngine
 from test_paid_timed_harvest_integration import paid_case, _proposal, _run
 
@@ -40,6 +45,14 @@ def test_only_fee_changes_before_first_offer_and_observer_is_reproducible(
     a = p0["pre_offer_matching"]
     b = p20["pre_offer_matching"]
     assert compare_fee_arms(a, b)["matched"]
+    assert a["schema"] == "ace.paired_harvest_pre_offer.v2"
+    assert a["matching"]["world_state"]["properties"]["paid_flour_hunger_relief"] == 0.85
+    assert a["matching"]["scenario_policy"]["providers"]["resident"]["configuration"] == "built-in"
+    assert all("private_control_sha256" in actor for actor in a["matching"]["residents"])
+    assert all("beliefs" not in actor and "memory_ids" not in actor
+               for actor in a["matching"]["residents"])
+    assert all(row["need_updates"] == 12
+               for report in (p0, p20) for row in report["daily"])
     assert len(a["matching"]["residents"]) == 12
     assert len(a["matching"]["jobs"]) == 6
     assert len(a["matching"]["invited_buyers"]) == invitations
@@ -78,6 +91,92 @@ def test_matcher_rejects_any_extra_experimental_difference(tmp_path):
     b["matching"]["invited_buyers"] = b["matching"]["invited_buyers"][:-1]
     with pytest.raises(AssertionError, match="beyond harvest fee"):
         compare_fee_arms(a, b)
+    for field, value in (
+        ("traits", {"other_trait": 0.6}),
+        ("skills", {"trade": 0.0}),
+    ):
+        b = json.loads(json.dumps(p20["pre_offer_matching"]))
+        b["matching"]["residents"][0][field] = value
+        with pytest.raises(AssertionError, match="beyond harvest fee"):
+            compare_fee_arms(a, b)
+    b = json.loads(json.dumps(p20["pre_offer_matching"]))
+    b["matching"]["scenario_policy"]["afternoon_purchase_order"] = "worker-first"
+    with pytest.raises(AssertionError, match="beyond harvest fee"):
+        compare_fee_arms(a, b)
+
+
+def test_qa132_world_hunger_relief_tampering_is_detected_before_offers(
+        tmp_path, monkeypatch):
+    from app.experiments import renewable_economy
+    p0 = _study(tmp_path / "p0", 0)
+    original = renewable_economy.matched_pre_offer_manifest
+
+    def changed_policy(store, world, *args, **kwargs):
+        world.properties["paid_flour_hunger_relief"] = 0.10
+        store.save_world(world)
+        return original(store, world, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(renewable_economy, "matched_pre_offer_manifest", changed_policy)
+        p20 = _study(tmp_path / "p20", 20)
+    assert p0["pre_offer_matching"]["matching_sha256"] != (
+        p20["pre_offer_matching"]["matching_sha256"]
+    )
+    with pytest.raises(AssertionError, match="beyond harvest fee"):
+        compare_fee_arms(p0["pre_offer_matching"], p20["pre_offer_matching"])
+
+
+def test_qa132_all_twelve_bodies_age_without_household_invitation(tmp_path):
+    """H6 and H12 notice selectors must NOT affect ordinary unmet daily hunger."""
+    observed = []
+    for invitations in (6, 12):
+        store = SQLiteStore(tmp_path / f"h{invitations}.sqlite3")
+        store.initialize()
+        world = WorldState(
+            world_id="fixture", name="Paired daily needs",
+            simulation_time=datetime(2035, 1, 1, tzinfo=timezone.utc),
+            tick_duration_seconds=7200,
+        )
+        store.save_world(world)
+        economy = EconomicEngine(store)
+        household = HouseholdDemandMarket(store)
+        ids = tuple(f"resident-{i:03d}" for i in range(12))
+        for cid in ids:
+            store.save_character(CharacterState(
+                world_id=world.world_id, character_id=cid,
+                name=cid, body=BodyState(location_id="north"),
+            ))
+            economy.create_wallet(world.world_id, cid, "RUB")
+        for cid in ids[:invitations]:
+            household.post_notice(
+                world_id=world.world_id, buyer_id=cid,
+                location_id="north", resource_type="flour", max_price_minor=125,
+            )
+        before = tuple(store.load_character(cid).body.hunger for cid in ids)
+        with pytest.raises(ValueError, match="complete persisted"):
+            household.advance_buyer_needs(
+                world.world_id, 0, world.simulation_time, resident_ids=ids[:6],
+            )
+        assert all(store.load_character(cid).body.hunger == before[i]
+                   for i, cid in enumerate(ids))
+        assert household.advance_buyer_needs(
+            world.world_id, 0, world.simulation_time, resident_ids=ids,
+        ) == 12
+        after = tuple(store.load_character(cid).body.hunger for cid in ids)
+        assert household.advance_buyer_needs(
+            world.world_id, 0, world.simulation_time, resident_ids=ids,
+        ) == 0
+        assert after == pytest.approx(tuple(
+            min(1.0, h + 24 * NeedsEngine().rates.hunger_per_hour)
+            for h in before
+        ))
+        with store._connect() as c:
+            assert c.execute(
+                "SELECT COUNT(*) AS n FROM household_daily_needs WHERE world_id=?",
+                (world.world_id,),
+            ).fetchone()["n"] == 12
+        observed.append(after)
+    assert observed[0] == observed[1]
 
 
 @pytest.mark.parametrize("fee", [0, 20])

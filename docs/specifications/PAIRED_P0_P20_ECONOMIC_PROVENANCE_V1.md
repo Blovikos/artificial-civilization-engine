@@ -1,4 +1,4 @@
-# Issue 131 — matched P0/P20 economic provenance (pre-outcome v1)
+# Issue 131 — matched P0/P20 economic provenance (pre-outcome v2)
 
 Baseline: main@7c1319e588bc2d973a4f271cf0efa5ed4b205a7b (2026-11-17).
 Status: observer/test implementation only. Not Research v3 signoff; Core #129, Biology #130, QA #132 and Lead #128 decisions remain outstanding.
@@ -13,8 +13,8 @@ Crucially, NeedsAwareHarvestProvider.decide does not inspect offered_fee_minor. 
 
 The read-only matched_pre_offer_manifest in app/experiments/paid_harvest_economic_audit.py runs after all six sources and opening assets exist, before any harvest offer. It writes paid-harvest-pre-offer.json and report field pre_offer_matching:
 
-- schema ace.paired_harvest_pre_offer.v1; offered fee separate from hash.
-- matching_sha256: canonical sorted JSON of all twelve actor identities, body/start locations, personal cash, world clock and physics, each firm/worker role and active contract economics, source and facility locality, initial grain and regeneration, recipes, organization stock/treasury, notices and invited buyers.
+- schema ace.paired_harvest_pre_offer.v2; offered fee separate from hash.
+- matching_sha256: canonical sorted JSON of all twelve actor identities, bodies, traits and skills, personal cash, the complete persisted WorldState (including *all* properties such as paid_flour_hunger_relief, public objects and world tick), explicit scenario parameters and provider fingerprints, each firm/worker role and active contract economics, source and facility locality, initial grain and regeneration, recipes, organization stock/treasury, notices and invited buyers. The matcher verifies that persisted world equals the in-memory world and recalculates hashes on comparison. Private cognition, memories, plans and relationships are matched by a one-way digest, not serialized into observer artifacts.
 - raw_references: per-world organization, facility, employment contract and source identifiers for later receipt joins. Constructors use fresh UUIDs in each independently initialized run. This implementation establishes equality of normalized legal/economic *content*, not literal equality of those random primary key strings. Changing their generation is a separate system-design question.
 - compare_fee_arms fails if anything other than the intervention differs.
 
@@ -39,3 +39,12 @@ Core #129 owns the strict 30-day persisted clock. Scenario day labels can cross 
 The normalized pre-offer hash is a necessary *economic baseline* equality, **not sufficient for randomized-world causal isolation**. Existing `AutonomousHouseholdScheduler` in `app/simulation/autonomous_households.py` chooses cheapest local flour by `(unit_price_minor, offer_id)` and `HouseholdDemandMarket.fill_day` uses the same price/offer-ID ordering. Independently initialized P0 and P20 worlds generate different firm, source, contract and future offer UUIDs. A future equal-price tie can therefore choose a different seller even with identical opening labor, stock and rights. The parity result explicitly marks `future_equal_price_offer_tie_break_parity_verified=false` and exposes whether the raw opening references are literally equal.
 
 Before the Research v3 outcomes, Core/Research/Lead must decide prospectively how to control this: for example a paired clone of one authoritative *pre-offer* SQLite baseline into separate isolated worlds with a precisely versioned 0/20 trusted offer, or a separately approved deterministic stable tie-breaking contract. This PR deliberately does **not** change resident decision heuristics, UUID generation, Core storage or post-treatment markets to disguise the confound. Without this gate, describe results as conditional engineering contrasts rather than an identified isolated fee effect.
+
+
+## QA #132 corrections — selection and identification (pre-outcome)
+
+The independent QA #132 HOLD found that v1 ignored non-harvest WorldState properties and non-initiative traits. v2 records the full persisted world, *all* traits/skills and a sanitized private-state commitment. The P0/P20 trial serializes every public input parameter except output path and offered fee into a policy fingerprint; injected providers must declare an explicit public `paired_policy_fingerprint()` instead of exposing arbitrary provider state, memory, prompts or credentials. A pre-offer mutation of `paid_flour_hunger_relief=0.85` to `0.10` is now an expected **failed match**, covered by a real store-level regression test. No fee-sensitive policy was introduced.
+
+In the six-firm study only, `HouseholdDemandMarket.advance_buyer_needs(resident_ids=...)` now requires **exactly every persisted resident** (12), independently of `household_demand_notices`. H6/H12 still governs who may request and buy local food, not whose body accumulates ordinary hunger. The existing hunger rate, virtual-time remainder, material ownership and individual purchase/consumption gates are unchanged. Legacy studies without an explicit cohort keep their historical demand-notice selector; their past measurements must not be retroactively relabeled twelve-person physiology. Tests cover H6/H12 identical no-food body increments, no duplicate needs receipt, invalid incomplete population rollback and both P0/P20 day counters.
+
+This does **not** resolve random future offer-ID tie-breaks, strict 30-day persisted-horizon accounting (#129/#136), frozen Research v3 (#134), or the separate Biology #130 gates. The Research v3 cohort remains **NO-RUN**, awaiting Lead/QA integrated-SHA signoff.
