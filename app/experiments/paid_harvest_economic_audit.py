@@ -49,7 +49,8 @@ def _account(c, world_id: str, owner_id: str, kind: str) -> tuple[str, int]:
 
 
 def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
-                               *, fee_minor: int) -> dict:
+                               *, fee_minor: int, planned_days: int,
+                               harvest_reserve_batches: int) -> dict:
     """Observe BEFORE any harvest offer; no fee-dependent action has occurred.
 
     The manifest includes all 12 bodies/wallets, six real worker contracts and
@@ -59,6 +60,10 @@ def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
     """
     if type(fee_minor) is not int or fee_minor not in (0, 20):
         raise ValueError("P0/P20 requires fee 0 or 20.")
+    if (type(planned_days) is not int or planned_days < 1
+            or type(harvest_reserve_batches) is not int
+            or harvest_reserve_batches < 1):
+        raise ValueError("Pre-offer schedule and local stock target must be positive.")
     if len(jobs) != 6 or len(sources) != 6:
         raise AssertionError("Paired fixture must contain six workplaces/sources.")
     if len({j.manager_id for j in jobs} | {j.worker_id for j in jobs}) != 12:
@@ -165,10 +170,30 @@ def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
                 "manager": job.manager_id, "worker": job.worker_id,
                 "roles": roles, "locality": facility.location_id,
                 "facility_type": facility.facility_type,
+                "facility_active": facility.active,
+                "facility_parallel_capacity": facility.parallel_order_capacity,
                 "organization_status": org.status.value, "currency": org.currency,
+                "harvest_opportunity": {
+                    "local_days": planned_days,
+                    "daily_offer_slots_per_source": 1,
+                    "target_local_stock_quantity": (
+                        job.recipe.inputs[0].quantity * harvest_reserve_batches
+                    ),
+                    "max_units_per_accepted_action": 6,
+                    "time_seconds_per_unit": (
+                        world.properties["timed_harvest_physics_v1"][
+                            f"{source.resource_type}|{source.unit}"
+                        ]["seconds_per_unit"]
+                    ),
+                },
                 "contract": {
                     "status": contract.status.value,
                     "hourly_wage_minor": contract.hourly_wage_minor,
+                    "started_at": contract.started_at.isoformat(),
+                    "schedule": (
+                        contract.work_schedule.model_dump(mode="json")
+                        if contract.work_schedule is not None else None
+                    ),
                     "location": contract.location_id,
                     "accrued_work_seconds": contract.accrued_work_seconds,
                     "paid_amount_minor": contract.paid_amount_minor,
@@ -206,6 +231,8 @@ def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
         raise AssertionError("H6/H12 must only change food invitation eligibility.")
     canonical = {
         "world": world.world_id, "clock": world.simulation_time.isoformat(),
+        "planned_days": planned_days,
+        "harvest_reserve_batches": harvest_reserve_batches,
         "tick_seconds": world.tick_duration_seconds,
         "timed_physics": world.properties.get("timed_harvest_physics_v1"),
         "residents": people, "jobs": canonical_jobs, "invited_buyers": sorted(invited_buyers),
