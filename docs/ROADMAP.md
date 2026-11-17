@@ -193,3 +193,10 @@ Core must not fill absent time with direct writes, synthetic actions, or double
 needs. Independent QA #132 must validate the integrated head and both Python
 CI matrices before an experimental go decision. Details in
 `docs/specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V1.md`.
+
+
+- Core #129 / QA #132: strict study clock v2 has fixed epoch, tamper-detecting
+  checkpoint/event-prefix receipts and fail-closed 60s denial-tick compatibility.
+  Research v3 still **HOLD / NO-RUN**: domain-approved real day coverage,
+  all-resident physiology invariance across H6/H12, and matched fee-arm causal
+  evidence remain dependencies; do not synthesize 30 virtual days.

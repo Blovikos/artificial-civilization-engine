@@ -1,10 +1,10 @@
 """#129: fail-closed persisted UTC horizon; no phantom time/body debits."""
 import json
-from datetime import timedelta
+from datetime import timedelta, timezone, datetime
 
 import pytest
 
-from app.domain.models import WorldState
+from app.domain.models import EventType, WorldEvent, WorldState
 from app.experiments.strict_study_clock import (
     DAY_SECONDS, STUDY_START_UTC, StrictStudyClock, StudyClockBlocked,
 )
@@ -23,6 +23,19 @@ def _case(tmp_path):
 
 def _code(exc, expected):
     assert exc.value.code == expected
+
+
+def test_rejects_wrong_epoch_without_receipt_or_clock_mutation(tmp_path):
+    store, world, people, _ = _case(tmp_path)
+    before = store.load_world(world.world_id)
+    for wrong in (STUDY_START_UTC + timedelta(days=1),
+                  datetime(2034, 12, 31, 23, 59, tzinfo=timezone.utc), None):
+        with pytest.raises(ValueError, match="start|epoch"):
+            StrictStudyClock(store, world.world_id,
+                             evidence_path=tmp_path / "not-created.json", start=wrong)
+    assert not (tmp_path / "not-created.json").exists()
+    assert store.load_world(world.world_id) == before
+    assert all(store.load_character(p.character_id) == p for p in people)
 
 
 def test_strict_gate_rejects_unearned_day_and_never_modifies_world_or_bodies(tmp_path):
@@ -137,6 +150,70 @@ def test_restarted_observer_rejects_forged_day_receipt(tmp_path):
     _code(failed, "untrusted_receipt")
 
 
+def test_v2_receipt_seals_early_checkpoint_frames_and_event_history(tmp_path):
+    store, world, _, _ = _case(tmp_path)
+    # An initial persisted event provides a non-empty authoritative prefix.
+    event = WorldEvent(
+        world_id=world.world_id, event_type=EventType.WORLD_CREATED,
+        occurred_at=world.simulation_time, payload={"kind": "fixture"},
+    )
+    store.append_event(event)
+    path = tmp_path / "history.json"
+    clock = StrictStudyClock(store, world.world_id, evidence_path=path)
+    clock.checkpoint(0, "start", world)
+    # Test-only persisted boundary construction, not an experiment advancement.
+    world.simulation_time += timedelta(days=1)
+    store.save_world(world)
+    clock.checkpoint(0, "end", world)
+    first = json.loads(path.read_text())
+    assert first["protocol"] == "ace-strict-persisted-clock-v2"
+    assert first["checkpoints"][0]["frame"]["events_count"] == 1
+    assert first["checkpoints"][1]["chain_sha256"] != first["checkpoints"][0]["chain_sha256"]
+
+    forged = json.loads(path.read_text())
+    forged["checkpoints"][0]["frame"]["body_sha256"] = "0" * 64
+    path.write_text(json.dumps(forged))
+    with pytest.raises(StudyClockBlocked) as exc:
+        StrictStudyClock(store, world.world_id, evidence_path=path)
+    _code(exc, "untrusted_receipt")
+
+    path.write_text(json.dumps(first))
+    with store._connect() as conn:
+        conn.execute("UPDATE world_events SET event_json=? WHERE event_id=?",
+                     ('{"tampered":true}', event.event_id))
+    with pytest.raises(StudyClockBlocked) as exc:
+        StrictStudyClock(store, world.world_id, evidence_path=path)
+    _code(exc, "untrusted_receipt")
+
+
+def test_restarted_observer_does_not_upgrade_v1_receipt(tmp_path):
+    store, world, _, _ = _case(tmp_path)
+    path = tmp_path / "legacy.json"
+    StrictStudyClock(store, world.world_id, evidence_path=path).checkpoint(0, "start", world)
+    legacy = json.loads(path.read_text())
+    legacy["protocol"] = "ace-strict-persisted-clock-v1"
+    path.write_text(json.dumps(legacy))
+    with pytest.raises(StudyClockBlocked) as exc:
+        StrictStudyClock(store, world.world_id, evidence_path=path)
+    _code(exc, "untrusted_receipt")
+    assert json.loads(path.read_text()) == legacy
+
+
+def test_v3_rejects_incompatible_rejection_tick_without_charging_anyone(tmp_path):
+    store, world, people, _ = _case(tmp_path)
+    before = StrictStudyClock(store, world.world_id).read(world)
+    assert world.tick_duration_seconds != 60
+    path = tmp_path / "tick.json"
+    clock = StrictStudyClock(store, world.world_id, evidence_path=path)
+    clock.checkpoint(0, "start", world)
+    with pytest.raises(StudyClockBlocked) as exc:
+        clock.require_rejection_tick_contract(world)
+    _code(exc, "rejection_tick_mismatch")
+    assert StrictStudyClock(store, world.world_id).read(world) == before
+    assert json.loads(path.read_text())["certified"] is False
+    assert all(store.load_character(p.character_id) == p for p in people)
+
+
 def test_engine_commit_and_exact_duplicate_leave_12_persisted_bodies_and_clock_consistent(tmp_path):
     store, world, people, authority = _case(tmp_path)
     gate = StrictStudyClock(store, world.world_id)
@@ -209,11 +286,17 @@ def test_strict_runner_cannot_claim_thirty_days_with_legacy_daily_labels(tmp_pat
     assert failed.value.code in (
         "unearned_physiology", "cross_day_action", "horizon_overflow",
         "missing_authoritative_time", "late_or_overflow",
+        "rejection_tick_mismatch",
     )
     proof = json.loads((output / "strict-clock-audit.json").read_text())
     assert proof["certified"] is False
     assert proof["blocked"]["code"] == failed.value.code
     assert proof["checkpoints"][0]["frame"]["elapsed_seconds"] == 0
+    if failed.value.code == "rejection_tick_mismatch":
+        # Legacy 7200s tick must stop before any synthetic 60s denial.
+        assert SQLiteStore(output / "renewable.sqlite3").load_world(
+            proof["world_id"]
+        ).simulation_time == STUDY_START_UTC
     assert (output / "renewable-report.json").exists() is False
 
 

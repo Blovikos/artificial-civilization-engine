@@ -574,6 +574,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             # No world.simulation_time = scheduled in the research gate.
             # A missing interval is a study BLOCKED, not a free calendar tick.
             strict_clock.checkpoint(day, "start", world)
+            if day == 0:
+                # V3's valid denied harvest must consume the ordinary 60s tick.
+                # Never fake a 60s denial in this 7200s-tick legacy fixture.
+                strict_clock.require_rejection_tick_contract(world)
         if world.simulation_time<scheduled:
             world.simulation_time=scheduled
             store.save_world(world)

@@ -881,3 +881,15 @@ is not sufficient elapsed-time evidence; strict study remains **BLOCKED**
 until owner-approved, genuinely time-bearing full-day agency exists.
 Spec: `docs/specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V1.md`.
 Final test and CI evidence are to be recorded against exact PR head.
+
+
+### Core #129 follow-up — QA #132 strict v2 receipt/time contracts
+
+- PR #136 hardens study-only evidence: fixed 2035-01-01 UTC start, historical
+  event-prefix/frame hash-chain validation, v1-receipt fail-closed migration,
+  and explicit rejection of six-firm 7200s tick under v3's 60s-denial protocol.
+- No direct persisted time advancement or new scheduler; no change to default
+  study path, engine, Biology, ledger, schema or #117 canaries. 30 real days
+  **remain unproven / blocked** pending Lead, Research, Biology and Economist.
+- New candidate SHA and final-head 3.11/3.12 Actions evidence are recorded
+  in PR #136 after verification; previous SHA's CI does not certify this patch.

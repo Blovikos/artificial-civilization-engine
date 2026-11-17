@@ -389,3 +389,15 @@ time/body authority; the old experiment defaults and SQLite schemas are
 unchanged. A boundary audit cannot independently prove every intermediate
 action duration or physiology debit. See
 [contract](specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V1.md).
+
+
+### Strict research clock v2 (Core #129 / QA #132)
+
+The study-only `StrictStudyClock` is a read-only persisted 12-body/UTC-boundary
+observer, never an alternative scheduler. Its v2 receipts bind checkpoint
+frames to insertion-ordered SQLite world-event prefixes and a local frame hash
+chain, while a fixed 2035 epoch and 60-second Research-v3 denial-tick gate
+fail closed before offers on incompatible fixtures. No core clock/body commits,
+schema migrations or replay paths are introduced; event-prefix validation is
+not event-sourced historical state reconstruction. Details:
+`docs/specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V2.md`.

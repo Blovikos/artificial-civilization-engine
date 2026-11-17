@@ -1,6 +1,6 @@
 # #129 — Strict persisted 30-day study clock v1 (Core/Research interface)
 
-Status: **study-only opt-in, FAIL CLOSED; Research v3 treatment remains BLOCKED**.
+Status: **historical v1 contract, superseded for new receipts by v2** (`STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V2.md`). Existing v1 receipts cannot be silently upgraded into v2 evidence. Research v3 treatment remains **BLOCKED**.
 Baseline: `main@7c1319e588bc2d973a4f271cf0efa5ed4b205a7b`.
 
 ## Problem / evidence
