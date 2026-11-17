@@ -1079,7 +1079,6 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     report={
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
-        "strict_persisted_clock": strict_certificate,
         "food_capacity_profile":food_capacity_profile,
         "study_food_invites":study_food_invites,
         "timed_harvest_fee_minor":timed_harvest_fee_minor,
@@ -1176,6 +1175,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             "Work uses ordinary validated contracts and simulation actions. Enterprise decisions may optionally use a bounded replaceable proposal provider; deterministic mode never calls an API.",
         ],
     }
+    if strict_certificate is not None:
+        report["strict_persisted_clock"] = strict_certificate
     (output/"renewable-report.json").write_text(
         json.dumps(report,sort_keys=True,indent=2,ensure_ascii=False),encoding="utf-8")
     return report
