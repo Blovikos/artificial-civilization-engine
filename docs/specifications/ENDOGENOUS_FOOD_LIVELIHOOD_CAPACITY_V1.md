@@ -1,6 +1,6 @@
 # ACE Endogenous food material and nutrition feasibility v1
 
-**Status:** implementation under active Python 3.11/3.12 CI and 16-world research. Nothing below guarantees welfare or survival.
+**Status:** 16-world 30-day research completed successfully in [Actions #43995073326](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43995073326); full final dual-Python CI remains a separate verification gate. The measured outcome is **partial livelihood continuity**, not food security.
 
 ## Diagnosed necessary conditions
 
@@ -38,3 +38,8 @@ The third/fourth contrast isolates actual ecological renewal. The earlier contra
 - No general equilibrium, global market access, forced labor, free public food, preordained social development or LLM dependency is introduced.
 
 **Acceptance:** full offline Python 3.11/3.12 Actions must succeed and all 16 actual 30-day worlds must finish with audited money/materials. A claimed improvement in late-period survival requires measured work and paid meals in the last ten days, not just a feasible upper bound.
+
+
+## Measured outcome
+
+The [16-world final study](../experiments/ANALYSIS_ENDOGENOUS_FOOD_CAPACITY_30DAY.md) confirms day-30 work and bought food only in rested nutrient-dense and replenished worlds (seeds 77/88: 10/13 last-ten work, 20/28 last-ten meals), while all initial-fatigue worlds and all insufficient-nutrition/no-renewal arms have zero work and meals in their last ten days. Severe hunger remains high at 108/86 person-days in the successful day-30 arms. Thus finite ecology and actual nutrition are necessary in this fixture, but are not sufficient for widespread health. Exactly one household meal/day and production/retail timing remain binding bottlenecks.
