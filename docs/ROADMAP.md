@@ -147,3 +147,16 @@ controlled offline study. **Research #101's preregistered exact
 3600-second/0.10-energy arm and UTC horizon are not yet implemented by
 the Bio time-per-unit policy; the engineering toggle is not confirmatory.**
 No guaranteed continuation or food security is implied.
+
+### Draft next gate: Economist #98 QA #111 integration audit (2026-11-17)
+
+Core #102's atomic accepted timed action and Biology #106's physical
+receipt-index checks remain independent authority boundaries. The stacked
+Economist PR #109 now checks historical service-vs-material identity,
+agreement/worker/employer links, exact paid-wage ledger references, and
+organization-owned inventory under the same Core transaction. It also tests
+fault-injected rollback of all 12 bodies and the paid-food chain. This is
+a **candidate under independent QA HOLD**, not main implementation or proof of
+continuous survival. Require final 3.11/3.12 paid-food-fast/full success, QA
+#99 negative recheck, Lead signoff and a prospectively aligned Research #101
+protocol before approving or interpreting a 96-world study.
