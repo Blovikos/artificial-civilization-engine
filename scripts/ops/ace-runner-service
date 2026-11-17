@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # Exact-role service restarter, installed root-owned outside the repository.
 set -Eeuo pipefail
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -58,8 +58,8 @@ fi
 if ! grep -Fq -- "$caller_unit" /proc/self/cgroup; then
   die "expected caller service $caller_unit not found in current cgroup"
 fi
-/usr/bin/systemctl cat -- "$unit" >/dev/null || die 'systemd unit is absent'
-service_user="$(/usr/bin/systemctl show -p User --value -- "$unit")" || die 'cannot inspect service owner'
+/usr/bin/systemctl --system --no-pager cat -- "$unit" >/dev/null || die 'systemd unit is absent'
+service_user="$(/usr/bin/systemctl --system --no-pager show -p User --value -- "$unit")" || die 'cannot inspect service owner'
 [[ -n "$service_user" && "$service_user" != root ]] || die 'refusing to restart a root service'
 printf 'Restarting %s (non-root service user: %s) for role %s\n' "$unit" "$service_user" "$role"
-/usr/bin/systemctl restart -- "$unit"
+/usr/bin/systemctl --system --no-ask-password restart -- "$unit"
