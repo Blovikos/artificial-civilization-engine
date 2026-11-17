@@ -299,7 +299,13 @@ The trusted domain injection computes duration and authorizes local material
 settlement; the ordinary `SimulationEngine.step` advances one shared clock and
 all resident bodies. `SQLiteStore.commit_step` performs source debit, owned
 inventory credit, causal material event, snapshots, private memory and result
-in one optimistic-snapshot-checked SQLite transaction. Existing instant harvest
+in one optimistic-snapshot-checked SQLite transaction. **All new harvest
+attempts, even refused/malformed/missing-authority, require full pre-step
+population and identical in-transaction world/population CAS**; a valid refusal
+retains the ordinary 60-second rejection tick for every resident, whereas
+a stale/partial snapshot aborts it. Accepted domain settlement may include
+the Economist's authorized in-connection payroll without another clock or
+commit. Replay is immutable and read-only. Existing instant harvest
 remains a separate legacy path until Biology/Ecology and Economist supply and
 review a compliant production adapter. This does not introduce concurrency and
 does not depend on PR #88's experimental overlapping sleep.
