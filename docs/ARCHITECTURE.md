@@ -289,3 +289,17 @@ The basic household scheduler offers each individual a private purchase turn aga
 ## Local material reserve as an individual, executable production plan
 
 A production manager's renewable-source harvest is individually proposed from personally visible body condition, local source stock, and their own firm's **local** resource balance. A target input reserve is a policy parameter, never a grant. The scenario can experimentally request an anticipatory 12-batch (=24 units for these recipes) local goal; the ordinary manager provider can decline under severe hunger, exhaustion or low initiative, and the existing authoritative renewable engine verifies extraction, organization access and repeat-safe receipts. The independent audit can count co-occurring stock and bodily gates without revealing private manager snapshots to any agent. See [measured fixture and experimental protocol](specifications/EARLY_LOCAL_HARVEST_AND_WINDOW_AUDIT_V1.md).
+
+
+### Time-bearing extraction action gateway (Core v1, opt-in)
+
+An `harvest_renewable` proposal now has a dedicated typed
+[time-bearing harvest gateway contract](specifications/TIME_BEARING_HARVEST_GATEWAY_V1.md).
+The trusted domain injection computes duration and authorizes local material
+settlement; the ordinary `SimulationEngine.step` advances one shared clock and
+all resident bodies. `SQLiteStore.commit_step` performs source debit, owned
+inventory credit, causal material event, snapshots, private memory and result
+in one optimistic-snapshot-checked SQLite transaction. Existing instant harvest
+remains a separate legacy path until Biology/Ecology and Economist supply and
+review a compliant production adapter. This does not introduce concurrency and
+does not depend on PR #88's experimental overlapping sleep.
