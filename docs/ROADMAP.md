@@ -181,3 +181,15 @@ protocol before approving or interpreting a 96-world study.
 ### Issue #121 economic stack reassembly — release blocked
 
 The Economist #109 candidate is restacked on Biology #106 after Biology consumed Core #114 in canonical Core #102. The combined CAS applies to accepted and rejected harvests, retaining Biology's finite-source/receipt guard and Economist's separate worker consent, active contract, 0/20-minor ledger, true company liquidity, preserved production/retail and all-twelve-resident voluntary nutrition opportunities. The old green `df90d7e` matrix is superseded. Release still requires exact-new-SHA four-job CI, unchanged independent QA #117 negative cases (nine previously red CAS controls), domain and Lead acceptance and Research v2 prospective decision. Remain Draft: no main merge or 96-world interpretation.
+
+## Research v3 gate — strict persisted 30-day horizon (#129)
+
+**BLOCKED pending inter-domain contract:** opt-in strict UTC boundary auditor
+is available for proof/failure reasons, but the historical 30 day-loop labels
+are not 30 full virtual days. Before any paired paid-harvest treatment, Research
+and Lead must accept a lawful time-bearing plan with complete full-population
+physiology and a preflight check for all care/food/work/sleep action durations.
+Core must not fill absent time with direct writes, synthetic actions, or double
+needs. Independent QA #132 must validate the integrated head and both Python
+CI matrices before an experimental go decision. Details in
+`docs/specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V1.md`.
