@@ -469,3 +469,11 @@ An opt-in [serial care-clock audit](docs/specifications/SHARED_CARE_CLOCK_AND_RO
 
 
 The [completed sixteen-world care ordering study](docs/experiments/ANALYSIS_SHARED_CARE_CLOCK_ROTATION_30DAY.md) found no improved food or labor from daily rotation: in the initially fatigued, next-morning case completed shifts fell 8→3, paid meals 19→14, and severe hunger increased from 155 to 160 person-days per world. Other matched cases were unchanged. This motivates a separate, strictly validated transactional overlapping-sleep prototype rather than deleting elapsed time or forcing choices. [Python 3.11/3.12 Actions](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/43979492833): 579 tests passed per version.
+
+
+### Diagnosing the reproducible day-five food market cliff
+
+An opt-in [afternoon purchase-order experiment](docs/specifications/DAY_FIVE_FOOD_PURCHASE_PRIORITY_V1.md) now tests whether the fifth-day drop in genuine paid meals/work follows from managers reaching the price of a single flour unit (five verified 20-minor fees against a 95-minor quote) and buying before employees in the existing lexicographically ordered retail queue. It compares the unchanged baseline with a voluntary worker-first postproduction purchase *opportunity*, backed by actual ledger and inventory operations, plus role-aggregated confirmed receipts. The [eight-world 30-day study](.github/workflows/afternoon-food-priority-study.yml) must complete before its outcomes can be claimed. Nothing gives workers free provisions, bypasses hunger policy or reveals private buyer data to other residents.
+
+
+[Measured outcome](docs/experiments/ANALYSIS_DAY_FIVE_BUYER_PRIORITY_SEEDS77_88.md): in eight real worlds, verified manager purchases displaced all worker flour on day 5 under sorted ordering; offering workers voluntary turns first shifted the last work/purchase day to 10, but did **not** produce sustainable food or harvesting. This isolates a concrete deterministic allocation artifact and a later stock-renewal dependency without minting any money, food or forced choices.

@@ -91,3 +91,11 @@ After negative same-day food results, the next integrated research stage instrum
 
 
 **Measured 30-day result:** [16-world shared-clock experiment](experiments/ANALYSIS_SHARED_CARE_CLOCK_ROTATION_30DAY.md) found that rotating voluntary sleep order does not restore food/work. For fatigued residents with next-morning meals, shifts dropped 8→3, paid meals 19→14 and severe hunger rose 155→160; three other pairs were unchanged, with identical aggregates across seeds. Evidence now justifies an opt-in, atomic **overlap of independently consented sleep** only, not simultaneous markets, payroll or consumption; verify single-clock duration, replay, rollback, and nonparticipant needs before considering wider concurrent scheduling.
+
+
+### Test the endogenous five-day food cliff at real paid retail
+
+The source-proven 20-minor manager service fee, 95-minor food price, and manager-first lexical purchase turns may produce a deterministic fifth-day allocation shift: managers can first buy scarce flour after their fifth shift, leaving employees without next-morning meals. A new opt-in experiment compares sorted and worker-first **voluntary** retail opportunities, records anonymous confirmed purchaser role totals, and measures whether day-six work and longer paid-food circulation recover without changing time, stock, prices, hunger or income. [Specification](specifications/DAY_FIVE_FOOD_PURCHASE_PRIORITY_V1.md) · [Workflow](../.github/workflows/afternoon-food-priority-study.yml). A causal claim must await the final 30-day matched run.
+
+
+**Observed outcome:** the [matched role-level study](experiments/ANALYSIS_DAY_FIVE_BUYER_PRIORITY_SEEDS77_88.md) confirmed a genuine fifth-day shift from worker-paid flour to manager-paid flour under the default sorted queue. Workers-first doubles ongoing paid food and moves the production cliff to day 10 in both seeds, but no 30-day survival occurs and renewable harvest stays at zero. The next combined mechanism should study manager nutrition, finite accessible food, local reciprocal sale choices and timely actual extraction, rather than imposing one permanent buyer class priority.

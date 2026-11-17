@@ -279,3 +279,8 @@ The paid household scheduler can offer an independent evening meal after settled
 ## Observer-only shared-clock care and explicit invitation scheduling
 
 Real individual care actions advance everyone through one committed world interval. The opt-in `CareClockAudit` samples worker bodies immediately before and after the existing authoritative steps, counting anonymous actor/bystander exposure and work-gate crossings, without persisting private per-person snapshots or adding information to any provider. A scenario-only daily rotating invitation order changes *when* a voluntary care decision is offered, not whether one occurs or how long it lasts. Multi-actor overlap remains a future architecture decision and must settle all validated action effects and world time transactionally. [Specification](specifications/SHARED_CARE_CLOCK_AND_ROTATION_V1.md).
+
+
+## Deterministic retail ordering as a causal scheduling variable
+
+The basic household scheduler offers each individual a private purchase turn against *current* locally listed goods, cash and hunger. The default actor order is stable and sorted, meaning identical starting conditions and role-dependent income can induce repeated queue advantages. The optional workers-first **research-only** purchase order changes solely the order in which these genuine voluntary decisions are offered. A separate read-only receipt observer emits aggregated manager/worker completed purchases; IDs and wallets never enter the output or other agents' contexts. This probes food-market allocation and the observed day-five work cliff, not hidden money creation or any change in purchase authority. [Protocol](specifications/DAY_FIVE_FOOD_PURCHASE_PRIORITY_V1.md).

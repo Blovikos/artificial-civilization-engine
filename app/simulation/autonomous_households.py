@@ -407,13 +407,17 @@ class AutonomousHouseholdScheduler:
         return eaten
 
     def run_day(self,world_id: str,day: int,at,buyers: list[str],*,
-                retain_paid_food: bool=False) -> DemandOutcome:
+                retain_paid_food: bool=False, actor_order: str='sorted') -> DemandOutcome:
         if type(day) is not int or day<0 or len(buyers)!=len(set(buyers)):
             raise ValueError("Invalid household decision day or duplicated participants.")
         if type(retain_paid_food) is not bool:
             raise ValueError('Paid-food retention must be a boolean.')
+        if actor_order not in ('sorted', 'provided'):
+            raise ValueError('Afternoon household invitation order must be sorted or provided.')
+        # Only the invitation order changes. Every participant still reads
+        # their own current funds, hunger and local offers and decides freely.
         bought=units=spent=unfilled=0
-        for cid in sorted(buyers):
+        for cid in (sorted(buyers) if actor_order=='sorted' else buyers):
             with self.store._connect() as c:
                 prior=c.execute("""SELECT 1 FROM household_choice_outcomes
                     WHERE world_id=? AND character_id=? AND local_day=?""",
