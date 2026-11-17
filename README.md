@@ -477,3 +477,8 @@ An opt-in [afternoon purchase-order experiment](docs/specifications/DAY_FIVE_FOO
 
 
 [Measured outcome](docs/experiments/ANALYSIS_DAY_FIVE_BUYER_PRIORITY_SEEDS77_88.md): in eight real worlds, verified manager purchases displaced all worker flour on day 5 under sorted ordering; offering workers voluntary turns first shifted the last work/purchase day to 10, but did **not** produce sustainable food or harvesting. This isolates a concrete deterministic allocation artifact and a later stock-renewal dependency without minting any money, food or forced choices.
+
+
+### Real renewable extraction requires a timely private choice
+
+A bounded [anticipatory local stock policy](docs/specifications/EARLY_LOCAL_HARVEST_AND_WINDOW_AUDIT_V1.md) raises the *optional* company-owned material target from one recipe batch to as many as twelve. Earlier 30-day harvest audits showed 90/90 zero harvest opportunities while owned raw input remained above the reactive target, usually with later manager hunger. A [paired sixteen-world investigation](.github/workflows/early-local-harvest-study.yml) now tests whether a real manager chooses to replenish local grain *before* becoming unable to act. Every harvested unit still requires a local finite source, personally feasible proposal, authorized inventory transfer and verified source receipt. The old defaults are unchanged; nutrition, markets and wages cannot be repaired by silently creating grain. The apparent duplicate totals from early/two-window/fresh-only flour configurations are not disconnected flags: their distinct manager decision, listing, and production-provenance paths have explicit regression tests.

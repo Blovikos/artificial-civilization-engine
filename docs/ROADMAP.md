@@ -99,3 +99,8 @@ The source-proven 20-minor manager service fee, 95-minor food price, and manager
 
 
 **Observed outcome:** the [matched role-level study](experiments/ANALYSIS_DAY_FIVE_BUYER_PRIORITY_SEEDS77_88.md) confirmed a genuine fifth-day shift from worker-paid flour to manager-paid flour under the default sorted queue. Workers-first doubles ongoing paid food and moves the production cliff to day 10 in both seeds, but no 30-day survival occurs and renewable harvest stays at zero. The next combined mechanism should study manager nutrition, finite accessible food, local reciprocal sale choices and timely actual extraction, rather than imposing one permanent buyer class priority.
+
+
+### From zero-receipt ecology to real early local harvesting
+
+The independent 30-day harvesting audit reports 90 of 90 manager opportunities as owned stock still at the current one-batch target; severe hunger co-occurs in many later observations. This is a planning/timing defect in the fixture, not a nonfunctional renewable SQL service. A new opt-in research policy tests larger **private local** input buffers (up to twelve recipe batches, with physically finite actual harvesting) crossed with normal and worker-first purchase turns. A matched 16-world protocol measures actual harvested units, manager decision gates, genuine source receipts, work and hunger. The flags for prework listing, dual windows and freshly produced flour remain connected and have existing branch-specific regression tests even when terminal aggregate economics coincide. [Protocol](specifications/EARLY_LOCAL_HARVEST_AND_WINDOW_AUDIT_V1.md). Do not assert 30-day food security until measured and independently audited.
