@@ -1,0 +1,306 @@
+"""Biology #97: production finite-source adapter on top of Core #102 gateway.
+
+All tests use actual renewable/organization tables, snapshot persistence and
+SimulationEngine, not a fake material authority or a paid LLM.
+"""
+from datetime import timedelta
+
+import pytest
+
+from app.domain.models import ActionProposal, EventType, PhysicalConditionState
+from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.engine import SimulationEngine
+from app.simulation.renewable_resources import RenewableResourceEngine
+from app.simulation.timed_renewable_harvest import TimedRenewableHarvestAuthority
+from test_enterprise_operations import scenario
+
+
+def _case(tmp_path, *, initial=5, renewal=2, configure=True):
+    (store, world, now, chars, _, _, _, orgs, seller, buyer,
+     sfac, bfac, _, _) = scenario(tmp_path)
+    person = chars[0]  # seller is founder of seller organization
+    person.body.weight_kg = 70.0
+    person.body.physical_condition = PhysicalConditionState(
+        skeletal_muscle_mass_kg=25.0, fat_mass_kg=15.0,
+        strength_capacity=0.5, endurance_capacity=0.5,
+    )
+    store.save_character(person)
+    if configure:
+        world.properties["timed_harvest_epoch_utc_v1"] = now.replace(
+            hour=0, minute=0, second=0, microsecond=0,
+        ).isoformat()
+        world.properties["timed_harvest_physics_v1"] = {
+            "grain|kg": {
+                "seconds_per_unit": 900,
+                "max_duration_seconds": 14400,
+                "labor_intensity": 0.5,
+                "minimum_health": 0.3,
+                "minimum_energy": 0.1,
+                "maximum_hunger": 0.9,
+                "maximum_thirst": 0.9,
+                "maximum_acute_fatigue": 0.9,
+            },
+        }
+        store.save_world(world)
+    natural = RenewableResourceEngine(store)
+    source = natural.create_source(
+        world.world_id, "town", "grain", "kg",
+        capacity=5, initial_quantity=initial, regeneration_per_day=renewal,
+    )
+    natural.advance_day(source.source_id, 0, now)
+    return store, world, chars, orgs, seller, buyer, sfac, bfac, natural, source
+
+
+def _proposal(world, source, seller, facility, *,
+              action_id="bio-harvest-1", quantity=2, **updates):
+    parameters = {
+        "source_id": source.source_id,
+        "organization_id": seller.organization_id,
+        "facility_id": facility.facility_id,
+        "local_day": 0,
+        "quantity": quantity,
+    }
+    parameters.update(updates)
+    return ActionProposal(
+        action_id=action_id, world_id=world.world_id,
+        actor_character_id="seller", action_type="harvest_renewable",
+        parameters=parameters,
+    )
+
+
+def _run(store, world, people, proposal, *, authority=None):
+    return SimulationEngine(
+        store, timed_harvest_authority=authority or TimedRenewableHarvestAuthority(),
+    ).step(world, people[0], proposal, world_characters=people)
+
+
+def _journal_counts(store, source):
+    with store._connect() as c:
+        harvests = c.execute(
+            "SELECT COUNT(*) FROM renewable_harvests WHERE source_id=?",
+            (source.source_id,),
+        ).fetchone()[0]
+        timed = c.execute("SELECT COUNT(*) FROM timed_harvest_actions_v1").fetchone()[0]
+        return harvests, timed
+
+
+def test_real_source_extraction_charges_everybody_one_interval_and_actor_load(tmp_path):
+    store, world, people, orgs, seller, _, sfac, _, natural, source = _case(tmp_path)
+    before = world.simulation_time
+    ages = [p.body.age_days for p in people]
+    start_stock = natural.audit_source(source.source_id)
+    other_energy = people[1].body.energy
+    prior_owned = sum(s.quantity for s in orgs.list_resources(seller.organization_id))
+    response = _run(store, world, people, _proposal(world, source, seller, sfac))
+    assert response.result.accepted
+    assert world.simulation_time == before + timedelta(seconds=1800)
+    assert world.simulation_tick == 1
+    assert [p.body.age_days for p in people] == pytest.approx(
+        [age + 1800 / 86400 for age in ages],
+    )
+    assert people[1].body.energy == pytest.approx(other_energy - 0.01)
+    assert people[0].body.energy == pytest.approx(1 - 0.01 - 0.03)
+    assert people[0].body.physical_condition.acute_fatigue > 0.0
+    assert people[0].body.hunger == pytest.approx(0.015)
+    assert store.load_world(world.world_id) == world
+    assert all(store.load_character(p.character_id).body == p.body for p in people)
+    assert natural.audit_source(source.source_id) == {
+        **start_stock, "harvested_quantity": 2, "closing_quantity": 3,
+    }
+    assert sum(s.quantity for s in orgs.list_resources(seller.organization_id)) == prior_owned + 2
+    assert _journal_counts(store, source) == (1, 1)
+    record = next(e for e in store.list_events(world.world_id)
+                  if e.event_type == EventType.NATURAL_RESOURCE_HARVESTED)
+    assert record.correlation_id == "bio-harvest-1"
+    assert record.payload["quantity"] == 2
+    assert record.payload["unit"] == "kg"
+    assert record.event_id in response.result.resulting_event_ids
+    assert len(response.result.resulting_event_ids) == 2
+    with store._connect() as c:
+        assert c.execute(
+            "SELECT receipt_json FROM timed_harvest_actions_v1 WHERE action_id=?",
+            ("bio-harvest-1",),
+        ).fetchone() is not None
+        assert c.execute(
+            "SELECT stack_json FROM organization_resources WHERE stack_id=?",
+            (record.payload["stack_id"],),
+        ).fetchone() is not None
+
+
+@pytest.mark.parametrize("changes", [
+    {"quantity": 0}, {"quantity": True}, {"quantity": 6},
+    {"local_day": 1}, {"source_id": "not-a-source"},
+    {"organization_id": "not-an-organization"},
+    {"facility_id": "not-a-facility"},
+    {"duration_seconds": 1},
+])
+def test_missing_stock_wrong_identity_and_untrusted_parameters_rejected(tmp_path, changes):
+    store, world, people, _, seller, _, sfac, _, natural, source = _case(tmp_path)
+    attempt = _proposal(world, source, seller, sfac, **changes)
+    result = _run(store, world, people, attempt)
+    assert not result.result.accepted
+    assert natural.get_source(source.source_id).available_quantity == 5
+    assert _journal_counts(store, source) == (0, 0)
+
+
+def test_zero_stock_stale_day_rights_and_location_refuse_without_material(tmp_path):
+    store, world, people, orgs, seller, buyer, sfac, bfac, natural, source = _case(
+        tmp_path, initial=0,
+    )
+    assert not _run(store, world, people, _proposal(world, source, seller, sfac)).result.accepted
+    assert _journal_counts(store, source) == (0, 0)
+
+    # Manager authority cannot be borrowed from another organization.
+    attempted = _proposal(
+        world, source, seller, sfac, action_id="wrong-manager",
+        organization_id=buyer.organization_id, facility_id=bfac.facility_id,
+    )
+    assert not _run(store, world, people, attempted).result.accepted
+    people[0].body.location_id = "elsewhere"
+    store.save_character(people[0])
+    assert not _run(
+        store, world, people,
+        _proposal(world, source, seller, sfac, action_id="remote"),
+    ).result.accepted
+    assert _journal_counts(store, source) == (0, 0)
+    assert natural.audit_source(source.source_id)["closing_quantity"] == 0
+
+
+@pytest.mark.parametrize("change", [
+    {"energy": 0.09}, {"health": 0.1}, {"hunger": 0.95},
+    {"thirst": 0.95}, {"fatigue": 0.95},
+    {"energy": 0.12},  # preflight end-state cannot sustain 2 units
+    {"no_profile": True},
+])
+def test_bodily_inability_and_predicted_exhaustion_reject(tmp_path, change):
+    store, world, people, _, seller, _, sfac, _, natural, source = _case(tmp_path)
+    body = people[0].body
+    for name, value in change.items():
+        if name == "fatigue":
+            body.physical_condition.acute_fatigue = value
+        elif name == "no_profile":
+            body.physical_condition = None
+        else:
+            setattr(body, name, value)
+    store.save_character(people[0])
+    result = _run(store, world, people, _proposal(world, source, seller, sfac))
+    assert not result.result.accepted
+    assert natural.get_source(source.source_id).available_quantity == 5
+    assert _journal_counts(store, source) == (0, 0)
+
+
+def test_calendar_boundary_and_unadvanced_day_fail_closed(tmp_path):
+    store, world, people, _, seller, _, sfac, _, natural, source = _case(tmp_path)
+    world.simulation_time = world.simulation_time.replace(hour=23, minute=45)
+    store.save_world(world)
+    attempt = _proposal(world, source, seller, sfac)
+    assert not _run(store, world, people, attempt).result.accepted
+    assert _journal_counts(store, source) == (0, 0)
+
+    store, world, people, _, seller, _, sfac, _, natural, source = _case(
+        tmp_path / "other",
+    )
+    # A checkpoint cannot authorize day 1 extraction while world remains day 0.
+    natural.advance_day(source.source_id, 1, world.simulation_time + timedelta(days=1))
+    assert not _run(store, world, people, _proposal(world, source, seller, sfac)).result.accepted
+    assert _journal_counts(store, source) == (0, 0)
+
+
+def test_replay_after_restart_is_exact_and_cannot_debit_twice(tmp_path):
+    store, world, people, _, seller, _, sfac, _, natural, source = _case(tmp_path)
+    proposal = _proposal(world, source, seller, sfac)
+    original = _run(store, world, people, proposal)
+    assert original.result.accepted
+    prior_time = world.simulation_time
+    restarted = SQLiteStore(store.database_path)
+    restarted.initialize()
+    saved_world = restarted.load_world(world.world_id)
+    saved_people = [restarted.load_character(p.character_id) for p in people]
+    replayed = _run(restarted, saved_world, saved_people, proposal)
+    assert replayed.result == original.result
+    assert replayed.events == []
+    assert saved_world.simulation_time == prior_time
+    assert natural.get_source(source.source_id).available_quantity == 3
+    assert _journal_counts(store, source) == (1, 1)
+    with pytest.raises(ValueError, match="changed"):
+        _run(restarted, saved_world, saved_people,
+             _proposal(world, source, seller, sfac, quantity=1))
+    assert _journal_counts(store, source) == (1, 1)
+
+
+def test_after_material_write_fault_rolls_back_body_source_and_receipt(tmp_path):
+    store, world, people, orgs, seller, _, sfac, _, natural, source = _case(tmp_path)
+    baseline_events = len(store.list_events(world.world_id))
+    body_before = people[0].body.model_dump_json()
+    owned_before = len(orgs.list_resources(seller.organization_id))
+
+    class FailAfterTransfer(TimedRenewableHarvestAuthority):
+        def settle(self, *args):
+            super().settle(*args)
+            raise RuntimeError("injected after finite transfer")
+
+    with pytest.raises(RuntimeError, match="injected"):
+        _run(store, world, people, _proposal(world, source, seller, sfac),
+             authority=FailAfterTransfer())
+    assert world.simulation_tick == 0
+    assert store.load_world(world.world_id).simulation_tick == 0
+    assert store.load_character("seller").body.model_dump_json() == body_before
+    assert natural.get_source(source.source_id).available_quantity == 5
+    assert len(orgs.list_resources(seller.organization_id)) == owned_before
+    assert len(store.list_events(world.world_id)) == baseline_events
+    assert store.get_action_result("bio-harvest-1") is None
+    assert _journal_counts(store, source) == (0, 0)
+
+
+def test_explicit_opt_in_old_snapshots_and_voluntary_refusal(tmp_path):
+    store, world, people, _, seller, _, sfac, _, natural, source = _case(
+        tmp_path, configure=False,
+    )
+    # v1 world snapshot is still readable; it is not silently migrated to
+    # guessed physiological coefficients or a guessed calendar.
+    assert store.load_world(world.world_id).schema_version == 1
+    denied = _run(store, world, people, _proposal(world, source, seller, sfac))
+    assert not denied.result.accepted
+    assert _journal_counts(store, source) == (0, 0)
+    legacy = natural.harvest(
+        source.source_id, seller.organization_id, "seller",
+        sfac.facility_id, 0, 1, world.simulation_time,
+    )
+    assert legacy.quantity == 1
+    assert _journal_counts(store, source) == (1, 0)
+
+    # A voluntary non-harvest remains a normal Core action, without a hidden
+    # harvest scheduler, material transfer or biological bonus.
+    store2, world2, people2, _, seller2, _, sfac2, _, natural2, source2 = _case(
+        tmp_path / "refusal",
+    )
+    declined = ActionProposal(
+        action_id="no-harvest", world_id=world2.world_id,
+        actor_character_id="seller", action_type="wait", parameters={},
+    )
+    _run(store2, world2, people2, declined)
+    assert _journal_counts(store2, source2) == (0, 0)
+    assert natural2.get_source(source2.source_id).available_quantity == 5
+
+
+def test_invalid_physics_and_corrupt_material_provenance_fail_closed(tmp_path):
+    store, world, people, _, seller, _, sfac, _, natural, source = _case(tmp_path)
+    world.properties["timed_harvest_physics_v1"]["grain|kg"]["labor_intensity"] = float("nan")
+    store.save_world(world)
+    rejected = _run(store, world, people, _proposal(world, source, seller, sfac))
+    assert not rejected.result.accepted
+    assert natural.get_source(source.source_id).available_quantity == 5
+
+    # A new test world with a journal mismatch must never mint inventory.
+    store2, world2, people2, _, seller2, _, sfac2, _, natural2, source2 = _case(
+        tmp_path / "tampered",
+    )
+    with store2._connect() as c:
+        raw = natural2._source(c, source2.source_id)
+        fake = raw.model_copy(update={"opening_quantity": None})
+        c.execute("UPDATE renewable_sources SET source_json=? WHERE source_id=?",
+                  (fake.model_dump_json(), source2.source_id))
+    denied = _run(store2, world2, people2,
+                  _proposal(world2, source2, seller2, sfac2))
+    assert not denied.result.accepted
+    assert _journal_counts(store2, source2) == (0, 0)
