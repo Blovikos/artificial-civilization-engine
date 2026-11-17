@@ -168,10 +168,29 @@ class StrictStudyClock:
         low, high = day * DAY_SECONDS, (day + 1) * DAY_SECONDS
         if not low <= frame.elapsed_seconds < high:
             self._block("skipped_or_early_day", "Action starts outside the requested virtual day.")
-        if frame.elapsed_seconds + seconds > high:
-            self._block("cross_day_action", "Proposed interval crosses the next virtual-day boundary.")
         if frame.elapsed_seconds + seconds > STUDY_DAYS * DAY_SECONDS:
             self._block("horizon_overflow", "Proposed action exceeds the exclusive 30-day cutoff.")
+        if frame.elapsed_seconds + seconds > high:
+            self._block("cross_day_action", "Proposed interval crosses the next virtual-day boundary.")
+
+    def require_fully_charged_day(
+        self, day: int, already_elapsed_seconds: int, world: WorldState,
+    ) -> None:
+        """Reject legacy daily needs catch-up over seconds absent from the clock.
+
+        A strict study must not bill 12 residents for an imaginary remainder.
+        Reaching the boundary is necessary, not sufficient proof of every
+        intermediate action/body debit; the Core step remains authoritative.
+        """
+        if type(already_elapsed_seconds) is not int or already_elapsed_seconds != DAY_SECONDS:
+            self._block(
+                "unearned_physiology",
+                f"Day {day} has {already_elapsed_seconds} s of already elapsed time, "
+                "not 86400 committed seconds; daily needs catch-up is forbidden.",
+            )
+        frame = self.read(world)
+        if frame.elapsed_seconds != (day + 1) * DAY_SECONDS:
+            self._block("needs_clock_mismatch", "Full-day needs require the persisted day-end boundary.")
 
     def checkpoint(self, day: int, phase: str, world: WorldState) -> PersistedClockFrame:
         if type(day) is not int or not 0 <= day < STUDY_DAYS or phase not in ("start", "end"):
