@@ -1,0 +1,44 @@
+name: ACE real regenerative paid-food capacity study
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/experiments/livelihood_capacity_study.py'
+      - 'app/experiments/renewable_economy.py'
+      - 'app/experiments/economic_activity.py'
+      - 'app/experiments/civilization.py'
+      - 'app/simulation/manager_service_pay.py'
+      - 'tests/test_livelihood_capacity.py'
+      - '.github/workflows/livelihood-capacity-study.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  real-food-capacity:
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install standalone headless study
+        run: python -m pip install -e .
+      - name: Compare twelve genuine 30-day worlds and audit material and cash
+        run: python -m app.experiments.livelihood_capacity_study --output livelihood-results --days 30
+      - name: Upload anonymized measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: livelihood-capacity-30-day-summary
+          path: livelihood-results/summary.json
+          if-no-files-found: warn
