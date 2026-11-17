@@ -1,0 +1,32 @@
+name: QA Issue 99 - complete negative suites on both Python versions
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  qa-negative-full-matrix:
+    if: github.event.pull_request.draft == false
+    runs-on: [self-hosted, linux, x64, ace-vps]
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        python-version: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline tests
+        run: python -m pip install -e ".[dev]"
+      - name: Run unchanged full QA suite, preserve failed assertions
+        run: python -m pytest -q -n 4 --dist loadfile --durations=15
