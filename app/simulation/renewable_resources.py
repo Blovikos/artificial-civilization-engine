@@ -294,11 +294,12 @@ class RenewableResourceEngine:
         """
         receipts = []
         claims = set()
+        # Inspect indexed rows plus receipts whose indexed source was moved to
+        # another source by corruption. A source_id-filtered query would miss
+        # those rows and could reopen the old firm's legacy claim.
         rows = c.execute(
             """SELECT harvest_id, source_id, organization_id, day, harvest_json
-               FROM renewable_harvests WHERE source_id=?
-               ORDER BY day, organization_id, harvest_id""",
-            (source.source_id,),
+               FROM renewable_harvests ORDER BY source_id, day, organization_id, harvest_id"""
         )
         for row in rows:
             try:
@@ -307,6 +308,9 @@ class RenewableResourceEngine:
                 raise RenewableResourceError(
                     "Source harvest journal contains an invalid receipt."
                 ) from exc
+            if (row["source_id"] != source.source_id
+                    and receipt.source_id != source.source_id):
+                continue
             if (row["harvest_id"] != receipt.harvest_id
                     or row["source_id"] != receipt.source_id
                     or row["organization_id"] != receipt.organization_id
