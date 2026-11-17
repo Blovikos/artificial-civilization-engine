@@ -142,6 +142,7 @@ def test_engine_commit_and_exact_duplicate_leave_12_persisted_bodies_and_clock_c
     gate = StrictStudyClock(store, world.world_id)
     before = gate.read(world)
     original_bodies = [p.body.model_dump_json() for p in people]
+    original_ages = {p.character_id: p.body.age_days for p in people}
     action = _proposal(action_id="strict-harvest", actor=people[0].character_id)
     step = SimulationEngine(store, timed_harvest_authority=authority).step(
         world, people[0], action, world_characters=people,
@@ -151,6 +152,10 @@ def test_engine_commit_and_exact_duplicate_leave_12_persisted_bodies_and_clock_c
     assert committed.elapsed_seconds - before.elapsed_seconds == 7200
     assert world.simulation_tick == 1
     assert len(committed.population_ids) == 12
+    assert all(
+        committed.body_age_days[cid] - old == pytest.approx(7200 / 86400)
+        for cid, old in original_ages.items()
+    )
     assert all(store.load_character(p.character_id).body.model_dump_json() != initial
                for p, initial in zip(people, original_bodies))
     old_events = len(store.list_events(world.world_id))
