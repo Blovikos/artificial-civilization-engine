@@ -1,0 +1,351 @@
+"""Economist #98: worker consent, ledger, finite ownership and Core replay/rollback.
+
+Do not count manager service or a mere work offer as harvest labor. These use
+a genuine Biology finite source, Core shared clock and existing employment.
+"""
+from datetime import timedelta
+import json
+
+import pytest
+
+from app.domain.models import ActionProposal, PhysicalConditionState
+from app.domain.organization import OrganizationRole
+from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.economy import EconomicEngine
+from app.simulation.employment import EmploymentEngine
+from app.simulation.engine import SimulationEngine
+from app.simulation.harvest_compensation import (
+    HarvestCompensationEngine, HarvestServiceError,
+)
+from app.simulation.organizations import OrganizationEngine
+from app.simulation.timed_renewable_harvest import TimedRenewableHarvestAuthority
+from test_timed_renewable_harvest import _case
+
+
+def paid_case(tmp_path, *, fee=20, consent=True, funding=100):
+    store, world, people, orgs, seller, _, sfac, _, natural, source = _case(tmp_path)
+    econ = EconomicEngine(store)
+    system = next(
+        a for a in _accounts(store) if a["account_type"] == "system"
+    )
+    econ.create_wallet(world.world_id, "buyer", "RUB")
+    econ._transfer(
+        world.world_id, system["account_id"], seller.treasury_account_id,
+        funding, "paid-harvest-test-capital", "experiment-funding",
+        world.simulation_time,
+    ) if funding else None
+    worker = next(person for person in people if person.character_id == "buyer")
+    worker.body.weight_kg = 70.0
+    worker.body.physical_condition = PhysicalConditionState(
+        skeletal_muscle_mass_kg=25.0, fat_mass_kg=15.0,
+        strength_capacity=0.5, endurance_capacity=0.5,
+    )
+    store.save_character(worker)
+    orgs.add_member(
+        seller.organization_id, "seller", "buyer", OrganizationRole.WORKER,
+        world.simulation_time,
+    )
+    labor = EmploymentEngine(store, econ)
+    job = labor.post_job(
+        world, "seller", seller.treasury_account_id, "Harvest service worker",
+        3600, "RUB", employer_organization_id=seller.organization_id,
+        workplace_location_id="town",
+    )
+    application = labor.apply(
+        world.world_id, "buyer", job.job_id, world.simulation_time,
+    )
+    contract = labor.decide_application(
+        application.application_id, "seller", True, world.simulation_time,
+    )
+    compensation = HarvestCompensationEngine(store)
+    offered = compensation.offer(
+        organization_id=seller.organization_id,
+        source_id=source.source_id, facility_id=sfac.facility_id,
+        manager_id="seller", worker_id="buyer",
+        employment_contract_id=contract.contract_id,
+        fee_minor=fee, occurred_at=world.simulation_time,
+    )
+    if consent:
+        compensation.accept(offered.agreement_id, "buyer", world.simulation_time)
+    return (store, world, people, orgs, seller, sfac, natural, source,
+            econ, compensation, contract, offered)
+
+
+def _accounts(store):
+    with store._connect() as c:
+        return c.execute(
+            "SELECT * FROM economic_accounts ORDER BY account_id",
+        ).fetchall()
+
+
+def _proposal(world, source, seller, fac, *, action_id="paid-harvest-1", **changes):
+    params = dict(
+        source_id=source.source_id,
+        organization_id=seller.organization_id,
+        facility_id=fac.facility_id,
+        local_day=0, quantity=2,
+    )
+    params.update(changes)
+    return ActionProposal(
+        action_id=action_id, world_id=world.world_id,
+        actor_character_id="buyer", action_type="harvest_renewable",
+        parameters=params,
+    )
+
+
+def _run(store, world, people, proposal, compensation, *, authority=None):
+    return SimulationEngine(
+        store, timed_harvest_authority=authority or
+        TimedRenewableHarvestAuthority(compensation=compensation),
+    ).step(world, next(p for p in people if p.character_id == "buyer"),
+           proposal=proposal, world_characters=people)
+
+
+def _counts(store):
+    with store._connect() as c:
+        return {
+            name: c.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
+            for name in (
+                "renewable_harvests", "timed_harvest_actions_v1",
+                "harvest_service_payments_v1", "economic_transactions",
+                "economic_ledger_entries", "organization_resources",
+            )
+        }
+
+
+def test_worker_consent_commits_paid_real_grain_all_bodies_and_balanced_cash(tmp_path):
+    (store, world, people, orgs, seller, fac, natural, source,
+     econ, compensation, contract, offered) = paid_case(tmp_path)
+    before = _counts(store)
+    start = world.simulation_time
+    prior_energy = [p.body.energy for p in people]
+    treasury = econ.get_account(seller.treasury_account_id).balance_minor
+    wallet = econ.get_character_wallet(world.world_id, "buyer", "RUB")
+    assert wallet.balance_minor == 0
+    result = _run(store, world, people,
+                  _proposal(world, source, seller, fac), compensation)
+    assert result.result.accepted
+    assert world.simulation_time == start + timedelta(seconds=1800)
+    assert world.simulation_tick == 1
+    assert all(p.body.energy < old for p, old in zip(people, prior_energy))
+    assert people[1].body.physical_condition.acute_fatigue > 0
+    assert natural.audit_source(source.source_id)["harvested_quantity"] == 2
+    assert natural.audit_source(source.source_id)["closing_quantity"] == 3
+    assert sum(s.quantity for s in orgs.list_resources(seller.organization_id)) == 22
+    assert econ.get_account(seller.treasury_account_id).balance_minor == treasury-20
+    assert econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == 20
+    after = _counts(store)
+    for table in ("renewable_harvests", "timed_harvest_actions_v1",
+                  "harvest_service_payments_v1", "economic_transactions"):
+        assert after[table] == before[table]+1
+    assert after["economic_ledger_entries"] == before["economic_ledger_entries"]+2
+    with store._connect() as c:
+        receipt = json.loads(c.execute(
+            "SELECT receipt_json FROM harvest_service_payments_v1",
+        ).fetchone()[0])
+        tx = c.execute(
+            """SELECT t.transaction_json FROM economic_transactions t
+               WHERE t.transaction_id=?""",
+            (receipt["transaction_id"],),
+        ).fetchone()
+        assert tx is not None
+        payment = json.loads(tx["transaction_json"])
+        assert (receipt["agreement_id"], receipt["amount_minor"],
+                receipt["worker_id"], receipt["organization_id"]) == (
+            offered.agreement_id, 20, "buyer", seller.organization_id,
+        )
+        assert (payment["debit_account_id"], payment["credit_account_id"]) == (
+            seller.treasury_account_id, wallet.account_id,
+        )
+        assert c.execute(
+            "SELECT SUM(amount_minor) FROM economic_ledger_entries WHERE transaction_id=?",
+            (receipt["transaction_id"],),
+        ).fetchone()[0] == 0
+        assert c.execute(
+            "SELECT COUNT(*) FROM economic_ledger_entries WHERE transaction_id=?",
+            (receipt["transaction_id"],),
+        ).fetchone()[0] == 2
+    assert all(store.load_character(p.character_id).body == p.body for p in people)
+
+
+@pytest.mark.parametrize("fee", [0, 20])
+def test_replay_after_restart_and_duplicate_day_do_not_pay_or_harvest_twice(
+        tmp_path, fee):
+    (store, world, people, orgs, seller, fac, natural, source,
+     econ, compensation, _, _) = paid_case(tmp_path, fee=fee)
+    proposal = _proposal(world, source, seller, fac)
+    first = _run(store, world, people, proposal, compensation)
+    assert first.result.accepted
+    counts = _counts(store)
+    last_time = world.simulation_time
+    fresh = SQLiteStore(store.database_path)
+    fresh.initialize()
+    fresh_compensation = HarvestCompensationEngine(fresh)
+    fresh_world = fresh.load_world(world.world_id)
+    fresh_people = [fresh.load_character(p.character_id) for p in people]
+    replay = _run(fresh, fresh_world, fresh_people, proposal, fresh_compensation)
+    assert replay.result == first.result
+    assert replay.events == []
+    assert _counts(fresh) == counts
+    assert fresh_world.simulation_time == last_time
+    assert econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == fee
+    with pytest.raises(ValueError, match="changed"):
+        _run(fresh, fresh_world, fresh_people,
+             _proposal(fresh_world, source, seller, fac, quantity=1),
+             fresh_compensation)
+    other = _run(fresh, fresh_world, fresh_people,
+                 _proposal(fresh_world, source, seller, fac,
+                           action_id="another-action-same-source"), fresh_compensation)
+    assert not other.result.accepted
+    assert _counts(fresh)["harvest_service_payments_v1"] == 1
+    assert natural.audit_source(source.source_id)["closing_quantity"] == 3
+
+
+def test_unpaid_worker_service_has_receipt_not_a_phantom_wage(tmp_path):
+    (store, world, people, _, seller, fac, natural, source,
+     econ, compensation, _, _) = paid_case(tmp_path, fee=0)
+    before = _counts(store)
+    result = _run(store, world, people,
+                  _proposal(world, source, seller, fac), compensation)
+    assert result.result.accepted
+    assert _counts(store)["harvest_service_payments_v1"] == 1
+    assert _counts(store)["economic_transactions"] == before["economic_transactions"]
+    assert econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == 0
+    with store._connect() as c:
+        row = c.execute(
+            "SELECT amount_minor,transaction_id FROM harvest_service_payments_v1",
+        ).fetchone()
+        assert row["amount_minor"] == 0 and row["transaction_id"] is None
+
+
+def test_offer_and_manager_power_do_not_substitute_for_worker_consent(tmp_path):
+    (store, world, people, _, seller, fac, natural, source,
+     econ, compensation, contract, offered) = paid_case(tmp_path, consent=False)
+    with pytest.raises(HarvestServiceError, match="Only the offered worker"):
+        compensation.accept(offered.agreement_id, "seller", world.simulation_time)
+    with pytest.raises(HarvestServiceError, match="Manager cannot"):
+        compensation.offer(
+            organization_id=seller.organization_id, source_id=source.source_id,
+            facility_id=fac.facility_id, manager_id="seller", worker_id="seller",
+            employment_contract_id=contract.contract_id, fee_minor=20,
+            occurred_at=world.simulation_time,
+        )
+    before = _counts(store)
+    denied = _run(store, world, people,
+                  _proposal(world, source, seller, fac), compensation)
+    assert not denied.result.accepted
+    assert _counts(store)["renewable_harvests"] == before["renewable_harvests"]
+    assert _counts(store)["harvest_service_payments_v1"] == 0
+    assert econ.get_character_wallet(world.world_id, "buyer", "RUB").balance_minor == 0
+    # A rejected attempt does not consume the opportunity to provide voluntary
+    # consent for a NEW action ID, but cannot retroactively pay the old attempt.
+    compensation.accept(offered.agreement_id, "buyer", world.simulation_time)
+    accepted = _run(
+        store, world, people,
+        _proposal(world, source, seller, fac, action_id="accepted-after-refusal"),
+        compensation,
+    )
+    assert accepted.result.accepted
+    assert _counts(store)["harvest_service_payments_v1"] == 1
+
+
+def test_no_treasury_liquidity_no_worker_wage_or_resource(tmp_path):
+    (store, world, people, _, seller, fac, natural, source,
+     econ, compensation, _, _) = paid_case(tmp_path, funding=0)
+    before = _counts(store)
+    result = _run(store, world, people,
+                  _proposal(world, source, seller, fac), compensation)
+    assert not result.result.accepted
+    assert _counts(store)["renewable_harvests"] == before["renewable_harvests"]
+    assert _counts(store)["harvest_service_payments_v1"] == 0
+    assert natural.audit_source(source.source_id)["closing_quantity"] == 5
+
+
+def test_fault_after_cash_material_writes_rolls_everything_back(tmp_path):
+    (store, world, people, _, seller, fac, natural, source,
+     econ, compensation, _, _) = paid_case(tmp_path)
+    before = _counts(store)
+    world_prior = world.model_dump_json()
+    bodies_before = [p.body.model_dump_json() for p in people]
+    treasury = econ.get_account(seller.treasury_account_id).balance_minor
+
+    class AfterWageFailure(TimedRenewableHarvestAuthority):
+        def settle(self, *args):
+            super().settle(*args)
+            raise RuntimeError("fault injected after payroll and material")
+
+    with pytest.raises(RuntimeError, match="fault injected"):
+        _run(store, world, people,
+             _proposal(world, source, seller, fac),
+             compensation,
+             authority=AfterWageFailure(compensation=compensation))
+    assert world.model_dump_json() == world_prior
+    assert [p.body.model_dump_json() for p in people] == bodies_before
+    assert _counts(store) == before
+    assert natural.audit_source(source.source_id)["closing_quantity"] == 5
+    assert econ.get_account(seller.treasury_account_id).balance_minor == treasury
+    assert store.get_action_result("paid-harvest-1") is None
+
+
+def test_active_contract_and_co_location_revocation_fail_closed(tmp_path):
+    (store, world, people, _, seller, fac, natural, source,
+     econ, compensation, contract, _) = paid_case(tmp_path)
+    labor = EmploymentEngine(store, econ)
+    labor.terminate(contract.contract_id, "buyer", world.simulation_time)
+    prior = _counts(store)
+    result = _run(store, world, people,
+                  _proposal(world, source, seller, fac), compensation)
+    assert not result.result.accepted
+    assert _counts(store)["renewable_harvests"] == prior["renewable_harvests"]
+
+    store2, world2, people2, _, seller2, fac2, nature2, source2, _, pay2, _, _ = (
+        paid_case(tmp_path / "far")
+    )
+    remote = next(p for p in people2 if p.character_id == "buyer")
+    remote.body.location_id = "elsewhere"
+    store2.save_character(remote)
+    denied = _run(
+        store2, world2, people2,
+        _proposal(world2, source2, seller2, fac2),
+        pay2,
+    )
+    assert not denied.result.accepted
+    assert nature2.audit_source(source2.source_id)["closing_quantity"] == 5
+
+
+@pytest.mark.parametrize("invites", [6, 12])
+def test_six_firm_optional_economic_chain_has_twelve_real_bodies_and_owned_receipts(
+        tmp_path, invites):
+    from app.experiments.renewable_economy import renewable_trial
+    from test_twelve_resident_food_market import study_options
+
+    output = tmp_path / "world"
+    report = renewable_trial(
+        output=output, **(study_options(invites) | {
+            "timed_harvest_fee_minor": 20, "harvest_reserve_batches": 4,
+        }),
+    )
+    assert report["resident_population"] == 12
+    assert report["invited_paid_food_buyers"] == invites
+    assert report["timed_harvest_research_status"].startswith("engineering_only")
+    assert report["money_conserved"]
+    assert all(d["observed_residents"] == 12 for d in report["daily"])
+    total_harvest_actions = sum(d["timed_harvest_actions"] for d in report["daily"])
+    assert sum(d["harvest_wages_paid_minor"] for d in report["daily"]) == (
+        20 * total_harvest_actions
+    )
+    with SQLiteStore(output / "renewable.sqlite3")._connect() as c:
+        committed = c.execute(
+            "SELECT COUNT(*) FROM harvest_service_payments_v1",
+        ).fetchone()[0]
+        assert committed == total_harvest_actions
+        assert c.execute("SELECT COUNT(*) FROM employment_contracts").fetchone()[0] == 6
+        assert c.execute("SELECT COUNT(*) FROM character_snapshots").fetchone()[0] == 12
+        assert c.execute(
+            "SELECT COUNT(*) FROM household_demand_notices",
+        ).fetchone()[0] == invites
+        for tx in c.execute(
+            """SELECT transaction_id,SUM(amount_minor) AS net
+               FROM economic_ledger_entries GROUP BY transaction_id"""
+        ):
+            assert tx["net"] == 0
