@@ -303,3 +303,8 @@ in one optimistic-snapshot-checked SQLite transaction. Existing instant harvest
 remains a separate legacy path until Biology/Ecology and Economist supply and
 review a compliant production adapter. This does not introduce concurrency and
 does not depend on PR #88's experimental overlapping sleep.
+
+
+### Biology & Ecology: proposed opt-in timed renewable harvest (#97)
+
+The staged Biology adapter (stacked on Core #102; **not yet main**) uses `TimedHarvestAuthority.authorize/settle` to validate finite world sources, preflight body feasibility and transfer harvested stock to organization-owned inventory inside Core's single SQLite step. The legacy `RenewableResourceEngine.harvest()` remains instant; both flows use the same in-connection finite transfer. The scenario must explicitly configure a virtual calendar anchor and per-resource physical parameters. Core owns the clock, action idempotency, global inhabitant progression, final body effects and transaction; Biology does **not** write a second body snapshot or commit time itself. The proposed trusted `labor_intensity` authorization addition is awaiting Core agreement. See [the v1 Biology specification](specifications/TIMED_RENEWABLE_HARVEST_BIOLOGY_V1.md). No payroll, wage contract, health validation claim or automatic regrowth is implied.
