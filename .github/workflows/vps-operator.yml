@@ -1,0 +1,97 @@
+name: ACE VPS operator (manual, bounded)
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Inspection or one narrowly scoped runner-service restart
+        required: true
+        type: choice
+        default: inspect
+        options:
+          - inspect
+          - restart-ace-vps
+          - restart-ace-heavy
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ace-vps-operator
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    name: Inspect runner host (read-only)
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      inputs.operation == 'inspect'
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 5
+    steps:
+      - name: Report bounded host and runner health
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "GitHub run: $GITHUB_RUN_ID"
+          echo "Runner: $RUNNER_NAME ($RUNNER_OS/$RUNNER_ARCH)"
+          echo "Host: $(hostname)"
+          echo "Kernel: $(uname -sr)"
+          uptime
+          printf '\nCPU / memory:\n'
+          nproc
+          free -h
+          printf '\nStorage:\n'
+          df -h -P / /home
+          printf '\nRunner service unit names (not credentials):\n'
+          systemctl list-units --type=service --all --no-legend --no-pager 'actions.runner.*' || true
+          printf '\nRunner.Listener process counts:\n'
+          ps -eo comm= | awk '$1 == "Runner.Listener" { n++ } END { printf "Runner.Listener: %d\n", n+0 }'
+          printf '\nMaintenance helper:\n'
+          if [[ -x /usr/local/sbin/ace-runner-service ]]; then
+            echo 'Installed (restart still requires explicit sudoers and root-owned unit mapping)'
+          else
+            echo 'Not installed; diagnostic access only'
+          fi
+          echo 'Inspect GitHub Actions job metadata for actual labels and assignments.'
+
+  restart-vps:
+    name: Restart ace-vps service from heavy runner
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      inputs.operation == 'restart-ace-vps'
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 5
+    steps:
+      - name: Restart root-mapped ace-vps systemd unit
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ -x /usr/local/sbin/ace-runner-service ]] || {
+            echo '::error::Helper not installed; see docs/VPS_OPERATOR_ACCESS.md'
+            exit 1
+          }
+          sudo -n /usr/local/sbin/ace-runner-service restart ace-vps
+          echo 'Requested bounded ace-vps restart; verify subsequent runner registration.'
+
+  restart-heavy:
+    name: Restart ace-heavy service from ordinary runner
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      inputs.operation == 'restart-ace-heavy'
+    runs-on: [self-hosted, linux, x64, ace-vps]
+    timeout-minutes: 5
+    steps:
+      - name: Restart root-mapped ace-heavy systemd unit
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ -x /usr/local/sbin/ace-runner-service ]] || {
+            echo '::error::Helper not installed; see docs/VPS_OPERATOR_ACCESS.md'
+            exit 1
+          }
+          sudo -n /usr/local/sbin/ace-runner-service restart ace-heavy
+          echo 'Requested bounded ace-heavy restart; verify subsequent runner registration.'

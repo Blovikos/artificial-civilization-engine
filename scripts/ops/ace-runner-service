@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Exact-role service restarter, installed root-owned outside the repository.
+set -Eeuo pipefail
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+die() { printf 'ace-runner-service: %s\n' "$*" >&2; exit 1; }
+[[ "$EUID" -eq 0 ]] || die 'must be invoked as root through restricted sudoers'
+[[ "$#" -eq 2 && "$1" == restart ]] || die 'usage: ace-runner-service restart {ace-vps|ace-heavy}'
+case "$2" in
+  ace-vps|ace-heavy) role="$2" ;;
+  *) die 'unrecognized role' ;;
+esac
+directory=/etc/ace-runner-ops
+config="$directory/$role.unit"
+for path in "$directory" "$config"; do
+  [[ -e "$path" && ! -L "$path" ]] || die "missing or symlinked path: $path"
+  owner="$(stat -c '%u' -- "$path")"
+  mode="$(stat -c '%a' -- "$path")"
+  [[ "$owner" == 0 ]] || die "not root-owned: $path"
+  (( (8#$mode & 022) == 0 )) || die "group/other-writable: $path"
+done
+[[ -f "$config" ]] || die 'unit mapping must be a regular file'
+IFS= read -r unit < "$config" || die 'empty unit mapping'
+[[ "$unit" =~ ^actions\.runner\.[A-Za-z0-9_.@-]+\.service$ ]] || die 'invalid runner unit name'
+# Reject self-restart when systemd places this job under the target service cgroup.
+if [[ -r /proc/self/cgroup ]] && grep -Fq -- "$unit" /proc/self/cgroup; then
+  die 'refusing to restart the service executing the current job'
+fi
+/usr/bin/systemctl cat -- "$unit" >/dev/null || die 'systemd unit is absent'
+printf 'Restarting systemd unit %s for role %s\n' "$unit" "$role"
+/usr/bin/systemctl restart -- "$unit"
