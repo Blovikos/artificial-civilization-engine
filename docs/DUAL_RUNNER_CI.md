@@ -135,15 +135,24 @@ the former runners stopped. This older run cannot diagnose the new VPS.
 Do not treat the successful historical PR or stopped historical main run
 as a new-host acceptance check, and do not restart the old server.
 
-**Latest available Actions runs on the new review window are docs-only**:
-[44022180951](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022180951)
-and [44022468295](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022468295).
-Their cheap GitHub-hosted diff classifiers succeeded, but both self-hosted
-Python matrices were correctly `skipped`. These runs do not probe the new
-registration or measure capacity. Current online/offline registration is
-**unverified**, because the available GitHub connector cannot access the
-administrative runner-list endpoint. No self-hosted smoke or paid workload
-has been dispatched for this audit.
+**New-host live evidence is emerging (17 November, 05:14 UTC).**
+The [research run 44022646260](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022646260)
+assigned `real-food-capacity` to **runner ID 27, name `vtoroy`,
+labels `[self-hosted, linux, x64, ace-heavy]`**. At the time inspected,
+the job was `in_progress`: this proves assignment/start on a
+contemporaneous `ace-heavy` registration, **not** job success or verified
+physical capacity. At the same time [Python run 44022646194](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022646194)
+had four `ace-vps` matrix cells `queued`, all still without a runner ID.
+A queued job alone does not prove offline status; it could be waiting on a
+busy runner. The admin runner-list endpoint is not exposed by the
+connected GitHub client, so **present-time registration online/offline for
+both runners and the new `ace-vps` runner identity remain unverified**.
+
+The earlier [docs-only run 44022180951](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022180951)
+and [44022468295](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44022468295)
+had successful lightweight scope checks and `skipped` self-hosted jobs,
+and cannot be counted as new-host probes. No self-hosted smoke or paid
+workload was dispatched **by this audit**.
 
 ### Read-only verification on the VPS / GitHub
 
