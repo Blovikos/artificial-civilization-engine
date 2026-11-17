@@ -6,6 +6,7 @@ policy/LLM can only submit a TimedHarvestRequest via ActionProposal.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass
@@ -109,20 +110,22 @@ class TimedHarvestCommit:
 
 
 def proposal_identity(world_id: str, actor_id: str, request: TimedHarvestRequest) -> str:
-    """Canonical replay identity, independent of rationale or JSON key order."""
-    return json.dumps({
+    """Hashed replay identity; no raw proposal or rationale persisted."""
+    canonical = json.dumps({
         "api": "ace.timed_harvest.v1",
         "world_id": world_id,
         "actor_id": actor_id,
         "request": request.model_dump(mode="json"),
     }, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 def attempt_identity(proposal: ActionProposal) -> str:
-    """Replay envelope for accepted AND rejected extraction proposals."""
-    return json.dumps({
+    """SHA-256 replay envelope, including rejected proposals without raw parameters."""
+    canonical = json.dumps({
         "api": "ace.timed_harvest.attempt.v1",
         "world_id": proposal.world_id,
         "actor_id": proposal.actor_character_id,
         "action_type": proposal.action_type,
         "parameters": proposal.model_dump(mode="json")["parameters"],
     }, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
