@@ -145,6 +145,10 @@ class HarvestCompensationEngine:
                     or paid.worker_id != agreement.worker_id
                     or paid.amount_minor != row["amount_minor"]
                     or paid.transaction_id != row["transaction_id"]
+                    or (paid.employment_contract_id is not None
+                        and paid.employment_contract_id != agreement.employment_contract_id)
+                    or (paid.currency is not None
+                        and paid.currency != agreement.currency)
                     or physical.harvest_id != paid.harvest_id
                     or physical.world_id != offer.world_id
                     or physical.source_id != row["indexed_source"]
@@ -158,10 +162,38 @@ class HarvestCompensationEngine:
                     raise HarvestServiceError("Paid harvest has no payroll transaction.")
                 tx = EconomicTransaction.model_validate_json(row["transaction_json"])
                 entries = c.execute(
-                    """SELECT account_id,amount_minor,currency FROM economic_ledger_entries
-                       WHERE transaction_id=?""", (paid.transaction_id,),
+                    """SELECT entry_id,account_id,amount_minor,currency,entry_json
+                       FROM economic_ledger_entries WHERE transaction_id=?""",
+                    (paid.transaction_id,),
                 ).fetchall()
                 if (tx.transaction_id != paid.transaction_id
+                        or (paid.employer_account_id is not None
+                            and paid.employer_account_id != tx.debit_account_id)
+                        or (paid.worker_account_id is not None
+                            and paid.worker_account_id != tx.credit_account_id)
+                        or (paid.debit_entry_id is not None
+                            and paid.debit_entry_id not in {
+                                r["entry_id"] for r in entries
+                                if r["account_id"] == tx.debit_account_id
+                                and r["amount_minor"] == -paid.amount_minor
+                            })
+                        or (paid.credit_entry_id is not None
+                            and paid.credit_entry_id not in {
+                                r["entry_id"] for r in entries
+                                if r["account_id"] == tx.credit_account_id
+                                and r["amount_minor"] == paid.amount_minor
+                            })
+                        or any(
+                            (lambda signed:
+                                signed.entry_id != r["entry_id"]
+                                or signed.transaction_id != paid.transaction_id
+                                or signed.world_id != offer.world_id
+                                or signed.account_id != r["account_id"]
+                                or signed.amount_minor != r["amount_minor"]
+                                or signed.currency != r["currency"]
+                            )(EconomicLedgerEntry.model_validate_json(r["entry_json"]))
+                            for r in entries
+                        )
                         or tx.world_id != offer.world_id
                         or tx.reference_id != agreement.agreement_id
                         or tx.amount_minor != paid.amount_minor
@@ -181,9 +213,19 @@ class HarvestCompensationEngine:
         org = OrganizationEngine._org(c, offer.organization_id)
         if org.world_id != offer.world_id or org.status != OrganizationStatus.ACTIVE:
             raise HarvestServiceError("Service organization is not active in this world.")
-        OrganizationEngine._manager(c, org.organization_id, offer.manager_id)
-        worker_membership = OrganizationEngine._member(c, org.organization_id, offer.worker_id)
-        if (offer.worker_id == offer.manager_id
+        manager = OrganizationEngine._manager(
+            c, org.organization_id, offer.manager_id,
+        )
+        worker_membership = OrganizationEngine._member(
+            c, org.organization_id, offer.worker_id,
+        )
+        if (manager.world_id != offer.world_id
+                or manager.organization_id != org.organization_id
+                or manager.character_id != offer.manager_id
+                or worker_membership.world_id != offer.world_id
+                or worker_membership.organization_id != org.organization_id
+                or worker_membership.character_id != offer.worker_id
+                or offer.worker_id == offer.manager_id
                 or worker_membership.role != OrganizationRole.WORKER):
             raise HarvestServiceError("Manager or founder cannot award themselves harvest pay.")
         source = RenewableResourceEngine._source(c, offer.source_id)
@@ -195,7 +237,10 @@ class HarvestCompensationEngine:
         if facility_row is None:
             raise HarvestServiceError("Agreed harvest facility is no longer active.")
         facility = OrganizationFacility.model_validate_json(facility_row["facility_json"])
-        if (source.world_id != offer.world_id
+        if (facility.facility_id != offer.facility_id
+                or facility.world_id != offer.world_id
+                or facility.organization_id != offer.organization_id
+                or source.world_id != offer.world_id
                 or source.location_id != facility.location_id):
             raise HarvestServiceError("Service source and facility are not local to this world.")
         row = c.execute(
@@ -207,6 +252,8 @@ class HarvestCompensationEngine:
             raise HarvestServiceError("Signed service requires a real employment agreement.")
         contract = EmploymentContract.model_validate_json(row["contract_json"])
         if (contract.status != EmploymentStatus.ACTIVE
+                or contract.world_id != offer.world_id
+                or contract.contract_id != offer.employment_contract_id
                 or contract.worker_character_id != offer.worker_id
                 or contract.employer_character_id != offer.manager_id
                 or contract.employer_organization_id != offer.organization_id
