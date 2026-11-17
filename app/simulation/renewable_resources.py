@@ -340,9 +340,11 @@ class RenewableResourceEngine:
             source=self._source(c,source_id)
             try:
                 regenerated=self._verified_regeneration_total(c, source)
+                # Biology's audit API reports physical corruption as AssertionError.
+                # Keep the receipt validator under the same exception boundary.
+                receipts=self._verified_harvest_receipts(c, source)
             except RenewableResourceError as exc:
                 raise AssertionError(str(exc)) from exc
-            receipts=self._verified_harvest_receipts(c, source)
             harvested=sum(r.quantity for r in receipts)
             # The opening source quantity must be independent of current stock
             # and journal totals; otherwise a missing debit could 'redefine'
