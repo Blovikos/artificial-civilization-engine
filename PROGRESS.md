@@ -870,3 +870,14 @@ without prospective amendment. **Do not merge.**
 ### Issue #121 — Economist restack onto Core #114 + Biology #106 (candidate; QA HOLD)
 
 Economist #109 now incorporates canonical Core #102 rejected-path full-population, actor-matching, exact world/body CAS under `BEGIN IMMEDIATE` from Core #114 and Biology #106's reviewed finite-source and SQL↔JSON receipt guards. The opt-in separate manager offer and employee consent, active employment contract, same-world local rights and 0/20-minor treasury-funded service remain intact. Only accepted physically recorded material extraction can trigger the balanced 20-minor company-to-worker transfer; P0 records material/service but no wage. Refused fresh proposals consume one ordinary 60-second tick after complete CAS, while stale/partial/SQL-fault/replay cannot persist time, bodies, owned stock or payroll. Previous `df90d7e` CI 677/677 does not test this integration. Independent unchanged QA #117, exact final-SHA fast/full Python 3.11/3.12, Lead review and a prospectively approved Research v2 are separate gates; no A0–A5 claim, merge or sustainability evidence.
+
+### Core #129 — strict persisted 30-day study audit (2026-11-17)
+
+Started from `main@7c1319e588bc2d973a4f271cf0efa5ed4b205a7b`.
+Added opt-in read-only persisted 30-day UTC boundary/12-body observer and
+fail-closed mode in the renewable offline trial. No world scheduler, schema,
+physics, economic terms or legacy fixture changes. Prior loop-label count
+is not sufficient elapsed-time evidence; strict study remains **BLOCKED**
+until owner-approved, genuinely time-bearing full-day agency exists.
+Spec: `docs/specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V1.md`.
+Final test and CI evidence are to be recorded against exact PR head.
