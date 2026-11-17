@@ -1,25 +1,12 @@
-# Ubuntu VPS CI for ACE
+# Self-hosted CI — legacy index
 
-ACE's offline routine CI runs exclusively on two dedicated Ubuntu VPS
-runners, not on a developer's laptop.
+The former EPYC/Ryzen two-machine description was superseded. For current
+routing and the pending three-CI-runner cutover, use
+[ACE Ubuntu self-hosted GitHub Actions](DUAL_RUNNER_CI.md) and the executable
+[Python test workflow](../.github/workflows/tests.yml).
 
-- EPYC `ace-vps`: fast focused Python 3.11 and 3.12 matrix.
-- Ryzen `ace-heavy`: full Python 3.11 and 3.12 matrix and opt-in or PR
-  long-horizon economic studies.
-
-Both matrices run concurrently with one another. Each version runs
-serially on its own VPS, using four pytest-xdist workers and
-`--dist loadfile` to avoid oversubscription and increase SQLite
-module-level isolation. Workflow setup uses bash, checkout, the pip
-cache via `actions/setup-python`, and `python -m pip install -e ".[dev]"`.
-No Git-for-Windows setup or PowerShell is required.
-
-The extensive stress suite remains manual; smaller specifically selected
-30-day economic research protocols can run in PR CI. Never infer
-experimental success from a skipped workflow or a still-running job.
-No paid LLM secrets or calls are necessary for ordinary CI.
-
-Inspect the job runner labels and completed GitHub Actions results
-before merging. If jobs remain queued, verify both Ubuntu runner services
-and the `linux`, `x64`, `ace-vps` / `ace-heavy` labels instead of
-falling back to generic `self-hosted`.
+Target: a single 16-vCPU / 32-GiB / 120-GB VPS, two ordinary
+`ace-vps` registrations, one `ace-heavy` research registration,
+and the separately isolated `ace-ops` management runner. This target
+is **not confirmed deployed** until actual GitHub runner IDs/labels,
+three simultaneous jobs, host pressure and final-SHA checks are verified.
