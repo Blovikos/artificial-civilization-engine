@@ -45,16 +45,34 @@ def _witness(start, world_id, resident_ids, days=30):
 @pytest.fixture(scope="module")
 def completed_world(tmp_path_factory):
     folder = tmp_path_factory.mktemp("report_b30")
-    existing, _, _ = sourced_funded_world(folder, capital=100)
+    existing, _, _ = sourced_funded_world(folder, capital=100, competition=True)
     data, core, dispatcher = upgraded(folder, preinstalled_data=existing)
     store, world, people = data[:3]
-    # WARNING: synthetic *internal unit* witness at midnight. Real Core B\n    # enrollment starts 06:00 in this fixture, so the public API must REJECT\n    # it as a full physical-time certificate. Only receipt joins are tested.\n    start = world.simulation_time.replace(hour=0)\n    worker = people[1]
+    # WARNING: synthetic *internal unit* witness at midnight. Real Core B
+    # enrollment starts 06:00 in this fixture, so the public API must REJECT
+    # it as a full physical-time certificate. Only receipt joins are tested.
+    start = world.simulation_time.replace(hour=0)
+    worker = people[1]
     status = dispatcher.invite(
         world, people, worker.character_id,
         ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
     assert status["status"] == "active"
-    # One real completed action and then actual virtual-time advancement
-    # to each persisted day-end. Never force further voluntary activity.
+    # One real paid 100s work, then separate paid 300s local buy.
+    # The purchased personal stack is deliberately NOT eaten.
+    first = ActivityBoundaryV1(
+        world.world_id, "economist226:real-work", world.simulation_time,
+        world.simulation_tick, world.simulation_time + timedelta(seconds=1000))
+    assert core.advance_to_next_boundary(first, world, people)["elapsed_seconds"] == 100
+    purchase = dispatcher.invite(
+        world, people, worker.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("buy",)))
+    assert purchase["status"] == "active"
+    second = ActivityBoundaryV1(
+        world.world_id, "economist226:real-buy", world.simulation_time,
+        world.simulation_tick, world.simulation_time + timedelta(seconds=1000))
+    assert core.advance_to_next_boundary(second, world, people)["elapsed_seconds"] == 300
+    # This tests SQL receipt joins. No research series or Core-certified D30
+    # physical denominator is inferred from the synthetic unit witness.
     end = start + timedelta(days=30)
     ticks = 0
     while world.simulation_time < end:
@@ -95,7 +113,10 @@ def test_report_is_read_only_and_separates_wage_from_genuine_eating(completed_wo
         assert report["totals"]["completed_work_seconds"] == 100
         assert report["totals"]["paid_work_wages_minor"] > 0
         assert report["totals"]["genuine_eaten_flour_units"] == 0
-        assert report["totals"]["completed_paid_purchases"] == 0
+        assert report["totals"]["completed_paid_purchases"] == 1
+        assert report["totals"]["purchased_flour_units"] == 1
+        assert report["totals"]["paid_and_eaten_person_days"] == 0
+        assert report["materials"]["current_received_personal_flour_units"] == 1
         assert report["last_work_day"] == 1
         assert report["last_ten_days"] == report["daily"][-10:]
         assert report["materials"]["production_input_consumption_status"].startswith("unverified")
