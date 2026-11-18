@@ -1,4 +1,5 @@
 """Transactional, location-bound production processes."""
+from contextlib import nullcontext
 import sqlite3
 from datetime import datetime
 
@@ -226,15 +227,17 @@ class ProductionEngine:
 
     def advance_world(
         self, world_id: str, elapsed_seconds: int, occurred_at: datetime,
-        idempotency_key: str,
+        idempotency_key: str, *, _connection=None,
     ) -> list[ProductionOrder]:
         if isinstance(elapsed_seconds, bool) or not isinstance(elapsed_seconds, int) or elapsed_seconds <= 0:
             raise ProductionError("Production advancement must be a positive integer number of seconds.")
         if not idempotency_key or len(idempotency_key) > 200:
             raise ProductionError("A non-empty advancement idempotency key is required.")
         updated_orders: list[ProductionOrder] = []
-        with self.store._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with (self.store._connect() if _connection is None
+              else nullcontext(_connection)) as connection:
+            if _connection is None:
+                connection.execute("BEGIN IMMEDIATE")
             already = connection.execute(
                 "SELECT 1 FROM production_advances WHERE world_id = ? AND idempotency_key = ?",
                 (world_id, idempotency_key),

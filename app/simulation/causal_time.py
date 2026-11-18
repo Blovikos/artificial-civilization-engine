@@ -250,6 +250,9 @@ class CoreWorldIntervalEngine:
             after_hash = _body_hash(updated)
             # A mandatory transactional hook is part of commit, never after it.
             # Zero effects are a valid explicit result; absent settlement is not.
+            # Writer-visible end clock precedes domain due settlement, but any
+            # failure rolls the world snapshot back in this same transaction.
+            store._upsert_world(connection, next_world)
             domain_receipts = self.domain_time.settle_elapsed(
                 connection, original, end, seconds, request.interval_id,
             )
@@ -275,7 +278,6 @@ class CoreWorldIntervalEngine:
                 event_ids=tuple(e.event_id for e in events),
                 domain_receipt_ids=domain_receipts,
             )
-            store._upsert_world(connection, next_world)
             for person in updated:
                 store._upsert_character(connection, person)
             for event in events:
