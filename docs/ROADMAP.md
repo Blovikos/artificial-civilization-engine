@@ -249,3 +249,17 @@ CI matrices before an experimental go decision. Details in
 ### Review gate: restartable v3 economic appointments (Economist #151, PR #152)
 
 Opt-in single-slot harvest / prework retail / paid labor / postwork retail now has an implementation candidate with a durable actor decision journal and existing domain receipts. Before integration: demand final-SHA focused/full Python 3.11/3.12 CI, negative crash/restart replay with no repeated money, stock, reservation, food or elapsed seconds, and Lead/independent QA review. No automatic merge and no 80-world cohort. [Contract](specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md).
+
+
+### In-progress Biology implementation gate — #181
+
+A separate opted-in domain module implements analytical partition-stable
+passive body advancement and a finite lawful water-drink authorization/finish
+interface. It does **not** change legacy worlds, automatically schedule
+twelve overlapping resident actions, seed water, change 0.03/0.05/0.02 per-hour
+needs or retune hunger. Core #178 must integrate actor-local persisted carry,
+authoritative finite-source reservations, permissions, receipts, one world
+clock/CAS and 12-body atomic boundaries. Economist/Lead must resolve
+payroll-versus-loan due ties before overlap can be accepted; QA/restart/replay
+and scientific W1/W0 protocol remain open. See
+[Biology #181 specification](specifications/PARTITION_STABLE_PHYSICAL_TIME_AND_FINITE_DRINK_V1.md).

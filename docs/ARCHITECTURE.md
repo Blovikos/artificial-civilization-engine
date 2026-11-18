@@ -463,3 +463,26 @@ and full tests passed at PR head `7fb189cb` in Actions 44245357260.
 Research-v3 causal identification, comprehensive intermediate body-history
 reconstruction, and the 80-world cohort remain unapproved; observer evidence
 does not confer write authority or establish scientific conclusions.
+
+
+### Opt-in Biology physical-time and finite-water boundary (#181)
+
+A **separate, not-default** `biology.physical_time.v1` contract supplies an analytic
+passive-time evolution for needs, age, fatigue/stimulus and optional growth, with
+a per-actor persisted deferred-muscle carry. The legacy adaptation and physical
+development engines stay unchanged for prior worlds. A Core-owned single
+`[t,u)` interval applies it exactly once to each resident, and Core's single
+SQLite writer persists all body/carry snapshots and events with world CAS.
+Body effects from work, drink or completed sleep occur **only at the genuine
+authoritative action boundary**, not at arbitrary due-event cuts. The Biology
+module has no clock, scheduler, writer or decision authority.
+
+Opt-in `biology.finite_drink.v1` authorizes local millilitre water with finite
+source/capacity/provenance, explicit rights (public, owner or trusted grant),
+real occupancy and time-bearing completion. The Biology authorization/settlement
+functions operate on working snapshots; Core owns reservations, CAS,
+idempotency and atomic receipts, and Economist owns transfer/purchase/title
+interfaces. No fixture auto-grant, water creation or unguarded legacy
+`ActionExecutor.drink` path is permitted. This is a **domain handoff to
+Core #178**, not an already integrated overlap scheduler. See
+[versioned Biology contract](specifications/PARTITION_STABLE_PHYSICAL_TIME_AND_FINITE_DRINK_V1.md).
