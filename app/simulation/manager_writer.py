@@ -222,6 +222,8 @@ def settle_verified_manager_service_in_transaction(
         saved=json.loads(prior["outcome_json"])
         receipt=ManagerFeeOutcome(**{
             **saved,"occurred_at":datetime.fromisoformat(saved["occurred_at"])})
+        if (receipt.paid and reason is not None):
+            raise ActionReservationError("Cannot replay a paid fee with damaged starter provenance.")
         if (receipt.manager_id != proven_manager_id or receipt.fee_minor != fee_minor
             or receipt.occurred_at != occurred_at or receipt.world_id != prior["world_id"]
             or receipt.order_id != order_id
