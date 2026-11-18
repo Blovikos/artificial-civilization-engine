@@ -10,7 +10,7 @@ import json
 
 from app.domain.enterprise import EnterprisePurchase
 from app.domain.models import BodyState, CharacterState, WorldState
-from app.simulation.causal_time import V3_RESIDENTS, _body_hash, _utc_second
+from app.simulation.causal_time import V3_RESIDENTS, V3_START_UTC, _body_hash, _utc_second
 from app.simulation.core_b_physical_effect_v2 import (
     EFFECT_CONTRACT_V2, ENROLL_TABLE, BOUNDARY_TABLE, RECEIPT_TABLE,
     PhysicalEffectBlocked, _require, _hash, _json, canonical_profile_v2,
@@ -371,6 +371,8 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
                      "World clock not carried by v2 boundary")
             water_deltas = {}
             all_terminals = []
+            _require(_body_hash(list(persons.values())) == boundary.get("before_body_sha256"),
+                     "Boundary pre-passive body hash changed")
             seen_v1 = []
             for aid in sorted(V3_RESIDENTS):
                 e = effects.get((bid, aid))
