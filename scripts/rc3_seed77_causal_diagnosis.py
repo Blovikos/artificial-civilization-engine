@@ -141,7 +141,7 @@ def _pre_slot(dispatcher, fixture, ap, token):
     if operation == "buy":
         facts = _local_purchase_facts(dispatcher, actor, ap.day)
     elif operation == "eat":
-        facts = {"resident": _actor_slot(actor)}
+        facts = _local_purchase_facts(dispatcher, actor, ap.day)
     elif operation == "work":
         facts = _work_facts(dispatcher, fixture, slot["organization_id"])
     elif operation == "harvest":
@@ -229,6 +229,7 @@ def main():
             phase_start_bodies = {}
             slot_events = []
             steps = 0
+            elapsed_total_seconds = 0
             for _ in range(MAX_STEPS):
                 world = store.load_world(world_id)
                 if world.simulation_time == V3_END_UTC:
@@ -251,6 +252,7 @@ def main():
                 if delta < 0 or delta > 86400:
                     raise AssertionError("Impossible Core time regression or jump")
                 steps += 1
+                elapsed_total_seconds += delta
                 if observed is None:
                     continue
                 operation, actor, facts = observed
@@ -278,8 +280,9 @@ def main():
                 })
             else:
                 raise AssertionError("Bounded seed77 world did not finish in MAX_STEPS")
-            if store.load_world(world_id).simulation_time != V3_END_UTC:
-                raise AssertionError("Missing genuine final Core UTC")
+            if (store.load_world(world_id).simulation_time != V3_END_UTC
+                    or elapsed_total_seconds != 30 * 86400):
+                raise AssertionError("Missing or inconsistent genuine final Core UTC")
             # Independently verifies 12 + 360 and financial/physical lineage.
             joined = export_rc3_joined_one_world(
                 store, world_id, arm="V3-P12", opening_manifests=manifests,
@@ -291,6 +294,8 @@ def main():
             receipts_by_day = defaultdict(lambda: {
                 "harvests": 0, "grain_units": 0, "harvest_wages_minor": 0,
                 "completed_production_orders": 0, "produced_flour_units": 0,
+                "verified_work_sessions": 0, "verified_work_wages_minor": 0,
+                "verified_manager_service_pay_minor": 0,
                 "paid_purchases": 0, "paid_purchase_minor": 0, "paid_and_eaten": 0,
             })
             with store._connect() as c:
@@ -301,6 +306,8 @@ def main():
                          p.world_id=r.world_id AND p.phase=r.phase AND p.ordinal=r.ordinal
                        WHERE r.world_id=?""", (world_id,),
                 ).fetchall()
+                counted_purchases = set()
+                manager_payment_ids = set()
                 for r in rows:
                     ids = json.loads(r["receipt_ids_json"])
                     day = r["local_day"]
@@ -325,10 +332,29 @@ def main():
                                     receipts_by_day[day]["completed_production_orders"] += 1
                                     if prod["output_type"] == "flour":
                                         receipts_by_day[day]["produced_flour_units"] += prod["output_quantity"]
+                    if r["operation"] == "work":
+                        for token in ids:
+                            if token.startswith("manager-pay:"):
+                                txid = token.split(":", 1)[1]
+                                if txid in manager_payment_ids:
+                                    raise AssertionError("Duplicate real management service receipt")
+                                manager_payment_ids.add(txid)
+                                tx = c.execute(
+                                    "SELECT transaction_json FROM economic_transactions WHERE world_id=? AND transaction_id=?",
+                                    (world_id, txid),
+                                ).fetchone()
+                                if tx is None:
+                                    raise AssertionError("Missing signed management payment")
+                                receipts_by_day[day]["verified_manager_service_pay_minor"] += json.loads(
+                                    tx["transaction_json"]
+                                )["amount_minor"]
                     if r["operation"] == "buy":
                         for token in ids:
                             if token.startswith("purchase:"):
                                 pid = token.split(":", 1)[1]
+                                if pid in counted_purchases:
+                                    continue  # Same real purchase appears in both daily market slots.
+                                counted_purchases.add(pid)
                                 p = c.execute(
                                     "SELECT purchase_json FROM enterprise_purchases WHERE purchase_id=?",
                                     (pid,),
@@ -338,6 +364,19 @@ def main():
                                 purchase = json.loads(p["purchase_json"])
                                 receipts_by_day[day]["paid_purchases"] += 1
                                 receipts_by_day[day]["paid_purchase_minor"] += purchase["amount_minor"]
+                for row in c.execute(
+                    "SELECT record_json FROM work_records WHERE world_id=?", (world_id,),
+                ):
+                    work = json.loads(row["record_json"])
+                    timestamp = work["occurred_at"].replace("Z", "+00:00")
+                    day_index = ( __import__("datetime").datetime.fromisoformat(timestamp)
+                                  - V3_START_UTC ).days
+                    if not 0 <= day_index < 30:
+                        raise AssertionError("Work receipt outside study day")
+                    receipts_by_day[day_index]["verified_work_sessions"] += 1
+                    receipts_by_day[day_index]["verified_work_wages_minor"] += work["wage_paid_minor"]
+                    if work["wage_paid_minor"] and not work["transaction_id"]:
+                        raise AssertionError("Work wages lack settlement transaction")
                 for eaten in joins["paid_and_eaten_joins"]:
                     receipts_by_day[eaten["day"]]["paid_and_eaten"] += 1
             days = []
@@ -401,6 +440,11 @@ def main():
                 raise AssertionError("Daily causal waterfall differs from real audited 30-day receipt joins")
             result.update({
                 "status": STATUS, "steps": steps,
+                "actual_total_elapsed_seconds": elapsed_total_seconds,
+                "action_seconds_in_observed_slots": sum(x["elapsed_seconds"] for x in slot_events),
+                "quiet_and_due_elapsed_seconds": elapsed_total_seconds - sum(
+                    x["elapsed_seconds"] for x in slot_events
+                ),
                 "terminal_utc": store.load_world(world_id).simulation_time.isoformat(),
                 "opening_raw_binding_sha256": joined["opening_raw_references_attestation_sha256"],
                 "core_chain_sha256": joined["core_boundary_chain_sha256"],
