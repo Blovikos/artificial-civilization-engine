@@ -83,6 +83,8 @@ class WorldSimulationScheduler:
         """
         if self.quiet_interval_engine is None:
             raise ValueError("Opt-in causal idle-time coordinator is not configured.")
+        if self.quiet_interval_engine.engine.store is not self.engine.store:
+            raise ValueError("Quiet interval and action dispatch must share one SQLiteStore.")
         return self.quiet_interval_engine.commit(request, world, characters)
 
     def run_tick(self, world: WorldState, characters: list[CharacterState]) -> WorldTickResult:
