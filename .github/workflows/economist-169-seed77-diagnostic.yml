@@ -2,14 +2,14 @@ name: Economist #169 one exposed RC3 seed77 causal diagnosis
 
 on:
   push:
-    branches: [economist/169-rc3-seed77-daily-waterfall]
+    branches: [economist/169-rc3-seed77-daily-waterfall, qa/132-economist-chain-3112bfa]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: economist-169-exposed-rc3-seed77
+  group: economist-169-exposed-rc3-seed77-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
