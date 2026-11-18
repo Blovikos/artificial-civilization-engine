@@ -248,3 +248,23 @@ def test_unsupported_active_service_and_unattested_quiet_both_fail_closed(tmp_pa
     with pytest.raises(WorldIntervalBlocked, match="action-free"):
         runner.run_quiet_interval(_request(f.world), f.world, f.residents)
     assert f.store.load_world(f.world.world_id) == before
+
+
+def test_red_issue144_sixteen_denials_cross_unsettled_900s_delivery(tmp_path):
+    """Before #144: action time can bypass a due shipment at 900 seconds."""
+    f = _six_firms(tmp_path / "due-action-red", regeneration=0)
+    shipment, shipping = _make_real_900s_shipment(f)
+    start = f.world.simulation_time
+    engine = SimulationEngine(f.store)
+    for i in range(16):
+        action = ActionProposal(
+            action_id=f"cross-due-{i}", world_id=f.world.world_id,
+            actor_character_id=f.residents[0].character_id, action_type="claim",
+            parameters={"object_id": "not-in-the-real-world"},
+        )
+        step = engine.step(f.world, f.residents[0], action, world_characters=f.residents)
+        assert not step.result.accepted
+    assert shipment.arrives_at == start + timedelta(seconds=900)
+    # Desired invariant: no clock may pass an unprocessed delivery.
+    assert f.world.simulation_time <= shipment.arrives_at
+    assert shipping.get_shipment(shipment.shipment_id).received_stack_id is not None
