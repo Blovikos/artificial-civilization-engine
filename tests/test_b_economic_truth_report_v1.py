@@ -223,6 +223,53 @@ def test_work_payroll_requires_signed_matching_action(completed_world, tmp_path,
         c.close()
 
 
+
+@pytest.mark.parametrize("tamper", [
+    "purchase_json_stack", "immutable_buy_receipt", "signed_buy_intent",
+    "purchase_ledger", "owner_bundle", "delivered_owner",
+])
+def test_paid_b_purchase_original_receipt_and_stock_fail_closed(
+    completed_world, tmp_path, tamper
+):
+    c, wid, witness = _copy(tmp_path, completed_world)
+    try:
+        if tamper == "purchase_json_stack":
+            r = c.execute("SELECT purchase_id,purchase_json FROM enterprise_purchases").fetchone()
+            p = json.loads(r["purchase_json"])
+            p["received_stack_id"] = "unpaid-foreign-stack"
+            c.execute("UPDATE enterprise_purchases SET purchase_json=? WHERE purchase_id=?",
+                      (json.dumps(p), r["purchase_id"]))
+        elif tamper == "immutable_buy_receipt":
+            r = c.execute(
+                "SELECT action_id,receipt_json FROM economy_b_purchase_receipts_v1").fetchone()
+            doc = json.loads(r["receipt_json"])
+            doc["received_stack_id"] = "forged"
+            c.execute("UPDATE economy_b_purchase_receipts_v1 SET receipt_json=? WHERE action_id=?",
+                      (json.dumps(doc), r["action_id"]))
+        elif tamper == "signed_buy_intent":
+            c.execute("UPDATE economy_b_purchase_intents_v1 SET started_at='1990-01-01T00:00:00+00:00'")
+        elif tamper == "purchase_ledger":
+            c.execute("""DELETE FROM economic_ledger_entries WHERE transaction_id=(
+                SELECT transaction_id FROM economic_transactions
+                WHERE json_extract(transaction_json,'$.kind')='enterprise_sale' LIMIT 1)""")
+        elif tamper == "owner_bundle":
+            r = c.execute("""SELECT action_id,receipt_json FROM
+                core_activity_livelihood_receipts_v1 WHERE
+                json_extract(receipt_json,'$.kind')='buy'""").fetchone()
+            doc = json.loads(r["receipt_json"])
+            doc["economy"]["amount_minor"] += 1
+            c.execute("UPDATE core_activity_livelihood_receipts_v1 SET receipt_json=? WHERE action_id=?",
+                      (json.dumps(doc), r["action_id"]))
+        else:
+            c.execute("""UPDATE resource_stacks SET owner_character_id='outsider'
+                WHERE stack_id=(SELECT json_extract(receipt_json,'$.received_stack_id')
+                FROM economy_b_purchase_receipts_v1 LIMIT 1)""")
+        with pytest.raises(BEconomicReportUnverified):
+            _assemble(c, wid, witness, SHA, SCENARIO)
+    finally:
+        c.close()
+
+
 def test_no_rebranding_legacy_or_rc3_and_no_unsupported_90d(completed_world, tmp_path):
     c, wid, witness = _copy(tmp_path, completed_world)
     try:
