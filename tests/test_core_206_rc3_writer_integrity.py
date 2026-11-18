@@ -82,6 +82,10 @@ def test_pre206_explicit_enrollment_migrates_without_forging_day_history(tmp_pat
 
 def test_failure_between_enrollment_and_durable_claim_rolls_back_both(tmp_path):
     fixture = _six_firms(tmp_path / "enrollment-fault", h=6, fee=0)
+    # The real dispatcher installs the immutable slot plan before enrolling.
+    from app.experiments.v3_economic_slots import EconomicSlots
+    from app.simulation.engine import SimulationEngine
+    EconomicSlots(fixture, SimulationEngine(fixture.store))
     world_id = fixture.world.world_id
     with fixture.store._connect() as c:
         c.execute("""CREATE TRIGGER deny_rc3_obligation BEFORE INSERT
