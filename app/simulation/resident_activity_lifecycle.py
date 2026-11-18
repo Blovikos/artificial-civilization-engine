@@ -367,6 +367,69 @@ class ResidentActivityLifecycleV1:
                         WHERE world_id=? LIMIT 1""",(world.world_id,)).fetchone():
                         raise ActivityBlocked("Fixture cannot reopen signed production world.")
 
+    def upgrade_paid_b_to_livelihood(self, world: WorldState,
+                                      people: list[CharacterState]) -> dict:
+        """One-writer explicit no-active-action migration from signed paid B.
+
+        No new resources, time, actor body, money or domain law is created here.
+        This does NOT work on RC3, fixture or physical-only worlds.
+        """
+        if self.fixture_mode:
+            raise ActivityBlocked("Fixture adapter cannot migrate a signed world.")
+        from app.simulation.resident_activity_biology_v1 import BiologyPhysicalTimeAdapterV1
+        from app.simulation.resident_activity_economy_v1 import (
+            BiologyEconomyCompletionV1, BiologyEconomyResourcesV1, EconomyDueV1,
+        )
+        from app.simulation.resident_livelihood_binding_v1 import (
+            BiologyLivelihoodCompletionV1, BiologyLivelihoodResourcesV1,
+        )
+        if (type(self.physical) is not BiologyPhysicalTimeAdapterV1
+                or type(self.due) is not EconomyDueV1
+                or type(self.resources) is not BiologyLivelihoodResourcesV1
+                or type(self.completion) is not BiologyLivelihoodCompletionV1
+                or world.properties.get("core_resident_livelihood_dispatcher_v1") is not None
+                or world.properties.get(RESOURCE_PROPERTY) != "core.biology_economy_resources.v1"):
+            raise ActivityBlocked("Requires exact existing paid-B-to-livelihood migration.")
+        old = ResidentActivityLifecycleV1(
+            self.store, BiologyEconomyResourcesV1(), self.physical,
+            self.due, BiologyEconomyCompletionV1(self.store))
+        upgraded = world.model_copy(deep=True)
+        upgraded.properties["core_resident_livelihood_dispatcher_v1"] = 1
+        upgraded.properties[RESOURCE_PROPERTY] = self.resources.contract_version
+        upgraded.properties["biology_owned_food_contract"] = "biology.owned_food_eat.v1"
+        old_hash = sha256(world.model_dump_json().encode()).hexdigest()
+        new_hash = sha256(upgraded.model_dump_json().encode()).hexdigest()
+        self._gate(upgraded)
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            old._cas(c, world, people)
+            if c.execute("""SELECT 1 FROM core_activity_actions_v1
+                WHERE world_id=? AND status='active' LIMIT 1""",
+                (world.world_id,)).fetchone():
+                raise ActivityBlocked("Drain the previous B writer before version migration.")
+            due = self.due.next_due_at(c,world)
+            if due is not None and due <= world.simulation_time:
+                raise ActivityBlocked("Settle signed obligations before migration.")
+            # The caller cannot introduce new world objects, stock or bodies;
+            # only these exact three signed enrollment properties change.
+            self._install_livelihood_schema(c)
+            self.completion.install_schema(c,upgraded)
+            self.physical.validate_carries(c,upgraded,people)
+            self.store._upsert_world(c,upgraded)
+            c.execute("""INSERT INTO core_activity_livelihood_enrollments_v1
+                (world_id,version,origin,from_resource,to_resource,at_utc,
+                 old_world_sha256,new_world_sha256)
+                VALUES(?,1,'signed_paid_b',?,?,?,?,?)""",
+                (world.world_id,old.resources.contract_version,
+                 self.resources.contract_version,world.simulation_time.isoformat(),
+                 old_hash,new_hash))
+            self._fault("after_livelihood_migration_sql")
+        world.properties = upgraded.properties
+        return {"version":1,"world_id":world.world_id,
+                "origin":"signed_paid_b","at_utc":world.simulation_time.isoformat(),
+                "old_world_sha256":old_hash,"new_world_sha256":new_hash,
+                "world_clock_seconds":0,"material_delta":0,"body_delta":0}
+
     def _cas(self, c: sqlite3.Connection, world: WorldState,
              people: list[CharacterState]) -> dict[str, CharacterState]:
         self._gate(world)
