@@ -200,3 +200,6 @@ CI matrices before an experimental go decision. Details in
   Research v3 still **HOLD / NO-RUN**: domain-approved real day coverage,
   all-resident physiology invariance across H6/H12, and matched fee-arm causal
   evidence remain dependencies; do not synthesize 30 virtual days.
+
+
+- **#137 approved option A — Core implementation candidate (2026-11-18).** Versioned, additive opt-in idle-world transaction and SQLite receipts; max 3600s clipped at due event/UTC midnight/end, 12 ordinary bodies once, rollback and replay tests. Before adopting in Research v3, Biology #130 must approve ordinary physiology and no double-charge; Economist #131/#138/#140 must provide complete in-transaction event ordering and settlement; Research #134, Lead #128 and independent QA #132 must validate integration and final-SHA CI. A fixture-only 30-day elapsed-clock test is not approval for the real economy or 80 worlds.
