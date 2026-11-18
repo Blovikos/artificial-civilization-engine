@@ -77,7 +77,7 @@ def install_cash_claim_guards(c: sqlite3.Connection) -> None:
     # freight, payroll, credit, purchases and future owner service paths.
     c.execute("""CREATE TRIGGER IF NOT EXISTS guard_reserved_cash_update_v1
         BEFORE UPDATE ON economic_accounts
-        WHEN NEW.balance_minor <
+        WHEN OLD.allow_overdraft=0 AND NEW.balance_minor <
             COALESCE((SELECT SUM(amount_minor) FROM economic_action_claims_v1
                 WHERE world_id=OLD.world_id AND debit_account_id=OLD.account_id
                   AND state='active'),0)
