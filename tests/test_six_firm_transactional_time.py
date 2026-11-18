@@ -579,3 +579,401 @@ def test_v3_rejects_second_production_advance_without_new_world_time(tmp_path):
             f.world.world_id, 900, f.world.simulation_time, "legacy-second-advance",
         )
     assert prod.get_order(order.order_id).elapsed_seconds == 900
+
+
+
+def _general_production_1800(f):
+    """Fixture-only initial material grant, tracked by the real inventory ledger."""
+    from app.domain.production import ProductionRecipe, ResourceRequirement
+    from app.simulation.economy import EconomicEngine
+    from app.simulation.production import ProductionEngine
+
+    actor = f.residents[0]
+    EconomicEngine(f.store).issue_resource(
+        f.world.world_id, actor.body.location_id,
+        "test-grain", "Test grain", 10, "kg",
+        "explicit issue-147 fixture stock", owner_character_id=actor.character_id,
+    )
+    engine = ProductionEngine(f.store)
+    order = engine.start(
+        f.world.world_id, actor.character_id,
+        ProductionRecipe(
+            recipe_id="issue147-mill", name="Test mill",
+            inputs=[ResourceRequirement(resource_type="test-grain", quantity=10, unit="kg")],
+            output_resource_type="test-flour", output_name="Test flour",
+            output_quantity=8, output_unit="kg", duration_seconds=1800,
+        ), "issue147-production-order",
+    )
+    return engine, order
+
+
+def _production_event(f, event_type, order_id):
+    return [e for e in f.store.list_events(f.world.world_id)
+            if e.event_type == event_type and e.payload.get("order_id") == order_id]
+
+
+def test_issue147_two_real_900s_intervals_produce_once_and_replay_zero(tmp_path):
+    from app.domain.production import ProductionStatus
+    from app.simulation.production import ProductionError
+
+    f = _six_firms(tmp_path / "two-real-900s", regeneration=0)
+    prod, order = _general_production_1800(f)
+    start = f.world.simulation_time
+    before_money = _counts(f.store, f.world.world_id)
+    original_bodies = _bodies(f)
+    stepper = _action_engine(f)
+    a1 = _exercise(f, "real-production-900a", 900)
+    a2 = _exercise(f, "real-production-900b", 900)
+
+    assert stepper.step(f.world, f.residents[0], a1,
+                        world_characters=f.residents).result.accepted
+    assert f.world.simulation_time == start + timedelta(seconds=900)
+    assert prod.get_order(order.order_id).elapsed_seconds == 900
+    assert prod.get_order(order.order_id).status == ProductionStatus.ACTIVE
+    assert len(_production_event(f, EventType.PRODUCTION_PROGRESS_UPDATED, order.order_id)) == 1
+    with f.store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        with pytest.raises(ProductionError, match="trusted Core interval"):
+            prod.advance_world(
+                f.world.world_id, 900, f.world.simulation_time,
+                "forged-same-store-connection", _connection=c,
+            )
+
+    assert stepper.step(f.world, f.residents[0], a2,
+                        world_characters=f.residents).result.accepted
+    assert f.world.simulation_time == start + timedelta(seconds=1800)
+    done = prod.get_order(order.order_id)
+    assert done.status == ProductionStatus.COMPLETED
+    assert done.elapsed_seconds == 1800
+    completed = _production_event(f, EventType.PRODUCTION_COMPLETED, order.order_id)
+    assert len(completed) == 1
+    assert len(_production_event(f, EventType.PRODUCTION_PROGRESS_UPDATED, order.order_id)) == 1
+    output_id = completed[0].payload["output_stack_id"]
+    with f.store._connect() as c:
+        produced = c.execute(
+            "SELECT quantity FROM resource_stacks WHERE stack_id=?", (output_id,)
+        ).fetchone()
+        assert produced is not None and produced["quantity"] == 8
+        assert c.execute(
+            "SELECT COUNT(*) FROM production_reservations WHERE order_id=?",
+            (order.order_id,),
+        ).fetchone()[0] == 0
+        assert c.execute(
+            "SELECT COUNT(*) FROM resource_stacks WHERE world_id=? AND resource_type='test-grain'",
+            (f.world.world_id,),
+        ).fetchone()[0] == 0
+        advance_keys = c.execute(
+            "SELECT idempotency_key FROM production_advances WHERE world_id=? ORDER BY created_at",
+            (f.world.world_id,),
+        ).fetchall()
+        assert len(advance_keys) == 2
+        assert {x["idempotency_key"] for x in advance_keys} == {
+            f"world-interval:action:{a1.action_id}",
+            f"world-interval:action:{a2.action_id}",
+        }
+    assert _counts(f.store, f.world.world_id) == before_money
+    assert _bodies(f) != original_bodies
+
+    # Rehydrate the actual writer and replay both action IDs; no third progress,
+    # no new stock, no tick or body movement even under a new engine instance.
+    store = SQLiteStore(f.store.database_path)
+    world = store.load_world(f.world.world_id)
+    people = [store.load_character(f"resident-{i:03d}") for i in range(12)]
+    hooks = SixFirmTransactionalWorldTime(
+        store, world.world_id, quiet_authorized=lambda: False,
+    )
+    restarted = SimulationEngine(store, v3_domain_time=hooks)
+    clock = (world.simulation_time, world.simulation_tick)
+    bodies = [p.body.model_dump_json() for p in people]
+    for proposal in (a1, a2):
+        assert restarted.step(world, people[0], proposal,
+                              world_characters=people).result.accepted
+    assert (world.simulation_time, world.simulation_tick) == clock
+    assert [p.body.model_dump_json() for p in people] == bodies
+    assert len(_production_event(f, EventType.PRODUCTION_COMPLETED, order.order_id)) == 1
+    assert prod.get_order(order.order_id).elapsed_seconds == 1800
+    with store._connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM resource_stacks WHERE stack_id=?",
+                         (output_id,)).fetchone()[0] == 1
+
+
+def _real_900s_freight_and_loan(f):
+    """Three actual firms, employed driver, funded escrow and accepted credit."""
+    from app.domain.freight import FreightStatus
+    from app.domain.finance import LoanStatus
+    from app.simulation.freight import FreightEngine
+    from app.simulation.finance import EnterpriseFinanceEngine
+
+    seller_job = f.jobs[0]
+    seller_manager = f.store.load_character(seller_job.manager_id)
+    source = seller_manager.body.location_id
+    destination = f.world.locations[source].properties["exits"][0]
+    def resident_location(character_id):
+        return f.store.load_character(character_id).body.location_id
+
+    buyer_job = next(
+        j for j in f.jobs
+        if j.organization_id != seller_job.organization_id
+        and resident_location(j.manager_id) == destination
+    )
+    carrier_job = next(
+        j for j in f.jobs
+        if j.organization_id not in (seller_job.organization_id, buyer_job.organization_id)
+        and resident_location(j.worker_id) == source
+    )
+    seller_manager.known_exits[source] = [destination]
+    f.store.save_character(seller_manager)
+    driver = f.store.load_character(carrier_job.worker_id)
+    driver.known_exits[source] = [destination]
+    if destination not in driver.known_location_ids:
+        driver.known_location_ids.append(destination)
+    f.store.save_character(driver)
+    f.world.properties["shipment_seconds_per_edge"] = 900
+    f.store.save_world(f.world)
+
+    orgs = OrganizationEngine(f.store)
+    stack = next(s for s in orgs.list_resources(seller_job.organization_id, source)
+                 if s.quantity >= 2)
+    now = f.world.simulation_time
+    market = EnterpriseEngine(f.store)
+    freight = FreightEngine(f.store, market)
+    offered = freight.offer(
+        seller_job.organization_id, seller_job.manager_id,
+        buyer_job.organization_id, carrier_job.organization_id,
+        seller_job.facility_id, buyer_job.facility_id,
+        stack.stack_id, 2, 140, 30, [source, destination],
+        now, now + timedelta(seconds=300), now + timedelta(seconds=600),
+        "issue147-real-freight",
+    )
+    funded = freight.accept(offered.agreement_id, buyer_job.manager_id, now)
+    assert funded.status == FreightStatus.FUNDED
+    dispatched = freight.dispatch(offered.agreement_id, driver.character_id, now)
+    assert dispatched.status == FreightStatus.IN_TRANSIT
+    assert dispatched.arrives_at == now + timedelta(seconds=900)
+
+    finance = EnterpriseFinanceEngine(f.store, market)
+    loan = finance.offer(
+        buyer_job.organization_id, buyer_job.manager_id,
+        seller_job.organization_id,
+        100, 120, 40, 900, 3,
+        now + timedelta(seconds=300), now + timedelta(seconds=900),
+        now, "issue147-real-loan",
+    )
+    accepted = finance.accept(loan.loan_id, seller_job.manager_id, now)
+    assert accepted.status == LoanStatus.ACTIVE
+    assert accepted.first_due_at == dispatched.arrives_at
+    f.residents[:] = [
+        f.store.load_character(f"resident-{i:03d}") for i in range(12)
+    ]
+    return (freight, dispatched, finance, accepted,
+            seller_job, buyer_job, carrier_job)
+
+
+def _money_snapshot(store, world_id):
+    with store._connect() as c:
+        balances = {r["account_id"]: r["balance_minor"] for r in c.execute(
+            "SELECT account_id,balance_minor FROM economic_accounts WHERE world_id=?",
+            (world_id,),
+        )}
+        transactions = {r["idempotency_key"] for r in c.execute(
+            "SELECT idempotency_key FROM economic_transactions WHERE world_id=?",
+            (world_id,),
+        )}
+        entries = c.execute(
+            "SELECT transaction_id, SUM(amount_minor) AS net "
+            "FROM economic_ledger_entries WHERE world_id=? GROUP BY transaction_id",
+            (world_id,),
+        ).fetchall()
+        assert all(r["net"] == 0 for r in entries)
+        ledger_count = c.execute(
+            "SELECT COUNT(*) FROM economic_ledger_entries WHERE world_id=?", (world_id,)
+        ).fetchone()[0]
+    return balances, transactions, ledger_count
+
+
+def _boundary_events(f, agreement_id, loan_id):
+    events = f.store.list_events(f.world.world_id)
+    goods = [e for e in events if e.event_type == EventType.FREIGHT_DELIVERED
+             and e.payload.get("agreement_id") == agreement_id]
+    repayment = [e for e in events if e.event_type == EventType.ENTERPRISE_LOAN_REPAID
+                 and e.payload.get("loan_id") == loan_id]
+    return goods, repayment
+
+
+def _assert_one_money_boundary(f, freight, agreement, finance, loan, jobs, before):
+    from app.domain.freight import FreightStatus
+    from app.domain.finance import LoanStatus
+    seller, buyer, carrier = jobs
+    delivered = freight.get(agreement.agreement_id)
+    paid = finance.get(loan.loan_id)
+    assert delivered.status == FreightStatus.DELIVERED
+    assert paid.status == LoanStatus.ACTIVE
+    assert paid.installment_index == 1 and paid.paid_minor == 40
+    assert delivered.received_stack_id is not None
+    received = OrganizationEngine(f.store).list_resources(
+        buyer.organization_id
+    )
+    assert sum(s.quantity for s in received
+               if s.stack_id == delivered.received_stack_id) == 2
+    after = _money_snapshot(f.store, f.world.world_id)
+    assert sum(after[0].values()) == sum(before[0].values())
+    assert after[2] == before[2] + 6  # two freight transfers, one installment
+    assert after[1] - before[1] == {
+        f"freight-goods:{agreement.agreement_id}",
+        f"freight-carrier:{agreement.agreement_id}",
+        f"loan-installment:{loan.loan_id}:0",
+    }
+    with f.store._connect() as c:
+        def treasury(job):
+            return c.execute(
+                "SELECT treasury_account_id FROM organizations WHERE organization_id=?",
+                (job.organization_id,),
+            ).fetchone()["treasury_account_id"]
+        for job, delta in ((seller, 100), (buyer, 40), (carrier, 30)):
+            account = treasury(job)
+            assert after[0][account] - before[0][account] == delta
+    assert after[0][agreement.escrow_account_id] == 0
+    assert before[0][agreement.escrow_account_id] == 170
+    goods, payments = _boundary_events(f, agreement.agreement_id, loan.loan_id)
+    assert len(goods) == len(payments) == 1
+    assert goods[0].payload["receipt_stack_id"] == delivered.received_stack_id
+    return after, (goods[0].event_id, payments[0].event_id)
+
+
+def test_issue147_freight_escrow_and_loan_installment_exact_900_action_restart(tmp_path):
+    f = _six_firms(tmp_path / "money-tie", regeneration=0)
+    freight, agreement, finance, loan, seller, buyer, carrier = _real_900s_freight_and_loan(f)
+    before = _money_snapshot(f.store, f.world.world_id)
+    old_bodies = _bodies(f)
+    start = f.world.simulation_time
+    action = _exercise(f, "money-boundary-action", 900)
+    assert _action_engine(f).step(
+        f.world, f.residents[0], action, world_characters=f.residents,
+    ).result.accepted
+    assert f.world.simulation_time == start + timedelta(seconds=900)
+    after, event_ids = _assert_one_money_boundary(
+        f, freight, agreement, finance, loan, (seller, buyer, carrier), before,
+    )
+    assert _bodies(f) != old_bodies
+    with f.store._connect() as c:
+        row = c.execute(
+            "SELECT domain_receipts_json FROM core_action_time_settlements_v1 WHERE action_id=?",
+            (action.action_id,),
+        ).fetchone()
+        assert set(json.loads(row["domain_receipts_json"])) == {
+            f"world-event:{i}" for i in event_ids
+        }
+
+    reopened = SQLiteStore(f.store.database_path)
+    world = reopened.load_world(f.world.world_id)
+    people = [reopened.load_character(f"resident-{i:03d}") for i in range(12)]
+    hooks = SixFirmTransactionalWorldTime(
+        reopened, world.world_id, quiet_authorized=lambda: False,
+    )
+    reader = SimulationEngine(reopened, v3_domain_time=hooks)
+    snapshot = (world.simulation_time, world.simulation_tick,
+                [p.body.model_dump_json() for p in people])
+    assert reader.step(world, people[0], action, world_characters=people).result.accepted
+    assert snapshot == (world.simulation_time, world.simulation_tick,
+                        [p.body.model_dump_json() for p in people])
+    assert _money_snapshot(reopened, world.world_id) == after
+    runner = WorldSimulationScheduler(
+        reader, quiet_interval_engine=CoreWorldIntervalEngine(reader, hooks),
+    )
+    assert runner.run_due_events(world, people) is None
+    assert _money_snapshot(reopened, world.world_id) == after
+    assert tuple(len(x) for x in _boundary_events(
+        f, agreement.agreement_id, loan.loan_id,
+    )) == (1, 1)
+
+
+def test_issue147_freight_and_loan_action_boundary_sql_fault_rolls_back(tmp_path, monkeypatch):
+    f = _six_firms(tmp_path / "money-rollback", regeneration=0)
+    freight, agreement, finance, loan, seller, buyer, carrier = _real_900s_freight_and_loan(f)
+    before = _money_snapshot(f.store, f.world.world_id)
+    world_json = f.store.load_world(f.world.world_id).model_dump_json()
+    bodies = _bodies(f)
+    events = len(f.store.list_events(f.world.world_id))
+    hooks = SixFirmTransactionalWorldTime(
+        f.store, f.world.world_id, quiet_authorized=lambda: False,
+    )
+    original = hooks.finance.advance_world
+    action = _exercise(f, "money-rollback-exercise", 900)
+
+    def fault(*args, **kwargs):
+        results = original(*args, **kwargs)
+        assert len(results) == 1 and results[0].paid_minor == 40
+        raise sqlite3.OperationalError("after freight-and-loan settlement")
+
+    monkeypatch.setattr(hooks.finance, "advance_world", fault)
+    with pytest.raises(sqlite3.OperationalError, match="after freight-and-loan"):
+        _action_engine(f, hooks=hooks).step(
+            f.world, f.residents[0], action, world_characters=f.residents,
+        )
+    assert f.store.load_world(f.world.world_id).model_dump_json() == world_json
+    assert _bodies(f) == bodies and f.world.simulation_tick == 0
+    assert len(f.store.list_events(f.world.world_id)) == events
+    assert _money_snapshot(f.store, f.world.world_id) == before
+    assert freight.get(agreement.agreement_id).received_stack_id is None
+    assert finance.get(loan.loan_id).installment_index == 0
+    assert f.store.get_action_result(action.action_id) is None
+    with f.store._connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM core_action_time_settlements_v1").fetchone()[0] == 0
+    monkeypatch.setattr(hooks.finance, "advance_world", original)
+    assert _action_engine(f, hooks=hooks).step(
+        f.world, f.residents[0], action, world_characters=f.residents,
+    ).result.accepted
+    _assert_one_money_boundary(
+        f, freight, agreement, finance, loan, (seller, buyer, carrier), before,
+    )
+
+
+def test_issue147_freight_and_loan_due_head_recovery_zero_seconds(tmp_path, monkeypatch):
+    f = _six_firms(tmp_path / "money-due-head", regeneration=0)
+    freight, agreement, finance, loan, seller, buyer, carrier = _real_900s_freight_and_loan(f)
+    # Older persisted head with due economic obligations but no due receipts:
+    # reconciliation is a zero-second Core drain, never a fabricated action.
+    f.world.simulation_time = agreement.arrives_at
+    f.world.simulation_tick += 1
+    f.store.save_world(f.world)
+    before_world = f.store.load_world(f.world.world_id).model_dump_json()
+    before_bodies = _bodies(f)
+    before = _money_snapshot(f.store, f.world.world_id)
+    reopened = SQLiteStore(f.store.database_path)
+    world = reopened.load_world(f.world.world_id)
+    people = [reopened.load_character(f"resident-{i:03d}") for i in range(12)]
+    hooks = SixFirmTransactionalWorldTime(
+        reopened, world.world_id, quiet_authorized=lambda: False,
+    )
+    runner = WorldSimulationScheduler(
+        SimulationEngine(reopened),
+        quiet_interval_engine=CoreWorldIntervalEngine(SimulationEngine(reopened), hooks),
+    )
+    original = hooks.finance.advance_world
+
+    def fault(*args, **kwargs):
+        assert len(original(*args, **kwargs)) == 1
+        raise sqlite3.OperationalError("due-head after loan SQL")
+
+    monkeypatch.setattr(hooks.finance, "advance_world", fault)
+    with pytest.raises(sqlite3.OperationalError, match="due-head after loan"):
+        runner.run_due_events(world, people)
+    assert reopened.load_world(world.world_id).model_dump_json() == before_world
+    assert _bodies(f) == before_bodies
+    assert _money_snapshot(reopened, world.world_id) == before
+    assert freight.get(agreement.agreement_id).received_stack_id is None
+    assert finance.get(loan.loan_id).installment_index == 0
+    with reopened._connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM core_world_due_drains_v1").fetchone()[0] == 0
+
+    monkeypatch.setattr(hooks.finance, "advance_world", original)
+    receipt = runner.run_due_events(world, people)
+    assert receipt.head_utc == agreement.arrives_at.isoformat()
+    after, ids = _assert_one_money_boundary(
+        f, freight, agreement, finance, loan, (seller, buyer, carrier), before,
+    )
+    assert set(receipt.domain_receipt_ids) == {f"world-event:{i}" for i in ids}
+    assert runner.run_due_events(world, people) == receipt
+    assert _money_snapshot(reopened, world.world_id) == after
+    assert reopened.load_world(world.world_id).model_dump_json() == before_world
+    assert _bodies(f) == before_bodies
