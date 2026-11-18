@@ -966,3 +966,20 @@ Historical QA #117 negative tests remain unchanged.
 pre-registration, independently matched P0/P20 and H6/H12/R0/R6 arms across
 seeds/fatigue, privacy and intermediate physiology evidence remain separate
 scientific requirements. No paid LLM use or 80-world launch is authorized.
+
+
+### 2026-11-18 — Core #178 staged B lifecycle (branch-only; unmerged)
+
+Verified starting `main@dc132c3285b065a96fc47d2e2625f143c475aac5`.
+After Lead #175 direction [#178 comment 6973415909](https://github.com/Blovikos/artificial-civilization-engine/issues/178#issuecomment-6973415909),
+Core opened experimental opt-in lifecycle implementation in
+`core/178-activity-lifecycle-v1`: durable start/occupancy and resource claims,
+single-authority boundary settlement with 12-body CAS, deterministic event and
+receipt replay, cancellation/terminal phase, SQL failure injection and exact
+midnight day rows. Current status **INTEGRATION BLOCKED, NOT RELEASED**:
+Biology #181 physical split invariance and Economist same-head wage/loan,
+manager-pay reservations and transaction hooks unsigned; real body progress,
+physical/finance completion and prospective RC3 study disabled. Legacy
+`WorldSimulationScheduler` unchanged. See
+`docs/specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md` for explicit
+limitations and required QA/CI before Lead may merge.
