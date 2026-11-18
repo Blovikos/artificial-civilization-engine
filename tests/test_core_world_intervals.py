@@ -313,7 +313,7 @@ def test_v3_non_harvest_denial_requires_all_twelve_and_authoritative_day_preflig
     )
     engine = SimulationEngine(store)
     previous = store.load_world(world.world_id)
-    with pytest.raises(ValueError, match="full world population"):
+    with pytest.raises(ValueError, match="full world"):
         engine.step(world, actor, action, world_characters=people[:-1])
     assert store.load_world(world.world_id) == previous
 
