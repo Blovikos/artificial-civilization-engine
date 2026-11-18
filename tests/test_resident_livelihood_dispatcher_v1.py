@@ -29,35 +29,21 @@ from app.simulation.resident_livelihood_dispatcher_v1 import (
 from test_core_economy_integration_v1 import funded_world
 
 
-def upgraded(tmp_path, *, fault=None, resources=True):
-    data = funded_world(tmp_path,capital=100)
+def upgraded(tmp_path, *, fault=None, resources=True, capital=100):
+    data = funded_world(tmp_path,capital=capital)
     (store,world,people,_,econ,orgs,org,_,contract,order,
      worker_wallet,manager_wallet,_,_) = data
+    # From an ALREADY signed old paid-B world. Never standalone-save a
+    # registered B world or invent opening water/food during migration.
     worker=people[1]
-    if resources:
-        loc=worker.body.location_id
-        world.objects["b-public-water"] = WorldObject(
-            object_id="b-public-water",name="Finite public water",location_id=loc,
-            properties={"consumable_type":"water","water_quantity_ml":500,
-                "water_capacity_ml":500,"water_portion_ml":250,
-                "water_duration_seconds":60,"water_thirst_relief":0.2,
-                "water_origin_receipt":"fixture-opening-500ml",
-                "water_access_policy":"public"})
-        world.objects["b-public-bed"] = WorldObject(
-            object_id="b-public-bed",name="Public real rest asset",location_id=loc,
-            properties={"sleep_asset_type":"bed","sleep_access_policy":"public",
-                        "sleep_capacity_slots":12})
-    world.properties.update({
-        "core_resident_livelihood_dispatcher_v1":1,
-        "biology_owned_food_contract":"biology.owned_food_eat.v1",
-        RESOURCE_PROPERTY:"core.biology_livelihood_resources.v1",
-    })
-    store.save_world(world)
     physics=BiologyPhysicalTimeAdapterV1()
     assert world.properties[PHYSICAL_PROPERTY]==physics.contract_version
     core=ResidentActivityLifecycleV1(
         store,BiologyLivelihoodResourcesV1(),physics,EconomyDueV1(store),
         BiologyLivelihoodCompletionV1(store,manager_fee_minor=100),fault=fault)
+    migrated=core.upgrade_paid_b_to_livelihood(world,people)
+    assert migrated["origin"]=="signed_paid_b"
+    assert migrated["world_clock_seconds"]==0
     core.install_schema(world)
     return data,core,ResidentLivelihoodDispatcherV1(core)
 
@@ -284,3 +270,159 @@ def test_bounded_two_virtual_day_12_body_clock_and_day_evidence(tmp_path):
         "physical_person_seconds":172900*12,"unique_residents":12,
         "calendar_day_boundaries":2,"completed_paid_work":1,
         "scientific_survival_claim":False},sort_keys=True))
+
+
+
+def test_genuine_renewable_to_paid_work_to_bought_and_eaten_flour(tmp_path):
+    """Bounded full material/wage/food chain; no fictitious supply at buy/eat."""
+    from app.domain.models import PhysicalConditionState
+    from app.domain.production import ProductionRecipe, ResourceRequirement
+    from app.simulation.harvest_compensation import HarvestCompensationEngine
+    from app.simulation.renewable_resources import RenewableResourceEngine
+
+    data,core,dispatcher=upgraded(tmp_path,capital=500)
+    (store,world,people,_,econ,orgs,org,_,contract,first_order,
+     wallet,_,_,_)=data
+    manager,worker=people[:2]
+    loc=worker.body.location_id
+
+    # Explicit world-fixture pre-enrollment physical setup from the already
+    # accepted Biology timed-harvest test. Fix carry in this same trusted
+    # setup transaction, not via policy or a synthetic completed action.
+    worker.body.weight_kg=70.0
+    worker.body.physical_condition=PhysicalConditionState(
+        skeletal_muscle_mass_kg=25.0,fat_mass_kg=15.0,
+        strength_capacity=0.5,endurance_capacity=0.5)
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        store._upsert_character(c,worker)
+        core.physical.rebind_carry(c,world,worker)
+
+    # Biology #97 approved fixture assumptions, not a new Core coefficient.
+    world.properties["timed_harvest_epoch_utc_v1"]=world.simulation_time.replace(
+        hour=0,minute=0,second=0,microsecond=0).isoformat()
+    world.properties["timed_harvest_physics_v1"]={"grain|kg":{
+        "seconds_per_unit":900,"max_duration_seconds":14400,
+        "labor_intensity":0.5,"minimum_health":0.3,"minimum_energy":0.1,
+        "maximum_hunger":0.9,"maximum_thirst":0.9,
+        "maximum_acute_fatigue":0.9}}
+    store.save_world(world)
+    natural=RenewableResourceEngine(store)
+    source=natural.create_source(world.world_id,loc,"grain","kg",5,5,2)
+    natural.advance_day(source.source_id,0,world.simulation_time)
+    assert natural.audit_source(source.source_id)["closing_quantity"]==5
+
+    # An independent real existing order is completed and paid before
+    # new harvested material is available to the later flour batch.
+    dispatcher.invite(world,people,worker.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
+    first=core.advance_to_next_boundary(
+        boundary(world,"source-chain-first-order",1000),world,people)
+    assert first["elapsed_seconds"]==100
+    assert econ.get_account(wallet.account_id).balance_minor==100
+
+    service=HarvestCompensationEngine(store)
+    agreement=service.offer(
+        organization_id=org.organization_id,source_id=source.source_id,
+        facility_id=first_order.facility_id,
+        manager_id=manager.character_id,worker_id=worker.character_id,
+        employment_contract_id=contract.contract_id,fee_minor=20,
+        occurred_at=world.simulation_time)
+    service.accept(agreement.agreement_id,worker.character_id,
+                   world.simulation_time)
+    observed=dispatcher.observe(world,people,worker.character_id)
+    assert any(o.kind=="harvest" and o.handle==source.source_id
+               for o in observed.opportunities)
+    harvest=dispatcher.invite(world,people,worker.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("harvest",)))
+    assert harvest["status"]=="active"
+    half=boundary(world,"source-chain-harvest-450",450)
+    midpoint=core.advance_to_next_boundary(half,world,people)
+    assert midpoint["elapsed_seconds"]==450
+    assert midpoint["completion_receipt_ids"]==[]
+
+    # Actual crash/reopen/continue during an occupied extraction.
+    reopened=SQLiteStore(store.database_path)
+    w=reopened.load_world(world.world_id)
+    residents=[reopened.load_character(p.character_id) for p in people]
+    restarted=ResidentActivityLifecycleV1(
+        reopened,BiologyLivelihoodResourcesV1(),BiologyPhysicalTimeAdapterV1(),
+        EconomyDueV1(reopened),BiologyLivelihoodCompletionV1(
+            reopened,manager_fee_minor=100))
+    restarted.install_schema(w)
+    dispatcher=ResidentLivelihoodDispatcherV1(restarted)
+    second=restarted.advance_to_next_boundary(
+        boundary(w,"source-chain-harvest-finish",1000),w,residents)
+    assert second["elapsed_seconds"]==450
+    assert len(second["physical_receipt_ids"])==12
+    assert "economy:b-harvest:"+harvest["action_id"] in second["completion_receipt_ids"]
+    assert restarted.advance_to_next_boundary(half,w,residents)==midpoint
+    assert natural.audit_source(source.source_id)["closing_quantity"]==4
+    assert econ.get_account(wallet.account_id).balance_minor==120
+
+    # The only new grain is the one audited finite extraction. Manufacture
+    # its one flour unit under an actual second contract-backed paid shift.
+    recipe=ProductionRecipe(
+        recipe_id="harvest-grain-flour-1u",name="Real source flour",
+        inputs=[ResourceRequirement(resource_type="grain",quantity=1,unit="kg")],
+        output_resource_type="flour",output_name="Purchased food",
+        output_quantity=1,output_unit="units",duration_seconds=100,
+        required_facility_type="mill")
+    second_order=orgs.start_production(
+        org.organization_id,manager.character_id,first_order.facility_id,
+        recipe,required_labor_seconds=100,
+        idempotency_key="source-chain-production",occurred_at=w.simulation_time)
+    shift=dispatcher.invite(w,residents,worker.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
+    assert shift["status"]=="active"
+    manufactured=restarted.advance_to_next_boundary(
+        boundary(w,"source-chain-mill",1000),w,residents)
+    assert manufactured["elapsed_seconds"]==100
+    assert econ.get_account(wallet.account_id).balance_minor==220
+    food=[s for s in orgs.list_resources(org.organization_id)
+          if s.resource_type=="flour" and s.unit=="units"]
+    assert len(food)==1 and food[0].quantity==1
+
+    offer=EnterpriseEngine(store).post_offer(
+        org.organization_id,manager.character_id,food[0].stack_id,
+        1,10,w.simulation_time,idempotency_key="source-chain-public-food")
+    bought=dispatcher.invite(w,residents,worker.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("buy",)))
+    sold=restarted.advance_to_next_boundary(
+        boundary(w,"source-chain-sale",1000),w,residents)
+    assert sold["elapsed_seconds"]==300
+    assert bought["status"]=="active"
+    assert econ.get_account(wallet.account_id).balance_minor==210
+
+    # Time-to-hunger uses Biology's original rate, not a modified threshold.
+    for i in range(2):
+        restarted.advance_to_next_boundary(
+            boundary(w,"source-chain-passive-"+str(i),8*3600),w,residents)
+    assert residents[1].body.hunger>=0.4
+    before=resident_before=residents[1].body.hunger
+    eaten=dispatcher.invite(w,residents,worker.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("eat",)))
+    last=restarted.advance_to_next_boundary(
+        boundary(w,"source-chain-eaten",3600),w,residents)
+    assert last["elapsed_seconds"]==1800
+    assert residents[1].body.hunger<before
+    assert len(last["physical_receipt_ids"])==12
+    assert all(reopened.load_character(p.character_id)==p for p in residents)
+    assert natural.audit_source(source.source_id)["harvested_quantity"]==1
+    with reopened._connect() as c:
+        counts={t:c.execute("SELECT COUNT(*) FROM "+t).fetchone()[0] for t in (
+            "renewable_harvests","economy_b_harvest_receipts_v1",
+            "work_records","enterprise_purchases","economy_b_eat_debits_v1")}
+        assert counts=={"renewable_harvests":1,
+            "economy_b_harvest_receipts_v1":1,
+            "work_records":2,"enterprise_purchases":1,
+            "economy_b_eat_debits_v1":1}
+        ledger=c.execute("""SELECT SUM(amount_minor) FROM economic_ledger_entries
+            WHERE world_id=?""",(w.world_id,)).fetchone()[0]
+        assert ledger==0
+        assert c.execute("SELECT COUNT(*) FROM core_activity_physical_receipts_v1"
+                         ).fetchone()[0]%12==0
+    print(json.dumps({"scope":"engineering","source_harvest_units":1,
+         "real_paid_work_records":2,"public_paid_food_purchases":1,
+         "owned_food_debits":1,"all_twelve_bodies":True,
+         "research_or_survival_claim":False},sort_keys=True))
