@@ -226,6 +226,22 @@ class ResidentActivityLifecycleV1:
                 or not V3_START_UTC <= world.simulation_time <= V3_END_UTC):
             raise ActivityBlocked("Unknown/unconfigured opt-in lifecycle or clock contract.")
 
+    @staticmethod
+    def _assert_no_rc3(c: sqlite3.Connection, world_id: str) -> None:
+        """Protect admission, boundary and replay under their BEGIN IMMEDIATE."""
+        for table in (
+            "core_v3_day_evidence_enrollment_v1",
+            "core_v3_day_evidence_obligation_v1",
+            "core_v3_day_boundaries_v1",
+        ):
+            if c.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (table,),
+            ).fetchone() is not None and c.execute(
+                f"SELECT 1 FROM {table} WHERE world_id=? LIMIT 1", (world_id,),
+            ).fetchone() is not None:
+                raise ActivityBlocked("RC3 enrolled world excludes B lifecycle writer.")
+
     def install_schema(self, world: WorldState) -> None:
         """An explicit opt-in migration; no legacy state or tables are rewritten."""
         self._gate(world)
@@ -235,17 +251,9 @@ class ResidentActivityLifecycleV1:
                             (world.world_id,)).fetchone()
             if row is None or row["state_json"] != world.model_dump_json():
                 raise ActivityBlocked("Cannot install on absent/stale world.")
-            # Exclusive with the serial StudyDispatcher evidence writer.
-            # Both registrations serialize under BEGIN IMMEDIATE.
-            v3_marker = c.execute("""
-                SELECT 1 FROM sqlite_master WHERE type='table'
-                AND name='core_v3_day_evidence_enrollment_v1'
-            """).fetchone()
-            if v3_marker is not None and c.execute(
-                "SELECT 1 FROM core_v3_day_evidence_enrollment_v1 WHERE world_id=?",
-                (world.world_id,),
-            ).fetchone() is not None:
-                raise ActivityBlocked("RC3 enrolled world cannot install B lifecycle.")
+            # Exclusive with the serial RC3 writer, including durable proof
+            # if its editable enrollment row has been lost or corrupted.
+            self._assert_no_rc3(c, world.world_id)
             c.execute("""CREATE TABLE IF NOT EXISTS core_activity_schema_v1(
                 world_id TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK(version=1))""")
             c.execute("""CREATE TABLE IF NOT EXISTS core_activity_actions_v1(
@@ -300,6 +308,7 @@ class ResidentActivityLifecycleV1:
     def _cas(self, c: sqlite3.Connection, world: WorldState,
              people: list[CharacterState]) -> dict[str, CharacterState]:
         self._gate(world)
+        self._assert_no_rc3(c, world.world_id)
         if (len(people) != 12
                 or {p.character_id for p in people} != V3_RESIDENTS
                 or any(p.world_id != world.world_id for p in people)):
@@ -367,6 +376,7 @@ class ResidentActivityLifecycleV1:
         identity = _start_fingerprint(req)
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
+            self._assert_no_rc3(c, world.world_id)
             prior = c.execute(
                 "SELECT fingerprint,start_receipt FROM core_activity_actions_v1 WHERE action_id=?",
                 (req.action_id,),
@@ -452,6 +462,7 @@ class ResidentActivityLifecycleV1:
             raise ActivityBlocked("Biology #181 partition-stable physics not yet approved.")
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
+            self._assert_no_rc3(c, world.world_id)
             prior = c.execute("""SELECT fingerprint,receipt_json FROM core_activity_boundaries_v1
                 WHERE world_id=? AND boundary_id=?""",
                 (req.world_id,req.boundary_id)).fetchone()
@@ -647,6 +658,7 @@ class ResidentActivityLifecycleV1:
                                                 self.completion is not None else None)})
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
+            self._assert_no_rc3(c, world.world_id)
             action = c.execute("SELECT * FROM core_activity_actions_v1 WHERE action_id=?",
                                (req.action_id,)).fetchone()
             if action is None or action["world_id"] != req.world_id:
