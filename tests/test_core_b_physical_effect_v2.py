@@ -39,8 +39,11 @@ def advance(core, world, people, seconds, prefix="effect"):
 
 
 def _fixture(tmp_path, *, days=90, fault=None):
-    return open_b_livelihood_world_v1(
+    store, world, people, core = open_b_livelihood_world_v1(
         tmp_path / f"effect{days}.sqlite", days=days, seed=77, fault=fault)
+    if days == 30:
+        enroll_b_physical_effect_v2(core, world, people)
+    return store, world, people, core
 
 
 @pytest.mark.parametrize("days", [30, 90])
