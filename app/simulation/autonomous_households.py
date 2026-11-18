@@ -44,15 +44,20 @@ class HouseholdProvider(Protocol):
 
 class NeedsBasedHouseholdProvider:
     """Simple individual food choice: hunger, owned food, affordable local offers."""
+
+    def __init__(self, offer_order=None):
+        self.offer_order = offer_order
+
     def decide(self,request: HouseholdRequest) -> HouseholdChoice:
         if request.hunger<0.4:
             return HouseholdChoice(action="no_action",reason="Not hungry.")
         if request.owned_paid_flour>0:
             return HouseholdChoice(action="eat",reason="Eat personally purchased food.")
-        affordable=sorted((o for o in request.offers
+        eligible=[o for o in request.offers
             if o.resource_type=="flour" and o.unit=="units"
-            and o.remaining_quantity>0 and o.unit_price_minor<=request.wallet_minor),
-            key=lambda o:(o.unit_price_minor,o.offer_id))
+            and o.remaining_quantity>0 and o.unit_price_minor<=request.wallet_minor]
+        affordable=(self.offer_order(eligible) if self.offer_order is not None
+                    else sorted(eligible,key=lambda o:(o.unit_price_minor,o.offer_id)))
         if affordable:
             return HouseholdChoice(action="buy",offer_id=affordable[0].offer_id,
                 reason="Choose affordable local food.")
@@ -67,13 +72,15 @@ class FoodReservePlanningProvider:
     There is at most one real market purchase per local daily opportunity.
     """
 
-    def __init__(self, reserve_days: int = 2, minimum_cash_minor: int = 0):
+    def __init__(self, reserve_days: int = 2, minimum_cash_minor: int = 0,
+                 *, offer_order=None):
         if type(reserve_days) is not int or not 1 <= reserve_days <= 3:
             raise ValueError("Food reserve days must be an integer from 1 to 3.")
         if type(minimum_cash_minor) is not int or minimum_cash_minor < 0:
             raise ValueError("Protected household cash must be nonnegative.")
         self.reserve_days = reserve_days
         self.minimum_cash_minor = minimum_cash_minor
+        self.offer_order = offer_order
 
     def decide(self, request: HouseholdRequest) -> HouseholdChoice:
         # Real meals are always a separate private decision. A shopping
@@ -85,13 +92,13 @@ class FoodReservePlanningProvider:
 
         if request.owned_paid_flour >= self.reserve_days:
             return HouseholdChoice(action="no_action", reason="Personal food reserve is full.")
-        offers=sorted((
-            offer for offer in request.offers
+        eligible=[offer for offer in request.offers
             if offer.resource_type=="flour" and offer.unit=="units"
             and offer.location_id==request.location_id
             and offer.remaining_quantity>0
-            and offer.unit_price_minor+self.minimum_cash_minor<=request.wallet_minor
-        ),key=lambda offer:(offer.unit_price_minor,offer.offer_id))
+            and offer.unit_price_minor+self.minimum_cash_minor<=request.wallet_minor]
+        offers=(self.offer_order(eligible) if self.offer_order is not None
+                else sorted(eligible,key=lambda offer:(offer.unit_price_minor,offer.offer_id)))
         if not offers:
             return HouseholdChoice(action="no_action",
                 reason="No affordable local food after protecting own money.")
@@ -101,17 +108,19 @@ class FoodReservePlanningProvider:
 
 class AutonomousHouseholdScheduler:
     def __init__(self,store: SQLiteStore,provider: HouseholdProvider | None=None, *,
-                 food_access_experience: FoodAccessExperience | None = None):
+                 food_access_experience: FoodAccessExperience | None = None,
+                 offer_order=None):
         if food_access_experience is not None and provider is not None:
             raise ValueError("Food access experience requires the default household policy.")
         self.food_access_experience = food_access_experience
         self.experience_reserve = (
-            FoodReservePlanningProvider(2) if food_access_experience is not None else None
+            FoodReservePlanningProvider(2, offer_order=offer_order)
+            if food_access_experience is not None else None
         )
         self.store=store
-        self.provider=provider or NeedsBasedHouseholdProvider()
+        self.provider=provider or NeedsBasedHouseholdProvider(offer_order=offer_order)
         self.market=EnterpriseEngine(store)
-        self.households=HouseholdDemandMarket(store)
+        self.households=HouseholdDemandMarket(store, offer_order=offer_order)
         self.engine=SimulationEngine(store)
         with store._connect() as c:
             c.execute("""CREATE TABLE IF NOT EXISTS household_morning_paid_meals (
