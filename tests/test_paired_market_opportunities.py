@@ -86,6 +86,41 @@ def test_ambiguous_or_unknown_opportunities_fail_closed_before_purchase():
         )
 
 
+def test_firm_own_offer_and_stock_priority_cannot_use_random_ids():
+    one = PairedMarketOrder({"org-alpha": "resident-000"})
+    local = [
+        _offer("org-alpha", "z", key="listing:day:1:org-alpha"),
+        _offer("org-alpha", "a", key="listing:day:0:org-alpha"),
+    ]
+    views = [
+        {"offer_id": o.offer_id, "resource_type": "flour",
+         "remaining_quantity": 2, "unit_price_minor": 95}
+        for o in local
+    ]
+    assert [x["offer_id"] for x in one.sort_owned_offer_views(views, local)] == ["a", "z"]
+    # Reversing arbitrary offer handles must not reverse initiative priority.
+    permuted = [o.model_copy(update={
+        "offer_id": ("z" if o.offer_id == "a" else "a"),
+    }) for o in local]
+    new_views = [{**row, "offer_id": ("z" if row["offer_id"] == "a" else "a")}
+                 for row in views]
+    assert [one.key(o)[2] for o in one.sort_offers(local)] == [
+        one.key(o)[2] for o in one.sort_offers(permuted)
+    ]
+    assert [x["offer_id"] for x in one.sort_owned_offer_views(
+        new_views, permuted,
+    )] == ["z", "a"]
+    stock_a = {"stack_id": "z", "resource_type": "flour", "unit": "units",
+               "quantity": 3, "reserved_quantity": 0, "available_quantity": 3}
+    stock_b = {"stack_id": "a", "resource_type": "flour", "unit": "units",
+               "quantity": 2, "reserved_quantity": 0, "available_quantity": 2}
+    assert [x["quantity"] for x in one.sort_own_stock_views(
+        [stock_a, stock_b],
+    )] == [2, 3]
+    with pytest.raises(AssertionError, match="Ambiguous equal firm stock"):
+        one.sort_own_stock_views([stock_a, {**stock_a, "stack_id": "other"}])
+
+
 @pytest.mark.parametrize("seed", [77, 88])
 def test_real_local_equal_price_purchase_balances_restarts_and_replays(tmp_path, seed):
     """Two separately seeded, independent SQLite worlds retain a real seller tie.
