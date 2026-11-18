@@ -155,11 +155,46 @@
         "transaction_count",
         "ledger_entry_count",
         "profit_minor",
-        "profit_reason"
+        "profit_reason",
+        "account_balances_minor"
       ],
       "properties": {
         "profit_minor": {
           "type": "null"
+        },
+        "account_balances_minor": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "account_id",
+              "owner_id",
+              "account_type",
+              "currency",
+              "balance_minor"
+            ],
+            "properties": {
+              "account_id": {
+                "type": "string"
+              },
+              "owner_id": {
+                "type": "string"
+              },
+              "account_type": {
+                "enum": [
+                  "character",
+                  "organization",
+                  "system"
+                ]
+              },
+              "currency": {
+                "type": "string"
+              },
+              "balance_minor": {
+                "type": "integer"
+              }
+            }
+          }
         }
       }
     },
@@ -272,7 +307,8 @@
         "paid_purchase_minor",
         "purchased_flour_units",
         "genuine_eaten_flour_units",
-        "no_completed_economic_activity"
+        "no_completed_economic_activity",
+        "paid_and_eaten_person_days"
       ],
       "properties": {
         "day": {
@@ -353,6 +389,11 @@
         },
         "no_completed_economic_activity": {
           "type": "boolean"
+        },
+        "paid_and_eaten_person_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
         }
       }
     }
