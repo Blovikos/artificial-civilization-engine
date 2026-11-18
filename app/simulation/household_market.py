@@ -47,8 +47,9 @@ class DemandOutcome:
 
 
 class HouseholdDemandMarket:
-    def __init__(self, store: SQLiteStore):
+    def __init__(self, store: SQLiteStore, *, offer_order=None):
         self.store=store
+        self.offer_order=offer_order
         with store._connect() as c:
             c.execute("""CREATE TABLE IF NOT EXISTS household_food_consumption(
                 world_id TEXT NOT NULL,buyer_character_id TEXT NOT NULL,
@@ -73,11 +74,14 @@ class HouseholdDemandMarket:
             )""")
 
     def advance_buyer_needs(self, world_id: str, day: int, at,
-                            *, already_elapsed_seconds: int = 0) -> int:
-        """Apply one day of physiological hunger to each buyer once.
+                            *, already_elapsed_seconds: int = 0,
+                            resident_ids: tuple[str, ...] | None = None) -> int:
+        """Apply ordinary unmet daily hunger exactly once.
 
-        This experimental virtual-day checkpoint is transactional. It is NOT an
-        extra world tick, a forced purchase, or a replacement for global biology.
+        Historical demand-notice scenarios retain their old buyer selector.
+        Paired H6/H12 research may provide the COMPLETE authoritative resident
+        cohort so invitation eligibility cannot select who experiences time.
+        The needs rate and actual virtual-time accounting are unchanged.
         """
         if type(day) is not int or day<0:
             raise ValueError("Day must be nonnegative.")
@@ -90,9 +94,20 @@ class HouseholdDemandMarket:
                 PRIMARY KEY(world_id,buyer_character_id,local_day)
             )""")
             c.execute("BEGIN IMMEDIATE")
-            buyers=c.execute("""SELECT DISTINCT buyer_character_id
-                FROM household_demand_notices WHERE world_id=? ORDER BY buyer_character_id""",
-                (world_id,)).fetchall()
+            if resident_ids is None:
+                buyers=c.execute("""SELECT DISTINCT buyer_character_id
+                    FROM household_demand_notices WHERE world_id=? ORDER BY buyer_character_id""",
+                    (world_id,)).fetchall()
+            else:
+                persisted_ids = tuple(row["character_id"] for row in c.execute(
+                    """SELECT character_id FROM character_snapshots
+                       WHERE world_id=? ORDER BY character_id""", (world_id,),
+                ))
+                if (not persisted_ids or not isinstance(resident_ids, tuple)
+                        or len(resident_ids) != len(persisted_ids)
+                        or tuple(sorted(resident_ids)) != persisted_ids):
+                    raise ValueError("Daily needs require the complete persisted world population.")
+                buyers = [{"buyer_character_id": cid} for cid in persisted_ids]
             updated=0
             for row in buyers:
                 cid=row["buyer_character_id"]
@@ -253,13 +268,13 @@ class HouseholdDemandMarket:
                 unfulfilled+=1
                 continue
             offers=market.list_offers(world_id,notice["location_id"],active_only=True)
-            eligible=sorted(
-                (o for o in offers
+            available=[o for o in offers
                  if o.resource_type==notice["resource_type"]
                  and o.currency==notice["currency"]
                  and o.unit_price_minor<=notice["max_price_minor"]
-                 and o.remaining_quantity>0),
-                key=lambda o:(o.unit_price_minor,o.offer_id))
+                 and o.remaining_quantity>0]
+            eligible=(self.offer_order(available) if self.offer_order is not None
+                      else sorted(available,key=lambda o:(o.unit_price_minor,o.offer_id)))
             sold=False
             for offer in eligible:
                 quantity=min(notice["units_per_day"],offer.remaining_quantity,

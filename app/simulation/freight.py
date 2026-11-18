@@ -4,6 +4,7 @@ Every payment and inventory move commits in one SQLite IMMEDIATE transaction.
 A seller proposes from its own stock; the buyer explicitly accepts and funds escrow;
 an employed carrier worker physically present at origin dispatches over a known route.
 """
+from contextlib import nullcontext
 from datetime import timedelta
 
 from app.domain.economy import EconomicAccount, EconomicAccountType
@@ -278,11 +279,13 @@ class FreightEngine:
         if escrow.account_type!=EconomicAccountType.SYSTEM or escrow.owner_id!=f"freight-escrow:{agreement.agreement_id}" or escrow.balance_minor!=agreement.total_minor:
             raise FreightError("Contract escrow has an invalid balance or owner.")
 
-    def advance_world(self,world_id,at):
+    def advance_world(self,world_id,at, *, _connection=None):
         """Enforce deadlines and settle due receipts without creating wealth or goods."""
         delivered=[]
-        with self.store._connect() as c:
-            c.execute("BEGIN IMMEDIATE")
+        with (self.store._connect() if _connection is None
+              else nullcontext(_connection)) as c:
+            if _connection is None:
+                c.execute("BEGIN IMMEDIATE")
             world=SupplyChainEngine._world(c,world_id)
             if at>world.simulation_time:
                 raise FreightError("Freight cannot advance ahead of the world clock.")

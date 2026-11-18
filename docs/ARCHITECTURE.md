@@ -376,3 +376,70 @@ evidence are required before merge.
 ### Combined Core/Biology/Economist CAS and payroll boundary (Issue #121; unmerged)
 
 The canonical Core #102 rejected-path CAS fix from #114 now precedes both accepted and denied new timed harvest requests: actor-matching complete population snapshots, full-world and all-resident serialized snapshot equality inside the same `BEGIN IMMEDIATE`, and one ordinary 60s rejection interval only when that precondition is valid. Biology #106 remains responsible for finite source, physical feasibility, canonical indexed-versus-JSON harvest identity, and locked material settlement. Economist's existing worker-specific consent/employment authority and signed 0/20-minor service ledger operate *inside that same settlement* after the physical transfer. No second payroll clock, second harvest transaction, guaranteed supply or private actor state exposure is introduced. Stale/partial/replay/SQL error cannot create a second wage or persistent physical action. This stacked integration requires independent QA #117 before main release.
+
+## Strict research virtual-clock gate (Issue #129; opt-in, not a world scheduler)
+
+The 30-day paid-harvest offline experiment may enable
+`app/experiments/strict_study_clock.py`. It checks persisted world and the
+full 12-body population at exact UTC day boundaries, and refuses to fabricate
+unearned calendar time or charge a legacy daily needs remainder.
+Evidence is an external observer receipt, not a world event or commit.
+The existing serialized Core engine and domain services remain the sole
+time/body authority; the old experiment defaults and SQLite schemas are
+unchanged. A boundary audit cannot independently prove every intermediate
+action duration or physiology debit. See
+[contract](specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V1.md).
+
+
+### Strict research clock v2 (Core #129 / QA #132)
+
+The study-only `StrictStudyClock` is a read-only persisted 12-body/UTC-boundary
+observer, never an alternative scheduler. Its v2 receipts bind checkpoint
+frames to insertion-ordered SQLite world-event prefixes and a local frame hash
+chain, while a fixed 2035 epoch and 60-second Research-v3 denial-tick gate
+fail closed before offers on incompatible fixtures. No core clock/body commits,
+schema migrations or replay paths are introduced; event-prefix validation is
+not event-sourced historical state reconstruction. Details:
+`docs/specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V2.md`.
+
+
+### Research v3 Core quiet-time authority (opt-in, ADR 0005; #137)
+Lead approved a bounded ordinary *non-action* interval (maximum 3600s) for a fully verified quiet period. The existing `WorldSimulationScheduler` may explicitly invoke `CoreWorldIntervalEngine` only with a trusted `TransactionalWorldTimeHooks` event/domain adapter and world opt-in. One SQLite `BEGIN IMMEDIATE` validates the complete 12-resident/world CAS, clips to the earliest due event/UTC midnight/horizon, applies ordinary Biology progression to twelve exactly once, settles time-coupled domain effects in the **same** transaction, and persists actor-less interval event plus durable replay receipt. No offer/decline becomes an action or a 60s denial; no fake sleep/wages/food. Existing action dispatch and legacy databases remain unchanged. The present six-firm experiment lacks a signed-off comprehensive economic event/settlement adapter; **Research v3 is not certified runnable**. See `docs/decisions/0005-opt-in-causal-quiet-world-intervals.md`.
+
+
+### Opt-in v3 economic time hook (#141)
+`app/simulation/six_firm_transactional_time.py` implements Core `TransactionalWorldTimeHooks` for the six-firm `renewable_trial(transactional_world_time_setup=True)` fixture. Core stages its end-world snapshot **inside** the same writer before domain settlement so existing validated services can read its virtual clock; any error rolls back all world/body/stock/ledger/events. No other clock, automatic labor, or legacy post-commit scheduler is enabled for this opt-in path. See the [economic time contract](specifications/SIX_FIRM_TRANSACTIONAL_ECONOMIC_TIME_V1.md).
+
+
+## Core #144 — event boundaries on transactional v3 actions
+
+A six-firm v3 snapshot explicitly names its versioned domain-time adapter.
+`SimulationEngine` accepts the same-writer adapter through DI; `SQLiteStore`
+checks its world/DB/version under full-population `BEGIN IMMEDIATE` CAS and
+refuses due-at-head or crossing actions. At an exact action/delivery tie, action
+effects and deterministic economic settlement share one transaction and a
+per-action receipt. All committed actions advance the economic adapter's
+elapsed-time progress. `WorldSimulationScheduler.run_due_events` drains an
+already-due exact-head event with no new world seconds or body effects, including
+after SQLite reopen. A past-head event is a blocked historical inconsistency,
+not permission to backdate. Quiet intervals still require trusted prospective
+attestation; see `SIX_FIRM_TRANSACTIONAL_ECONOMIC_TIME_V1.md`.
+
+
+### Economist #147 — authority at general production's service boundary
+
+The six-firm v3 adapter is not the only caller of the historical
+`ProductionEngine.advance_world`. For opted-in economic-v3 worlds, elapsed
+production seconds therefore require Core's short-lived same-writer claim,
+not merely a SQLite connection, fresh idempotency key or caller timestamp.
+The claim is scoped to one validated action/quiet interval and is removed
+even on exceptions. Core snapshots, production progress, reserved inputs,
+freight escrow, loan transfers, twelve bodies and receipts remain in the
+single existing transaction; restart never reuses an in-memory authority
+claim. Legacy worlds retain their original independent production API.
+This is an in-process enforcement boundary, not authorization to run
+Research v3 or a substitute for verified prospective dispatch.
+
+### Opt-in v3 economic appointment adapter (#151; stacked PR #152)
+
+The persisted six-firm dispatcher enters `app/experiments/v3_economic_slots.py` for one economic decision per `step()` (harvest, prework shop/list/eat, worker production, postwork shop/list/eat). Immutable per-world slot order and actor decisions are receipts, not authoritative balances; only existing harvest, production, enterprise, payroll, and action gateway services mutate money/material/clock. Time-bearing paths share `StudyTime`/`TransactionalWorldTimeHooks` in the same Core writer. Intent is persisted before an offer/reservation/purchase/action; restart must recover the original domain receipt using the same key. A worker's service consent is recorded separately **after** the manager's real offer. See [v3 appointment contract](specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md). This is not a full population scheduler or a certified research run.

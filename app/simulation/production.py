@@ -1,4 +1,5 @@
 """Transactional, location-bound production processes."""
+from contextlib import nullcontext
 import sqlite3
 from datetime import datetime
 
@@ -226,15 +227,40 @@ class ProductionEngine:
 
     def advance_world(
         self, world_id: str, elapsed_seconds: int, occurred_at: datetime,
-        idempotency_key: str,
+        idempotency_key: str, *, _connection=None,
     ) -> list[ProductionOrder]:
         if isinstance(elapsed_seconds, bool) or not isinstance(elapsed_seconds, int) or elapsed_seconds <= 0:
             raise ProductionError("Production advancement must be a positive integer number of seconds.")
         if not idempotency_key or len(idempotency_key) > 200:
             raise ProductionError("A non-empty advancement idempotency key is required.")
         updated_orders: list[ProductionOrder] = []
-        with self.store._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with (self.store._connect() if _connection is None
+              else nullcontext(_connection)) as connection:
+            if _connection is None:
+                connection.execute("BEGIN IMMEDIATE")
+            # An opted-in v3 world can progress only inside Core's actual
+            # committed interval writer, not through a fresh legacy key or
+            # a caller-supplied connection. Legacy worlds remain unchanged.
+            world_row = connection.execute(
+                "SELECT state_json FROM world_snapshots WHERE world_id=?",
+                (world_id,),
+            ).fetchone()
+            if world_row is not None:
+                persisted_world = WorldState.model_validate_json(world_row["state_json"])
+                from app.simulation.causal_time import (
+                    V3_OPT_IN_PROPERTY, V3_ECONOMIC_TIME_PROPERTY,
+                    _is_trusted_production_interval,
+                )
+                if (persisted_world.properties.get(V3_OPT_IN_PROPERTY) is True
+                        and persisted_world.properties.get(V3_ECONOMIC_TIME_PROPERTY)):
+                    if (_connection is None or persisted_world.simulation_time != occurred_at
+                            or not _is_trusted_production_interval(
+                                connection, world_id, occurred_at, elapsed_seconds,
+                                idempotency_key,
+                            )):
+                        raise ProductionError(
+                            "V3 production progress requires trusted Core interval settlement."
+                        )
             already = connection.execute(
                 "SELECT 1 FROM production_advances WHERE world_id = ? AND idempotency_key = ?",
                 (world_id, idempotency_key),

@@ -4,6 +4,7 @@ Loan creation does not create money. Accepted loans transfer actual lender treas
 funds, repayments transfer actual borrower funds, and missed dues change contract
 state without inventing balances or silently seizing unrelated assets.
 """
+from contextlib import nullcontext
 from datetime import timedelta
 from app.domain.finance import EnterpriseLoan, LoanStatus
 from app.domain.models import EventType, WorldEvent
@@ -180,11 +181,13 @@ class EnterpriseFinanceEngine:
                     {"installment_minor":due,"outstanding_minor":updated.outstanding_minor})
         return updated
 
-    def advance_world(self,world_id,at):
+    def advance_world(self,world_id,at, *, _connection=None):
         """One deterministic transaction processes due installments and missed-payment defaults."""
         results=[]
-        with self.store._connect() as c:
-            c.execute("BEGIN IMMEDIATE")
+        with (self.store._connect() if _connection is None
+              else nullcontext(_connection)) as c:
+            if _connection is None:
+                c.execute("BEGIN IMMEDIATE")
             world=SupplyChainEngine._world(c,world_id)
             if at>world.simulation_time:
                 raise FinanceError("Loan scheduler cannot exceed world time.")

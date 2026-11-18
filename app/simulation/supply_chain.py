@@ -1,4 +1,5 @@
 """Authoritative bounded supply planning and inter-facility shipment lifecycle."""
+from contextlib import nullcontext
 from datetime import timedelta
 
 from app.domain.models import CharacterState, EventType, WorldEvent, WorldState
@@ -152,11 +153,13 @@ class SupplyChainEngine:
                          "route":route,"arrives_at":shipment.arrives_at.isoformat()}))
             return shipment
 
-    def advance_world(self, world_id, occurred_at):
+    def advance_world(self, world_id, occurred_at, *, _connection=None):
         """Deliver due shipments; idempotent and atomic, never invent stock."""
         results=[]
-        with self.store._connect() as c:
-            c.execute("BEGIN IMMEDIATE")
+        with (self.store._connect() if _connection is None
+              else nullcontext(_connection)) as c:
+            if _connection is None:
+                c.execute("BEGIN IMMEDIATE")
             world=self._world(c,world_id)
             if occurred_at>world.simulation_time:
                 raise SupplyChainError("Shipment delivery cannot run ahead of the world clock.")

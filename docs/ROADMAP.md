@@ -181,3 +181,49 @@ protocol before approving or interpreting a 96-world study.
 ### Issue #121 economic stack reassembly — release blocked
 
 The Economist #109 candidate is restacked on Biology #106 after Biology consumed Core #114 in canonical Core #102. The combined CAS applies to accepted and rejected harvests, retaining Biology's finite-source/receipt guard and Economist's separate worker consent, active contract, 0/20-minor ledger, true company liquidity, preserved production/retail and all-twelve-resident voluntary nutrition opportunities. The old green `df90d7e` matrix is superseded. Release still requires exact-new-SHA four-job CI, unchanged independent QA #117 negative cases (nine previously red CAS controls), domain and Lead acceptance and Research v2 prospective decision. Remain Draft: no main merge or 96-world interpretation.
+
+## Research v3 gate — strict persisted 30-day horizon (#129)
+
+**BLOCKED pending inter-domain contract:** opt-in strict UTC boundary auditor
+is available for proof/failure reasons, but the historical 30 day-loop labels
+are not 30 full virtual days. Before any paired paid-harvest treatment, Research
+and Lead must accept a lawful time-bearing plan with complete full-population
+physiology and a preflight check for all care/food/work/sleep action durations.
+Core must not fill absent time with direct writes, synthetic actions, or double
+needs. Independent QA #132 must validate the integrated head and both Python
+CI matrices before an experimental go decision. Details in
+`docs/specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V1.md`.
+
+
+- Core #129 / QA #132: strict study clock v2 has fixed epoch, tamper-detecting
+  checkpoint/event-prefix receipts and fail-closed 60s denial-tick compatibility.
+  Research v3 still **HOLD / NO-RUN**: domain-approved real day coverage,
+  all-resident physiology invariance across H6/H12, and matched fee-arm causal
+  evidence remain dependencies; do not synthesize 30 virtual days.
+
+
+- **#137 approved option A — Core implementation candidate (2026-11-18).** Versioned, additive opt-in idle-world transaction and SQLite receipts; max 3600s clipped at due event/UTC midnight/end, 12 ordinary bodies once, rollback and replay tests. Before adopting in Research v3, Biology #130 must approve ordinary physiology and no double-charge; Economist #131/#138/#140 must provide complete in-transaction event ordering and settlement; Research #134, Lead #128 and independent QA #132 must validate integration and final-SHA CI. A fixture-only 30-day elapsed-clock test is not approval for the real economy or 80 worlds.
+
+
+- Economist #141 / PR #142: opt-in six-firm Core #139 event-time integration candidate stacked with #140 deterministic offers. Atomic 900-second economic boundary, replay/rollback and H6/H12 tests; pending final four Python CI jobs, Core/Research review and independent QA. Not a certified 30-day v3 run.
+
+
+- [ ] **Core #144 / Lead #143 integration gate:** consume versioned same-writer
+  six-firm action-boundary receipts and zero-time due-at-head drains before
+  research v3 voluntary opportunities. Independently verify Biology all-12
+  midnight and QA replay/fault evidence; prospective quiet authorization and
+  appointments remain Lead-owned. No 80-world cohort before sign-off.
+
+
+- [ ] **Economist #147, integration stack #146:** close the general production
+  double-advance bypass by requiring a Core-authorized same-writer interval
+  in opted-in economic v3. Verify two distinct 900-second actions → one
+  completed 1800-second production receipt, direct fresh-key rejection, and
+  exact-due real freight/loan escrow, inventory, double-entry, SQL rollback,
+  zero-second restart and replay. Review final-SHA CI and independent QA
+  before treating #148 as accepted. Does **not** authorize quiet dispatch or
+  the 80-world v3 cohort.
+
+### Review gate: restartable v3 economic appointments (Economist #151, PR #152)
+
+Opt-in single-slot harvest / prework retail / paid labor / postwork retail now has an implementation candidate with a durable actor decision journal and existing domain receipts. Before integration: demand final-SHA focused/full Python 3.11/3.12 CI, negative crash/restart replay with no repeated money, stock, reservation, food or elapsed seconds, and Lead/independent QA review. No automatic merge and no 80-world cohort. [Contract](specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md).

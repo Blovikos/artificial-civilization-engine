@@ -870,3 +870,64 @@ without prospective amendment. **Do not merge.**
 ### Issue #121 — Economist restack onto Core #114 + Biology #106 (candidate; QA HOLD)
 
 Economist #109 now incorporates canonical Core #102 rejected-path full-population, actor-matching, exact world/body CAS under `BEGIN IMMEDIATE` from Core #114 and Biology #106's reviewed finite-source and SQL↔JSON receipt guards. The opt-in separate manager offer and employee consent, active employment contract, same-world local rights and 0/20-minor treasury-funded service remain intact. Only accepted physically recorded material extraction can trigger the balanced 20-minor company-to-worker transfer; P0 records material/service but no wage. Refused fresh proposals consume one ordinary 60-second tick after complete CAS, while stale/partial/SQL-fault/replay cannot persist time, bodies, owned stock or payroll. Previous `df90d7e` CI 677/677 does not test this integration. Independent unchanged QA #117, exact final-SHA fast/full Python 3.11/3.12, Lead review and a prospectively approved Research v2 are separate gates; no A0–A5 claim, merge or sustainability evidence.
+
+### Core #129 — strict persisted 30-day study audit (2026-11-17)
+
+Started from `main@7c1319e588bc2d973a4f271cf0efa5ed4b205a7b`.
+Added opt-in read-only persisted 30-day UTC boundary/12-body observer and
+fail-closed mode in the renewable offline trial. No world scheduler, schema,
+physics, economic terms or legacy fixture changes. Prior loop-label count
+is not sufficient elapsed-time evidence; strict study remains **BLOCKED**
+until owner-approved, genuinely time-bearing full-day agency exists.
+Spec: `docs/specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V1.md`.
+Final test and CI evidence are to be recorded against exact PR head.
+
+
+### Core #129 follow-up — QA #132 strict v2 receipt/time contracts
+
+- PR #136 hardens study-only evidence: fixed 2035-01-01 UTC start, historical
+  event-prefix/frame hash-chain validation, v1-receipt fail-closed migration,
+  and explicit rejection of six-firm 7200s tick under v3's 60s-denial protocol.
+- No direct persisted time advancement or new scheduler; no change to default
+  study path, engine, Biology, ledger, schema or #117 canaries. 30 real days
+  **remain unproven / blocked** pending Lead, Research, Biology and Economist.
+- New candidate SHA and final-head 3.11/3.12 Actions evidence are recorded
+  in PR #136 after verification; previous SHA's CI does not certify this patch.
+
+
+### Core #137 — Lead-approved option A, guarded implementation (2026-11-18)
+From `main@7c1319e`, stacked on #136, PR #139 now carries an opt-in `CoreWorldIntervalEngine` plus additive `core_world_intervals_v1` ledger, actor-less interval events and a trusted same-transaction domain hook. One `BEGIN IMMEDIATE` validates whole-world/12-body CAS, next-event/UTC-day/horizon ceilings, once-only Biology progression and event/receipt durability. Existing denial 60s, accepted harvest 600q and voluntary decline 0s remain distinct. ADR 0005 records product decision and limits. **Not yet integrated:** complete six-firm scheduled economic handlers, cross-domain reviews (Biology #130, Economist #131/#138/#140), Research freeze and independent QA #132. Offline isolated fixture, even after CI, does not certify 30 actual days of Research v3. Do not merge or run 80 worlds without Lead gates.
+
+
+### Economist #141 (integration PR #142, open draft)
+Stack: Core #139 `8ea2553` + Economist #140 `9b34cc7`, no merge. New opt-in six-firm persisted entry-point fixture and `SixFirmTransactionalWorldTime` domain time queue use one Core SQLite writer for production progress, shipments, freight, loans, and finite source checkpoints. Matched pre-offer policies remain #140; daily legacy buyer-needs is prohibited. The 900-second shipment, 12 bodies, restart/replay and injected SQL rollback are under CI review; no v3 full cohort or Research certification. See `docs/specifications/SIX_FIRM_TRANSACTIONAL_ECONOMIC_TIME_V1.md`.
+
+
+### 2026-11-18 — Core #144 stacked event-boundary correction
+
+Separate branch on Economist #142 at `8248f9b`. Reproduction commit
+`ecbf03d`: actual paid-food-fast Python 3.12 Actions run 44234100798,
+110 passed / 1 failed, 900s arrival bypassed by 16×60s denials.
+Core's versioned same-connection action/economic queue and due-at-head recovery
+are scoped to the six-firm opt-in marker, with SQLite receipts and rollback tests.
+No Research v3 prospective dispatcher, verified quiet attestation or cohort
+approval is claimed. Current final commit/CI evidence is recorded in #145/#143.
+
+
+### 2026-11-18 — Economist #147 staged production and monetary due-boundary guard
+
+Stack on Lead integration #146 at `2d63bdc`, separate Economist PR #148.
+RED-only source commit `84d9119` demonstrates that an independent direct
+production advance with a fresh key could count the same 900-second elapsed
+interval twice. The v3-only fix ties the general production service to a
+short-lived Core same-SQLite-writer claim for a committed action/quiet
+interval, retaining legacy production behavior. Additional integration
+tests require two genuine 900-second action receipts for one 1800-second
+output, and check real escrow release, shipment custody and credit repayment
+on a common timestamp, restart, exact-head drain and post-SQL rollback.
+All v3 cohort and Lead/Research/QA gates remain open; PR #148 final SHA
+and completed Python 3.11/3.12 CI must be checked separately. No merge.
+
+### Current candidate: Economist #151 / stacked PR #152 — restartable v3 decision slots
+
+Based explicitly on #146 @ `31ebf46348280e143369b8b5682a32bf5e89f7e4`, the opt-in six-firm dispatcher now has a PR candidate for one harvest, prework retail, work or postwork retail decision per step. Employer service offers precede independent worker consent; frozen actor decisions recover original material, ledger, production, purchase and paid-eating receipts after a crash. Single-authority elapsed time stays under Core/StudyTime. The implementation is **not yet accepted/merged or validated for any 30-day cohort**, and must pass four exact-head CI jobs plus independent QA before Lead's integration. [Specification](docs/specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md) · [PR #152](https://github.com/Blovikos/artificial-civilization-engine/pull/152).

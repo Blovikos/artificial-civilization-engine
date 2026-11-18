@@ -32,6 +32,20 @@ from app.simulation.timed_harvest import (
 from pydantic import ValidationError
 
 
+def _v3_action_request_fingerprint(proposal: ActionProposal) -> str:
+    """Immutable action identity; never persist rationale or private provider traces."""
+    payload = {
+        "contract": "ace.core_v3_economic_action_identity.v1",
+        "world_id": proposal.world_id,
+        "actor_id": proposal.actor_character_id,
+        "action_type": proposal.action_type,
+        "parameters": proposal.model_dump(mode="json")["parameters"],
+    }
+    return hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")).hexdigest()
+
+
 def consumable_failure_context_tag(item, action_type: str) -> str:
     """Fingerprint only configuration fields that determine consumable validity."""
     effect_key = "hunger_relief" if action_type == "eat" else "thirst_relief"
@@ -1065,9 +1079,12 @@ class SimulationEngine:
         employment_engine=None,
         shift_engine=None,
         timed_harvest_authority: TimedHarvestAuthority | None = None,
+        v3_domain_time=None,
     ):
         self.store = store
         self.timed_harvest_authority = timed_harvest_authority
+        # Explicit same-writer economic clock dependency for opted-in worlds.
+        self.v3_domain_time = v3_domain_time
         self.perception = perception or PerceptionEngine()
         self.decision_policy = decision_policy or SimpleDecisionPolicy()
         self.executor = executor or ActionExecutor()
@@ -1175,6 +1192,15 @@ class SimulationEngine:
         # again or writing duplicate events and memories.
         previous_result = self.store.get_action_result(selected_proposal.action_id)
         if previous_result is not None:
+            recorded_economic = self.store.get_v3_economic_action_identity(
+                selected_proposal.action_id
+            )
+            if (recorded_economic is not None
+                    or world.properties.get("v3_transactional_domain_time_v1") is not None):
+                if recorded_economic != _v3_action_request_fingerprint(selected_proposal):
+                    raise ValueError(
+                        "Replayed v3 economic action changed world, actor, type or parameters."
+                    )
             recorded_harvest = self.store.get_timed_harvest_attempt_identity(
                 selected_proposal.action_id
             )
@@ -1198,6 +1224,28 @@ class SimulationEngine:
                 memories=[],
             )
 
+        # Every opted-in v3 action, not just harvest, must carry complete
+        # pre-step population/world snapshots for one authoritative CAS.
+        # Outside this opt-in fixture keep historical action semantics.
+        v3_preconditions = None
+        if world.properties.get("research_v3_core_idle_v1") is True:
+            if world_characters is None:
+                raise ValueError("V3 time-bearing actions require the full world population.")
+            expected_ids = {f"resident-{i:03d}" for i in range(12)}
+            population = {p.character_id: p for p in world_characters}
+            if (len(world_characters) != 12 or set(population) != expected_ids
+                    or character.character_id not in population
+                    or character.world_id != world.world_id
+                    or any(p.world_id != world.world_id for p in world_characters)
+                    or population[character.character_id].model_dump_json()
+                       != character.model_dump_json()):
+                raise ValueError("V3 action population does not match the full world.")
+            v3_preconditions = TimedHarvestPreconditions(
+                expected_world_json=world.model_dump_json(),
+                expected_characters={
+                    cid: p.model_dump_json() for cid, p in population.items()
+                },
+            )
         harvest_preconditions = None
         if selected_proposal.action_type == "harvest_renewable":
             # All NEW attempts, including malformed/missing-authority denials,
@@ -1588,6 +1636,13 @@ class SimulationEngine:
         # Preserve the pre-v1 commit_step calling shape for every legacy action
         # and for custom test stores that implement the historical signature.
         harvest_commit_kwargs = {}
+        if v3_preconditions is not None:
+            harvest_commit_kwargs["v3_preconditions"] = v3_preconditions
+            harvest_commit_kwargs["v3_domain_time"] = self.v3_domain_time
+            if working_world.properties.get("v3_transactional_domain_time_v1") is not None:
+                harvest_commit_kwargs["v3_action_identity"] = (
+                    _v3_action_request_fingerprint(selected_proposal)
+                )
         if selected_proposal.action_type == "harvest_renewable":
             harvest_commit_kwargs["harvest_request_identity"] = attempt_identity(
                 selected_proposal

@@ -5,6 +5,8 @@ This setup-driven source registry is separate from any actor/LLM decision API.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 from datetime import datetime
 from pydantic import Field
 
@@ -99,12 +101,14 @@ class RenewableResourceEngine:
         with self.store._connect() as c:
             return self._source(c,source_id)
 
-    def advance_day(self, source_id, day, occurred_at):
+    def advance_day(self, source_id, day, occurred_at, *, _connection=None):
         """Exactly-once sequential ecological growth; never skip virtual days."""
         if type(day) is not int or day<0:
             raise RenewableResourceError("Day must be a nonnegative integer.")
-        with self.store._connect() as c:
-            c.execute("BEGIN IMMEDIATE")
+        with (self.store._connect() if _connection is None
+              else nullcontext(_connection)) as c:
+            if _connection is None:
+                c.execute("BEGIN IMMEDIATE")
             source=self._source(c,source_id)
             if day==source.last_advanced_day:
                 return 0

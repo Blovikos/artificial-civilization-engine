@@ -135,7 +135,7 @@ class OwnCashAdaptiveProvider:
 
     def __init__(self, history: FirmCashHistory, world_id: str,
                  output_resource_type: str, initial_price_minor: int=95,
-                 price_step_minor: int=5):
+                 price_step_minor: int=5, *, paired_order=None):
         if type(price_step_minor) is not int or not 1<=price_step_minor<=20:
             raise ValueError("Price adjustment step must be 1-20 minor units.")
         self.history=history
@@ -143,6 +143,7 @@ class OwnCashAdaptiveProvider:
         self.output_resource_type=output_resource_type
         self.initial_price_minor=initial_price_minor
         self.price_step_minor=price_step_minor
+        self.paired_order=paired_order
 
     def decide(self, request: EnterpriseRequest) -> EnterpriseDecision:
         if request.organization_status!="active":
@@ -183,12 +184,18 @@ class OwnCashAdaptiveProvider:
                 own=[o for o in request.owned_active_offers
                      if o["resource_type"]==self.output_resource_type
                      and o["remaining_quantity"]>0]
-                for offer in sorted(own,key=lambda o:o["offer_id"]):
+                ordered_own = (
+                    self.paired_order.sort_owned_offer_views(own, request.local_offers)
+                    if self.paired_order is not None
+                    else sorted(own,key=lambda o:o["offer_id"])
+                )
+                for offer in ordered_own:
                     if offer["unit_price_minor"]!=price:
                         return EnterpriseDecision(action="reprice",
                             offer_id=offer["offer_id"],unit_price_minor=price,
                             rationale="Own cash pressure and sale-free close: bounded price cut.")
-        baseline=AdaptiveEnterpriseProvider(self.output_resource_type,quote)
+        baseline=AdaptiveEnterpriseProvider(
+            self.output_resource_type,quote,paired_order=self.paired_order)
         decision=baseline.decide(request)
         if prev is not None and prev.cash_pressure and stagnant and decision.action in ("list","reprice"):
             ceilings=[int(d["max_unit_price_minor"]) for d in request.local_demand
