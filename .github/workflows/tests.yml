@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, integration/143-v3-dispatch]
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -72,7 +72,7 @@ jobs:
       - name: Install tests
         run: python -m pip install -e ".[dev]"
       - name: Focused paid-food and existing household tests
-        run: python -m pytest -q -n 4 --dist loadfile --durations=15 tests/test_economic_bottleneck_audit.py tests/test_paid_food_world_time.py tests/test_autonomous_household_economy.py tests/test_daily_personal_recovery.py tests/test_household_food_reserve_planning.py tests/test_strict_study_clock.py tests/test_research_v3_time_decision.py tests/test_core_world_intervals.py tests/test_paid_harvest_economic_audit.py tests/test_paired_market_opportunities.py tests/test_six_firm_transactional_time.py
+        run: python -m pytest -q -n 4 --dist loadfile --durations=15 tests/test_economic_bottleneck_audit.py tests/test_paid_food_world_time.py tests/test_autonomous_household_economy.py tests/test_daily_personal_recovery.py tests/test_household_food_reserve_planning.py tests/test_strict_study_clock.py tests/test_research_v3_time_decision.py tests/test_core_world_intervals.py tests/test_paid_harvest_economic_audit.py tests/test_paired_market_opportunities.py tests/test_six_firm_transactional_time.py tests/test_v3_economic_slots.py
   test:
     needs: change-scope
     if: >-
