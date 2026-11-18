@@ -47,8 +47,9 @@ class DemandOutcome:
 
 
 class HouseholdDemandMarket:
-    def __init__(self, store: SQLiteStore):
+    def __init__(self, store: SQLiteStore, *, offer_order=None):
         self.store=store
+        self.offer_order=offer_order
         with store._connect() as c:
             c.execute("""CREATE TABLE IF NOT EXISTS household_food_consumption(
                 world_id TEXT NOT NULL,buyer_character_id TEXT NOT NULL,
@@ -267,13 +268,13 @@ class HouseholdDemandMarket:
                 unfulfilled+=1
                 continue
             offers=market.list_offers(world_id,notice["location_id"],active_only=True)
-            eligible=sorted(
-                (o for o in offers
+            available=[o for o in offers
                  if o.resource_type==notice["resource_type"]
                  and o.currency==notice["currency"]
                  and o.unit_price_minor<=notice["max_price_minor"]
-                 and o.remaining_quantity>0),
-                key=lambda o:(o.unit_price_minor,o.offer_id))
+                 and o.remaining_quantity>0]
+            eligible=(self.offer_order(available) if self.offer_order is not None
+                      else sorted(available,key=lambda o:(o.unit_price_minor,o.offer_id)))
             sold=False
             for offer in eligible:
                 quantity=min(notice["units_per_day"],offer.remaining_quantity,
