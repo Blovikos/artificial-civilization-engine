@@ -1,5 +1,8 @@
 # ACE — Project Progress & Working Context
 
+> **2026-11-18 Economist #194 owner candidate — NOT MERGED:** independent production-starter V1 binding fixes the P1 event-JSON manager-fee hijack within the existing transaction. Old C1/E1 contract remains; unbound historical orders fail closed for manager fees. QA #193 imported unchanged and P1 verification is gated by exact-head CI and Core/QA acceptance. [Spec](docs/specifications/AUTHORITATIVE_PRODUCTION_STARTER_V1.md).
+
+
 > Living handoff document for ChatGPT Projects and future development sessions.
 > Last verified against GitHub `main`: **2026-11-18**, engineering v3 merge `28ec0035502bdf6f3376de08659ca25e41d6f99b`. Earlier milestone snapshots below are historical.
 > Repository: https://github.com/Blovikos/artificial-civilization-engine
