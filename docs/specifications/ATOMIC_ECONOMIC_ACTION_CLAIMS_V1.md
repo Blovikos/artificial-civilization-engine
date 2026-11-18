@@ -1,5 +1,8 @@
 # Economist #186 — atomic paid-action cash and material claims, writer API V1
 
+> **#194 P1 addendum:** managers now require an authoritative V1 order-starter SQL binding and verified event consistency. Use [`AUTHORITATIVE_PRODUCTION_STARTER_V1.md`](AUTHORITATIVE_PRODUCTION_STARTER_V1.md); a caller-selected `starter_manager_id` from mutable `world_events.event_json` alone must **never** authorize a fee. Core #178 requires an integration update; see typed same-connection API.
+
+
 **State:** owner implementation candidate; Core #178 / PR #184 integration and independent QA still **HOLD**. Base main `dc132c3285b065a96fc47d2e2625f143c475aac5`; signed prior policy is [#182](https://github.com/Blovikos/artificial-civilization-engine/pull/182). This is additive; no legacy snapshot is silently migrated or worker compelled to act.
 
 ## Financial and physical contracts
