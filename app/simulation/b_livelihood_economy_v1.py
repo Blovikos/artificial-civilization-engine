@@ -37,6 +37,11 @@ from app.simulation.timed_renewable_harvest import TimedRenewableHarvestAuthorit
 CONTRACT_VERSION = "economy.b_livelihood_owner.v1"
 BUYER_ORDER_PROPERTY = "economy_b_buyer_order_experiment_v1"
 BUYER_ORDER_MODES = frozenset(("manager_first", "worker_first"))
+# New opt-in economic duration, not the instantaneous RC3 slot or Biology eat.
+B_BUY_DURATION_CONTRACT = "economy.b_local_purchase_duration.v1"
+B_BUY_DURATION_SECONDS = 300
+B_BUY_MIN_SECONDS = 300
+B_BUY_MAX_SECONDS = 300
 
 
 class LivelihoodEconomicError(ValueError):
@@ -104,6 +109,19 @@ class PaidHarvestCompletionV1:
     stock_id: str
     wage_transaction_id: str
     amount_minor: int
+
+
+@dataclass(frozen=True)
+class PaidLocalPurchaseStartV1:
+    action_id: str
+    world_id: str
+    actor_id: str
+    offer_id: str
+    location_id: str
+    duration_contract: str
+    duration_seconds: int
+    unit_price_minor: int
+    currency: str
 
 
 @dataclass(frozen=True)
@@ -225,6 +243,13 @@ class EconomyBLivelihoodOwnerV1:
         c.execute("""CREATE TABLE IF NOT EXISTS economy_b_harvest_receipts_v1(
             world_id TEXT NOT NULL, action_id TEXT NOT NULL PRIMARY KEY,
             receipt_json TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS economy_b_purchase_intents_v1(
+            world_id TEXT NOT NULL, action_id TEXT NOT NULL PRIMARY KEY,
+            actor_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
+            offer_id TEXT NOT NULL, location_id TEXT NOT NULL,
+            started_at TEXT NOT NULL, ends_at TEXT NOT NULL,
+            duration_contract TEXT NOT NULL, listing_json TEXT NOT NULL,
+            state TEXT NOT NULL CHECK(state IN ('active','completed','cancelled')))""")
         c.execute("""CREATE TABLE IF NOT EXISTS economy_b_purchase_receipts_v1(
             world_id TEXT NOT NULL, action_id TEXT NOT NULL PRIMARY KEY,
             actor_id TEXT NOT NULL, offer_id TEXT NOT NULL,
@@ -391,20 +416,10 @@ class EconomyBLivelihoodOwnerV1:
         c.execute("UPDATE economy_b_harvest_bindings_v1 SET state='cancelled' WHERE action_id=?",
                   (action_id,))
 
-    def complete_purchase(
-        self, c: sqlite3.Connection, world: WorldState, actor: CharacterState,
-        *, action_id: str, offer_id: str,
-    ) -> PaidLocalPurchaseV1:
-        """No pre-sale reservation or guaranteed stock. Buyer must still accept."""
-        _action(c, world, actor.character_id, action_id, "buy")
-        _signed_person(c, world, actor)
-        previous = c.execute("""SELECT * FROM economy_b_purchase_receipts_v1
-            WHERE world_id=? AND action_id=?""",
-            (world.world_id, action_id)).fetchone()
-        if previous is not None:
-            if previous["actor_id"] != actor.character_id or previous["offer_id"] != offer_id:
-                raise LivelihoodEconomicError("Purchase action replay changed beneficiary.")
-            return PaidLocalPurchaseV1(**json.loads(previous["receipt_json"]))
+    @staticmethod
+    def _local_flour_listing(c: sqlite3.Connection, world: WorldState,
+                             actor: CharacterState, offer_id: str) -> EnterpriseOffer:
+        """Reconcile public SQL/JSON, seller ownership and co-location."""
         row = c.execute("SELECT * FROM enterprise_offers WHERE offer_id=?",
                         (offer_id,)).fetchone()
         if row is None:
@@ -420,16 +435,151 @@ class EconomyBLivelihoodOwnerV1:
                 or offer.resource_type != "flour" or offer.unit != "units"
                 or offer.status != EnterpriseOfferStatus.ACTIVE
                 or offer.remaining_quantity < 1 or offer.unit_price_minor <= 0):
-            raise LivelihoodEconomicError("Offer is unavailable, foreign or not edible flour.")
-        # Enterprise performs actual wallet/ledger debit, stock transfer and
-        # offer reduction atomically with Core's body/clock SQLite writer.
+            raise LivelihoodEconomicError("Offer is unavailable, foreign or not local flour.")
+        seller = EnterpriseEngine._org(c, offer.seller_organization_id)
+        stack = EnterpriseEngine._stack(c, offer.stack_id)
+        if (seller.world_id != world.world_id or seller.status.value == "dissolved"
+                or seller.currency != offer.currency
+                or stack.world_id != world.world_id
+                or stack.organization_id != offer.seller_organization_id
+                or stack.location_id != offer.location_id
+                or stack.resource_type != offer.resource_type
+                or stack.unit != offer.unit or stack.quantity < 1):
+            raise LivelihoodEconomicError("Listed stock lacks seller-owned local inventory.")
+        facility = c.execute("""SELECT 1 FROM organization_facilities
+            WHERE world_id=? AND organization_id=? AND location_id=? AND active=1""",
+            (world.world_id, seller.organization_id, offer.location_id)).fetchone()
+        if facility is None:
+            raise LivelihoodEconomicError("Listing has no active local seller facility.")
+        return offer
+
+    def authorize_purchase_start(
+        self, c: sqlite3.Connection, world: WorldState, actor: CharacterState,
+        *, action_id: str, fingerprint: str, offer_id: str,
+        duration_seconds: int,
+    ) -> PaidLocalPurchaseStartV1:
+        """One signed, five-minute B local purchase attempt; NO early sale.
+
+        Called before Core inserts active action. Core owns actor consent,
+        immutable fingerprint, all-twelve-body time and the single transaction.
+        """
+        _writer(c)
+        if (not action_id or not fingerprint or len(fingerprint) > 200
+                or not offer_id or type(duration_seconds) is not int
+                or duration_seconds != B_BUY_DURATION_SECONDS):
+            raise LivelihoodEconomicError("B buy requires signed 300-second owner duration.")
+        if world.simulation_time.tzinfo is None:
+            raise LivelihoodEconomicError("B buy needs timezone-aware UTC start.")
+        _signed_person(c, world, actor)
+        started = world.simulation_time.isoformat()
+        ends = (world.simulation_time + timedelta(seconds=B_BUY_DURATION_SECONDS)).isoformat()
+        prev = c.execute("""SELECT * FROM economy_b_purchase_intents_v1
+            WHERE action_id=? AND world_id=?""",
+            (action_id, world.world_id)).fetchone()
+        if prev is not None:
+            if (prev["state"] != "active" or prev["actor_id"] != actor.character_id
+                    or prev["fingerprint"] != fingerprint
+                    or prev["offer_id"] != offer_id
+                    or prev["location_id"] != actor.body.location_id
+                    or prev["started_at"] != started or prev["ends_at"] != ends
+                    or prev["duration_contract"] != B_BUY_DURATION_CONTRACT):
+                raise LivelihoodEconomicError("Buy start replay changed signed intent.")
+            offer = EnterpriseOffer.model_validate_json(prev["listing_json"])
+        else:
+            offer = self._local_flour_listing(c, world, actor, offer_id)
+            wallet_row = c.execute("""SELECT account_id FROM economic_accounts
+                WHERE world_id=? AND account_type='character' AND owner_id=?
+                  AND currency=?""",
+                (world.world_id, actor.character_id, offer.currency)).fetchone()
+            if wallet_row is None:
+                raise LivelihoodEconomicError("Buyer has no wallet in offer currency.")
+            from app.simulation.economic_reservations import available_cash_in_transaction
+            wallet = _account(c, wallet_row["account_id"])
+            if (wallet.world_id != world.world_id
+                    or wallet.owner_id != actor.character_id
+                    or wallet.account_type.value != "character"
+                    or available_cash_in_transaction(c, world.world_id,
+                        wallet.account_id) < offer.unit_price_minor):
+                raise LivelihoodEconomicError("Buyer cannot afford accepted public price.")
+            c.execute("""INSERT INTO economy_b_purchase_intents_v1
+                VALUES(?,?,?,?,?,?,?,?,?,?,'active')""",
+                (world.world_id, action_id, actor.character_id, fingerprint,
+                 offer_id, actor.body.location_id, started, ends,
+                 B_BUY_DURATION_CONTRACT, offer.model_dump_json()))
+        return PaidLocalPurchaseStartV1(
+            action_id, world.world_id, actor.character_id, offer_id,
+            actor.body.location_id, B_BUY_DURATION_CONTRACT,
+            B_BUY_DURATION_SECONDS, offer.unit_price_minor, offer.currency)
+
+    @staticmethod
+    def cancel_purchase(c: sqlite3.Connection, world: WorldState, *,
+                        action_id: str, fingerprint: str) -> None:
+        """Core-approved cancellation of an intent, with no money or stock."""
+        _writer(c)
+        row = c.execute("""SELECT * FROM economy_b_purchase_intents_v1
+            WHERE action_id=? AND world_id=?""",
+            (action_id, world.world_id)).fetchone()
+        if (row is None or row["state"] != "active"
+                or row["fingerprint"] != fingerprint):
+            raise LivelihoodEconomicError("No matching signed B buy to cancel.")
+        c.execute("""UPDATE economy_b_purchase_intents_v1 SET state='cancelled'
+            WHERE action_id=? AND world_id=? AND state='active'""",
+            (action_id, world.world_id))
+
+    def complete_purchase(
+        self, c: sqlite3.Connection, world: WorldState, actor: CharacterState,
+        *, action_id: str, offer_id: str,
+    ) -> PaidLocalPurchaseV1:
+        """Settle signed 300s B attempt; reprice/depletion/cancellation can fail."""
+        action = _action(c, world, actor.character_id, action_id, "buy")
+        _signed_person(c, world, actor)
+        binding = c.execute("""SELECT * FROM economy_b_purchase_intents_v1
+            WHERE action_id=? AND world_id=?""",
+            (action_id, world.world_id)).fetchone()
+        if (binding is None or binding["actor_id"] != actor.character_id
+                or binding["offer_id"] != offer_id
+                or binding["location_id"] != actor.body.location_id
+                or binding["fingerprint"] != action["fingerprint"]
+                or binding["started_at"] != action["started_at"]
+                or binding["ends_at"] != action["ends_at"]
+                or binding["duration_contract"] != B_BUY_DURATION_CONTRACT
+                or datetime.fromisoformat(action["ends_at"]) -
+                    datetime.fromisoformat(action["started_at"]) !=
+                    timedelta(seconds=B_BUY_DURATION_SECONDS)
+                or binding["state"] not in ("active", "completed")):
+            raise LivelihoodEconomicError("Missing signed positive-time B buy start.")
+        previous = c.execute("""SELECT * FROM economy_b_purchase_receipts_v1
+            WHERE world_id=? AND action_id=?""",
+            (world.world_id, action_id)).fetchone()
+        if previous is not None:
+            if (binding["state"] != "completed"
+                    or previous["actor_id"] != actor.character_id
+                    or previous["offer_id"] != offer_id):
+                raise LivelihoodEconomicError("Purchase replay changed actor or listing.")
+            return PaidLocalPurchaseV1(**json.loads(previous["receipt_json"]))
+        if binding["state"] != "active":
+            raise LivelihoodEconomicError("Completed buy is missing its settlement receipt.")
+        accepted = EnterpriseOffer.model_validate_json(binding["listing_json"])
+        current = self._local_flour_listing(c, world, actor, offer_id)
+        # Other buyers can take stock. Seller can reprice/cancel: the old
+        # consent cannot silently accept a new price; no pre-sale guarantee.
+        if (accepted.offer_id != current.offer_id
+                or accepted.world_id != current.world_id
+                or accepted.seller_organization_id != current.seller_organization_id
+                or accepted.stack_id != current.stack_id
+                or accepted.location_id != current.location_id
+                or accepted.resource_type != current.resource_type
+                or accepted.unit != current.unit
+                or accepted.currency != current.currency
+                or accepted.unit_price_minor != current.unit_price_minor):
+            raise LivelihoodEconomicError("Offer identity or price changed since acceptance.")
         purchase = self.enterprise.purchase(
             offer_id, actor.character_id, 1, world.simulation_time,
             "economy-b-buy:" + action_id, _connection=c)
         if (purchase.buyer_character_id != actor.character_id
                 or purchase.buyer_organization_id is not None
                 or purchase.offer_id != offer_id or purchase.quantity != 1
-                or purchase.amount_minor != offer.unit_price_minor
+                or purchase.amount_minor != accepted.unit_price_minor
                 or purchase.world_id != world.world_id):
             raise LivelihoodEconomicError("Purchase identity or price mismatch.")
         self._verify_purchase(c, world.world_id, actor.character_id, purchase)
@@ -440,6 +590,11 @@ class EconomyBLivelihoodOwnerV1:
         c.execute("INSERT INTO economy_b_purchase_receipts_v1 VALUES(?,?,?,?,?)",
                   (world.world_id, action_id, actor.character_id, offer_id,
                    _json(result.__dict__)))
+        changed = c.execute("""UPDATE economy_b_purchase_intents_v1
+            SET state='completed' WHERE action_id=? AND world_id=? AND state='active'""",
+            (action_id, world.world_id))
+        if changed.rowcount != 1:
+            raise LivelihoodEconomicError("Purchase intent was concurrently closed.")
         return result
 
     @staticmethod
