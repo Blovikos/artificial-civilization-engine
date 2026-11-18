@@ -101,6 +101,49 @@ def _append_boundary(
         )
 
 
+def enroll_v3_day_evidence(store, world_id: str) -> None:
+    """Enroll a fresh dispatcher world without writing clock, bodies or events.
+
+    Generic v3 engine tests and historical non-dispatcher worlds are not
+    silently upgraded to an RC3 history obligation. Reopen is idempotent.
+    """
+    with store._connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT state_json FROM world_snapshots WHERE world_id=?", (world_id,),
+        ).fetchone()
+        if row is None:
+            raise WorldIntervalBlocked("Cannot enroll an absent study world.")
+        world = WorldState.model_validate_json(row["state_json"])
+        if world.properties.get(V3_OPT_IN_PROPERTY) is not True:
+            raise WorldIntervalBlocked("Only Core-authoritative v3 worlds may enroll.")
+        current = connection.execute(
+            """SELECT contract_version FROM core_v3_day_evidence_enrollment_v1
+               WHERE world_id=?""", (world_id,),
+        ).fetchone()
+        if current is not None:
+            if current["contract_version"] != CONTRACT:
+                raise WorldIntervalBlocked("Unknown enrolled day-evidence version.")
+            return
+        if world.simulation_time != V3_START_UTC or world.simulation_tick != 0:
+            raise WorldIntervalBlocked("Cannot enroll an elapsed world without historical day bodies.")
+        people = connection.execute(
+            "SELECT character_id FROM character_snapshots WHERE world_id=?", (world_id,),
+        ).fetchall()
+        if len(people) != 12 or {p["character_id"] for p in people} != V3_RESIDENTS:
+            raise WorldIntervalBlocked("Only the complete opening population can be enrolled.")
+        plan = connection.execute(
+            "SELECT 1 FROM v3_economic_slot_plan WHERE world_id=? LIMIT 1", (world_id,),
+        ).fetchone()
+        if plan is None:
+            raise WorldIntervalBlocked("Enrollment requires the immutable dispatcher plan.")
+        connection.execute(
+            """INSERT INTO core_v3_day_evidence_enrollment_v1
+               (world_id,contract_version,start_utc) VALUES(?,?,?)""",
+            (world_id, CONTRACT, V3_START_UTC.isoformat()),
+        )
+
+
 def record_v3_boundary_transition(
     connection: sqlite3.Connection, *, before_world: WorldState,
     after_world: WorldState, before_people: list[CharacterState],
@@ -112,8 +155,15 @@ def record_v3_boundary_transition(
     The caller owns full 12-person CAS and all body/time/domain settlement.
     This helper never modifies world, body, financial or event state.
     """
-    if before_world.properties.get(V3_OPT_IN_PROPERTY) is not True:
+    enrollment = connection.execute(
+        """SELECT contract_version FROM core_v3_day_evidence_enrollment_v1
+           WHERE world_id=?""", (before_world.world_id,),
+    ).fetchone()
+    if enrollment is None:
         return
+    if (enrollment["contract_version"] != CONTRACT
+            or before_world.properties.get(V3_OPT_IN_PROPERTY) is not True):
+        raise WorldIntervalBlocked("Invalid enrolled v3 evidence contract.")
     if (not connection.in_transaction or before_world.world_id != after_world.world_id
             or after_world.properties.get(V3_OPT_IN_PROPERTY) is not True
             or not _utc_second(before_world.simulation_time)
@@ -181,8 +231,13 @@ def export_v3_day_evidence(store, world_id: str, *, require_complete: bool = Tru
         if snapshot is None:
             raise WorldIntervalBlocked("Evidence world missing.")
         world = WorldState.model_validate_json(snapshot["state_json"])
-        if world.properties.get(V3_OPT_IN_PROPERTY) is not True:
-            raise WorldIntervalBlocked("Evidence world is not opted into v3.")
+        enrolled = connection.execute(
+            "SELECT contract_version FROM core_v3_day_evidence_enrollment_v1 WHERE world_id=?",
+            (world_id,),
+        ).fetchone()
+        if (world.properties.get(V3_OPT_IN_PROPERTY) is not True
+                or enrolled is None or enrolled["contract_version"] != CONTRACT):
+            raise WorldIntervalBlocked("World is not enrolled in authoritative v3 day evidence.")
         if (not _utc_second(world.simulation_time)
                 or not V3_START_UTC <= world.simulation_time <= V3_END_UTC):
             raise WorldIntervalBlocked("Evidence clock is not in the real UTC horizon.")
