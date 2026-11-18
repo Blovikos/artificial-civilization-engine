@@ -40,6 +40,7 @@ class GoalStatus(str, Enum):
 
 class EventType(str, Enum):
     WORLD_CREATED = "world.created"
+    WORLD_INTERVAL_ELAPSED = "world.interval_elapsed_v1"
     CHARACTER_CREATED = "character.created"
     OBSERVATION_RECORDED = "perception.observation_recorded"
     ACTION_PROPOSED = "action.proposed"
