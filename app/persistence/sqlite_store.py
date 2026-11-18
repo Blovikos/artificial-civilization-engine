@@ -213,6 +213,12 @@ class SQLiteStore:
                     PRIMARY KEY(world_id, head_utc)
                 )
             """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_v3_economic_action_identities_v1 (
+                    action_id TEXT PRIMARY KEY,
+                    request_fingerprint TEXT NOT NULL
+                )
+            """)
             # Additive v1 ledger, compatible with pre-existing snapshot schemas.
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS timed_harvest_requests_v1 (
@@ -358,6 +364,14 @@ class SQLiteStore:
             return None
         return ActionResult.model_validate_json(row["result_json"])
 
+    def get_v3_economic_action_identity(self, action_id: str) -> str | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT request_fingerprint FROM core_v3_economic_action_identities_v1 "
+                "WHERE action_id=?", (action_id,),
+            ).fetchone()
+            return row["request_fingerprint"] if row is not None else None
+
     def get_timed_harvest_attempt_identity(self, action_id: str) -> str | None:
         with self._connect() as connection:
             if connection.execute("""
@@ -400,6 +414,7 @@ class SQLiteStore:
         harvest_preconditions=None,
         v3_preconditions=None,
         v3_domain_time=None,
+        v3_action_identity: str | None = None,
     ) -> WorldEvent | None:
         """Atomically persist one completed step, including optional work and payroll.
 
@@ -571,6 +586,13 @@ class SQLiteStore:
                     v3_domain_hook = v3_domain_time
                 elif v3_domain_time is not None:
                     raise WorldIntervalBlocked("Unregistered economic clock adapter on a v3 world.")
+            if v3_domain_hook is not None:
+                if (not isinstance(v3_action_identity, str)
+                        or len(v3_action_identity) != 64
+                        or any(c not in "0123456789abcdef" for c in v3_action_identity)):
+                    raise ValueError("V3 economic action requires immutable proposal fingerprint.")
+            elif v3_action_identity is not None:
+                raise ValueError("V3 proposal fingerprint requires registered economic clock.")
             existing = connection.execute(
                 "SELECT 1 FROM action_results WHERE action_id = ?",
                 (action_result.action_id,),
@@ -789,6 +811,11 @@ class SQLiteStore:
                     start_utc.isoformat(), world.simulation_time.isoformat(),
                     duration_seconds, json.dumps(receipts),
                 ))
+                connection.execute("""
+                    INSERT INTO core_v3_economic_action_identities_v1(
+                        action_id,request_fingerprint
+                    ) VALUES(?,?)
+                """, (action_result.action_id, v3_action_identity))
             for event in events:
                 self._insert_event(connection, event)
             if scheduler_next_character_id is not None:

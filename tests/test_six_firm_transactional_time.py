@@ -324,6 +324,17 @@ def test_issue144_sixteen_denials_settle_900s_delivery_once(tmp_path):
     assert not replay.result.accepted and replay.events == []
     assert (f.store.load_world(f.world.world_id).model_dump_json(), _bodies(f)) == before
     assert len(_shipment_events(f, shipment)) == 1
+    with pytest.raises(ValueError, match="changed world, actor, type or parameters"):
+        _action_engine(f).step(
+            f.world, f.residents[0],
+            ActionProposal(
+                action_id=actions[14].action_id, world_id=f.world.world_id,
+                actor_character_id=f.residents[0].character_id, action_type="claim",
+                parameters={"object_id": "changed-target"},
+            ),
+            world_characters=f.residents,
+        )
+    assert (f.store.load_world(f.world.world_id).model_dump_json(), _bodies(f)) == before
 
 
 def test_issue144_exact_900s_action_settles_stock_and_twelve_bodies(tmp_path):
@@ -386,8 +397,8 @@ def test_issue144_timed_harvest_crosses_due_without_material_or_body_debit(tmp_p
     assert f.world.simulation_time == shipment.arrives_at - timedelta(seconds=300)
     job = f.jobs[0]
     actor = next(p for p in f.residents if p.character_id == job.manager_id)
-    source_id = next(sid for location, sid in f.sources
-                     if location == actor.body.location_id)
+    source_id = next(sid for source_job, sid in f.sources
+                     if source_job.organization_id == job.organization_id)
     from app.simulation.renewable_resources import RenewableResourceEngine
     nature = RenewableResourceEngine(f.store)
     stock = nature.get_source(source_id).available_quantity

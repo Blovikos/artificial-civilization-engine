@@ -188,8 +188,9 @@ class CoreWorldIntervalEngine:
                         if cached is not None else None)
             if not _utc_second(due) or due < original.simulation_time:
                 raise WorldIntervalBlocked("Overdue past-head economic event cannot be backdated.")
-            if due != original.simulation_time:
-                return None
+            if due > original.simulation_time:
+                return (CoreWorldDueDrainReceiptV1.from_json(cached["receipt_json"])
+                        if cached is not None else None)
             if cached is not None:
                 raise WorldIntervalBlocked("New due event at already-drained head.")
             receipts = self.domain_time.settle_elapsed(

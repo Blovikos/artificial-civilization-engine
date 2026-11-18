@@ -32,6 +32,20 @@ from app.simulation.timed_harvest import (
 from pydantic import ValidationError
 
 
+def _v3_action_request_fingerprint(proposal: ActionProposal) -> str:
+    """Immutable action identity; never persist rationale or private provider traces."""
+    payload = {
+        "contract": "ace.core_v3_economic_action_identity.v1",
+        "world_id": proposal.world_id,
+        "actor_id": proposal.actor_character_id,
+        "action_type": proposal.action_type,
+        "parameters": proposal.model_dump(mode="json")["parameters"],
+    }
+    return hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")).hexdigest()
+
+
 def consumable_failure_context_tag(item, action_type: str) -> str:
     """Fingerprint only configuration fields that determine consumable validity."""
     effect_key = "hunger_relief" if action_type == "eat" else "thirst_relief"
@@ -1178,6 +1192,15 @@ class SimulationEngine:
         # again or writing duplicate events and memories.
         previous_result = self.store.get_action_result(selected_proposal.action_id)
         if previous_result is not None:
+            recorded_economic = self.store.get_v3_economic_action_identity(
+                selected_proposal.action_id
+            )
+            if (recorded_economic is not None
+                    or world.properties.get("v3_transactional_domain_time_v1") is not None):
+                if recorded_economic != _v3_action_request_fingerprint(selected_proposal):
+                    raise ValueError(
+                        "Replayed v3 economic action changed world, actor, type or parameters."
+                    )
             recorded_harvest = self.store.get_timed_harvest_attempt_identity(
                 selected_proposal.action_id
             )
@@ -1616,6 +1639,10 @@ class SimulationEngine:
         if v3_preconditions is not None:
             harvest_commit_kwargs["v3_preconditions"] = v3_preconditions
             harvest_commit_kwargs["v3_domain_time"] = self.v3_domain_time
+            if working_world.properties.get("v3_transactional_domain_time_v1") is not None:
+                harvest_commit_kwargs["v3_action_identity"] = (
+                    _v3_action_request_fingerprint(selected_proposal)
+                )
         if selected_proposal.action_type == "harvest_renewable":
             harvest_commit_kwargs["harvest_request_identity"] = attempt_identity(
                 selected_proposal

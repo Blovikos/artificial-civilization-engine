@@ -68,3 +68,10 @@ dispatch remain unchanged; **this does not authorize a cohort run**. New
 economic-event services require Economist agreement and a new reviewed adapter
 version. No pretend production, salaries, sleep, food or actor decisions are
 introduced.
+
+Action replay safety: `core_v3_economic_action_identities_v1` stores a
+SHA-256 of the canonical actor/world/action-type/typed-parameters envelope,
+excluding provider rationale and request wall time. Identical ID/payload
+returns the same durable action result; a changed payload fails closed before
+any extra clock, body or domain effect. A missing identity on an economic
+opt-in replay is not assumed to be a match.
