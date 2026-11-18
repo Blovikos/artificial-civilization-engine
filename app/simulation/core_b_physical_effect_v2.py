@@ -108,9 +108,12 @@ def enroll_effect_in_writer_v2(c, world, people, physical):
     physical.validate_carries(c, world, people)
     carries = _carry_rows(c, world.world_id)
     opening = {
-        p.character_id: {"character_json": p.model_dump_json(),
-                         "carry_json": carries[p.character_id]}
-        for p in sorted(people, key=lambda x: x.character_id)
+        "world_json": world.model_dump_json(),
+        "actors": {
+            p.character_id: {"character_json": p.model_dump_json(),
+                             "carry_json": carries[p.character_id]}
+            for p in sorted(people, key=lambda x: x.character_id)
+        },
     }
     c.execute("INSERT INTO core_activity_physical_effect_enrollments_v2 "
               "VALUES(?,?,?,?,?,?)",
@@ -174,6 +177,35 @@ def capture_before_effect_v2(c, world, people, physical):
     if enrollment is None:
         return None
     carries = _carry_rows(c, world.world_id)
+    previous = c.execute("""SELECT boundary_id,world_after_json
+        FROM core_activity_physical_effect_boundaries_v2
+        WHERE world_id=? ORDER BY rowid DESC LIMIT 1""",
+        (world.world_id,)).fetchone()
+    if previous is None:
+        initial = json.loads(enrollment["opening_json"])
+        expected = initial["actors"]
+        _require(world.model_dump_json() == initial["world_json"]
+                 and set(expected) == V3_RESIDENTS,
+                 "v2 opening world or population anchor changed")
+        for p in people:
+            _require(p.model_dump_json() == expected[p.character_id]["character_json"]
+                     and carries[p.character_id] == expected[p.character_id]["carry_json"],
+                     "v2 opening body/carry differs from enrolled anchor")
+    else:
+        _require(world.model_dump_json() == previous["world_after_json"],
+                 "v2 boundary world does not continue predecessor")
+        rows = c.execute("""SELECT actor_id,receipt_json
+            FROM core_activity_physical_effect_receipts_v2
+            WHERE world_id=? AND boundary_id=?""",
+            (world.world_id, previous["boundary_id"])).fetchall()
+        _require(len(rows) == 12 and {r["actor_id"] for r in rows} == V3_RESIDENTS,
+                 "v2 predecessor effects incomplete")
+        expected = {r["actor_id"]: json.loads(r["receipt_json"]) for r in rows}
+        for p in people:
+            e = expected[p.character_id]
+            _require(p.body.model_dump_json() == e["body_after_completion_json"]
+                     and carries[p.character_id] == e["carry_after_json"],
+                     "v2 body/carry discontinuity before boundary")
     return {"world_json": world.model_dump_json(),
             "bodies": {p.character_id: p.body.model_dump_json() for p in people},
             "carries": carries,
