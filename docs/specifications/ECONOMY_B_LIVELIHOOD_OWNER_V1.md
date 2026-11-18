@@ -216,3 +216,17 @@ reservation with no food or body credit. No second writer.
 
 This remains an **owner-signed proposed interface** until Core #212 and
 independent QA validate the actual end-to-end writer.
+
+
+## 8. P1 paid-food provenance correction (#221)
+
+The original B buyer receipt **must** be independently reconciled against
+`EnterprisePurchase` and its exact delivered personal `ResourceStack`
+before authorizing or debiting edible stock. A changed purchase JSON
+`received_stack_id` never turns unrelated unpaid food into paid food, even
+when the original cash transaction/ledger remains balanced. This is stricter
+validation of the same signed owner API, with no changed food/economic rates.
+See [economy.b_paid_food_provenance.v1](ECONOMY_B_PAID_FOOD_PROVENANCE_V1.md)
+for the signed origin proof, legacy compatibility, and adversarial controls.
+Core #218 must import the separate owner patch and rerun unchanged QA #220;
+owner-only green CI is not independent acceptance.
