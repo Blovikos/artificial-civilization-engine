@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-from app.domain.models import BodyState, CharacterState, Location, WorldState
+from app.domain.models import BodyState, CharacterState, Location, WorldObject, WorldState
 from app.domain.production import ProductionRecipe, ResourceRequirement
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.b_livelihood_horizon_v1 import (
@@ -54,6 +54,7 @@ FIRM_COUNT = 6
 def open_b_livelihood_world_v1(
     db_path: Path, *, days: int, seed: int = 77,
     fatigued: bool = False, fault=None,
+    test_opening_physical_assets: bool = False,
 ):
     """Build an audited six-firm/12-resident opening using owner APIs only."""
     if type(days) is not int or days not in (30, 90):
@@ -79,6 +80,28 @@ def open_b_livelihood_world_v1(
             },
         },
     )
+    # Negative/integration tests may opt into finite, explicit opening assets.
+    # False for all D30/D90 scenarios: neither scientific cohort receives
+    # free water or beds after enrollment.
+    if type(test_opening_physical_assets) is not bool:
+        raise ValueError("Physical test endowments flag must be a boolean")
+    if test_opening_physical_assets:
+        world.objects["test-bed-0"] = WorldObject(
+            object_id="test-bed-0", name="Owned opening test bed",
+            location_id="site-0", properties={
+                "sleep_asset_type": "bed", "sleep_capacity_slots": 1,
+                "sleep_access_policy": "public",
+            })
+        world.objects["test-water-0"] = WorldObject(
+            object_id="test-water-0", name="Finite opening test water",
+            location_id="site-0", properties={
+                "consumable_type": "water",
+                "water_quantity_ml": 250, "water_capacity_ml": 250,
+                "water_portion_ml": 250, "water_duration_seconds": 60,
+                "water_thirst_relief": 0.2,
+                "water_origin_receipt": "signed-test-opening-water-250ml",
+                "water_access_policy": "public",
+            })
     store.save_world(world)
     people = []
     for i in range(12):
