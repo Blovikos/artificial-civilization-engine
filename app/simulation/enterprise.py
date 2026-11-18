@@ -102,7 +102,12 @@ class EnterpriseEngine:
             ).fetchall()
             freight=sum(a.quantity for row in contracts
                 if (a:=FreightAgreement.model_validate_json(row["agreement_json"])).stack_id==stack_id)
-        return int(production) + freight + sum(
+        held = 0
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='economic_action_materials_v1'").fetchone():
+            held = c.execute("""SELECT COALESCE(SUM(quantity),0) AS q
+                FROM economic_action_materials_v1 WHERE kind='organization' AND stack_id=? AND state='active'""",
+                (stack_id,)).fetchone()["q"]
+        return int(production) + freight + int(held) + sum(
             EnterpriseOffer.model_validate_json(row["offer_json"]).remaining_quantity
             for row in offers
         )
@@ -219,6 +224,10 @@ class EnterpriseEngine:
         credit=self._account(c,credit_id)
         if debit.world_id!=world_id or credit.world_id!=world_id or debit.currency!=credit.currency:
             raise EnterpriseError("Payment accounts must belong to one world and currency.")
+        if not debit.allow_overdraft:
+            from app.simulation.economic_reservations import available_cash_in_transaction
+            if available_cash_in_transaction(c,world_id,debit_id)<amount:
+                raise EnterpriseError("Insufficient unreserved treasury or buyer funds.")
         if debit.balance_minor<amount and not debit.allow_overdraft:
             raise EnterpriseError("Insufficient treasury or buyer funds.")
         if c.execute("SELECT 1 FROM economic_transactions WHERE world_id=? AND idempotency_key=?", (world_id,key)).fetchone():

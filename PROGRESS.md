@@ -1,7 +1,9 @@
 # ACE — Project Progress & Working Context
 
+> **2026-11-18 Lead #175 / QA #189 — SCOPED ENGINEERING PASS, opt-in B only:** independently verified Core #192 `15a65316f342c967273cd151ab74ca769d467dc9` with signed Economist #198 `82325b9b0aa1fb4add562b2411b1c32e86406d77`; QA-only PR #199 `034d143e3bb1c0a0563232fec0794afc636d8272` adds 11 negative/metamorphic cases without production changes. Core CI #44304429894 completed 4/4 (135 fast / 989 full on each Python 3.11/3.12); QA CI #44307671970 completed 4/4 (135 fast / 1000 full on each). Previous P1 actor+duplicate bypass no longer reproduces; single-writer 12-body/time/payroll/material/fee/loan rollback and replay confirmed on bounded work. See [QA verdict](https://github.com/Blovikos/artificial-civilization-engine/issues/189#issuecomment-6979146672). **This is not a complete B scheduler or scientific survival result.** Actor-scoped decision gateway, same-head automatic admission, `eat`/`harvest`, full due classes and prospective RC3 cohort remain unimplemented/not verified; separate Lead #185 research integration requires conflict review. Older QA HOLD callouts are historical.
+
 > Living handoff document for ChatGPT Projects and future development sessions.
-> Last verified against GitHub `main`: **2026-11-18**, engineering v3 merge `28ec0035502bdf6f3376de08659ca25e41d6f99b`. Earlier milestone snapshots below are historical.
+> Pre-integration `main` verified **2026-11-18** at `dc132c3285b065a96fc47d2e2625f143c475aac5`; previously accepted engineering v3 merge `28ec0035502bdf6f3376de08659ca25e41d6f99b`. Older milestone and HOLD records below are historical, not the present gate.
 > Repository: https://github.com/Blovikos/artificial-civilization-engine
 
 ## 1. What this project is
@@ -966,3 +968,41 @@ Historical QA #117 negative tests remain unchanged.
 pre-registration, independently matched P0/P20 and H6/H12/R0/R6 arms across
 seeds/fatigue, privacy and intermediate physiology evidence remain separate
 scientific requirements. No paid LLM use or 80-world launch is authorized.
+
+
+### 2026-11-18 — Core #178 staged B lifecycle (branch-only; unmerged)
+
+Verified starting `main@dc132c3285b065a96fc47d2e2625f143c475aac5`.
+After Lead #175 direction [#178 comment 6973415909](https://github.com/Blovikos/artificial-civilization-engine/issues/178#issuecomment-6973415909),
+Core opened experimental opt-in lifecycle implementation in
+`core/178-activity-lifecycle-v1`: durable start/occupancy and resource claims,
+single-authority boundary settlement with 12-body CAS, deterministic event and
+receipt replay, cancellation/terminal phase, SQL failure injection and exact
+midnight day rows. Current status **INTEGRATION BLOCKED, NOT RELEASED**:
+Biology #181 partition-stable physical integration and Economist-funded
+reservation/manager-pay transaction hooks pending (the owner ACKed B
+wage-before-loan precedence in #178 comment 6973585997); real body progress,
+physical/finance completion and prospective RC3 study disabled. Legacy
+`WorldSimulationScheduler` unchanged. See
+`docs/specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md` for explicit
+limitations and required QA/CI before Lead may merge.
+
+
+### 2026-11-18 — Core #178 / draft PR #187: Biology #183 physical integration candidate (NOT RELEASED)
+
+Source: main `dc132c3285b065a96fc47d2e2625f143c475aac5`, staged Core #184 `147ec113e018541cb815199e19e2040b6c3fa1e2`, Biology #183 `1989fac9398db3f32e3b7d775d57efad84c9658c`; PR #185 intentionally excluded. Additive, opt-in Biology time carry/finite-water layer in `app/simulation/resident_activity_biology_v1.py`, atomic Biology completion inside Core boundary, twelve-world-body/carry CAS, deterministic 7200 s sleep, reserve-and-debit real co-located water with owner/public access, persisted receipts, fault/restart/replay tests. New world marker `core_activity_physical_only_no_economy_v1=1` is REQUIRED for the deliberately finance-free no-due adapter; it cannot impersonate Economist's delivery/loan ordering. Owner grants/actor-limited observation, actual economic due adapter, payroll/work/harvest, cash/material reservation, manager fee, QA and Lead integration remain HOLD. Research RC3 cohort remains NO-RUN. Integrated exact-final-SHA CI was not yet certified at drafting; report only completed jobs with actual HEAD SHA. See `docs/specifications/CORE_BIOLOGY_LIFECYCLE_INTEGRATION_V1.md`.
+
+
+### Core #178 / composite Biology #183 + Economist #188 (integration review candidate)
+Source main dc132c3285b065a96fc47d2e2625f143c475aac5, physical-only #187 0db2fbff34da57cfb22aabd90a30589d4fd040f1, Economist #188 3d7d26249c5d8f95c74215515345b74c86e8af2f. Separate `core/178-biology-economy-integration-v1` links actual paid work, owner material order, manager paid/unpaid and loan due on one Core 12-body SQLite writer. Stale unsigned-production fixture test now matches early reject; separate post-install denial retained. Full CI, independent QA #189, Lead #175 and complete actor knowledge/dispatch integration remain HOLD; NO MERGE / NO RC3 COHORT. See `docs/specifications/CORE_BIOLOGY_ECONOMY_INTEGRATION_V1.md`.
+
+## Economist #186 — QA E1 provenance hardening (2026-11-18, unmerged)
+
+QA #189 / PR #191 E1 revealed that a forged production payroll attribution
+alone could trigger a conditional manager payout. Owner PR #188 now requires
+a real work record, matching employment SQL/JSON and posting, same-place
+production contribution, actual wage transaction, and two balanced ledger
+entries before a manager fee can be considered. Also enforces local material
+reservation and immutable replayed material terms. Core #192 must reimport
+this new owner SHA and obtain its own independent combined QA + final-SHA CI.
+Scientific HOLD/NO-RUN and no-merge remain intact.

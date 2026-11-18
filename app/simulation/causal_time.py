@@ -202,6 +202,8 @@ class CoreWorldIntervalEngine:
         attestation is needed: delivery is an obligation, not a resident choice.
         A past-due event is not backdated onto an illegally advanced clock.
         """
+        if "core_resident_activity_lifecycle_v1" in world.properties:
+            raise WorldIntervalBlocked("B lifecycle cannot use legacy due drain.")
         if (len(characters) != 12
                 or {p.character_id for p in characters} != V3_RESIDENTS
                 or any(p.world_id != world.world_id for p in characters)):
@@ -278,6 +280,8 @@ class CoreWorldIntervalEngine:
         Exact ID replay returns the durable original receipt without reapplying
         metabolism, time, or economic effects. The old request remains required.
         """
+        if "core_resident_activity_lifecycle_v1" in world.properties:
+            raise WorldIntervalBlocked("B lifecycle cannot use legacy quiet intervals.")
         if (request.version != 1 or request.reason_code != "quiet_no_eligible_action"
                 or not request.world_id or not request.interval_id
                 or len(request.interval_id) > 200 or

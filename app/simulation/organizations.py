@@ -10,6 +10,11 @@ from app.domain.organization import (
 )
 from app.domain.production import ProductionRecipe
 from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.production_starter import (
+    install_production_starter_schema, insert_production_starter_in_transaction,
+    load_production_starter_in_transaction, verify_production_starter_in_transaction,
+    ProductionStarterProvenanceError,
+)
 
 class OrganizationError(ValueError):
     """An organization operation violates domain rules."""
@@ -37,12 +42,18 @@ class OrganizationEngine:
              order_id TEXT PRIMARY KEY,world_id TEXT NOT NULL,organization_id TEXT NOT NULL,status TEXT NOT NULL,
              facility_id TEXT NOT NULL,idempotency_key TEXT NOT NULL,order_json TEXT NOT NULL,
              UNIQUE(world_id,idempotency_key))""")
+            # Additive v1 record: existing orders remain unbound, never guessed from events.
+            install_production_starter_schema(c)
             c.execute("""CREATE TABLE IF NOT EXISTS organization_production_reservations(
              order_id TEXT NOT NULL,stack_id TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity>0),
              PRIMARY KEY(order_id,stack_id))""")
             c.execute("""CREATE TABLE IF NOT EXISTS organization_labor_contributions(
              contribution_id TEXT PRIMARY KEY,world_id TEXT NOT NULL,order_id TEXT NOT NULL,
              idempotency_key TEXT NOT NULL,contribution_json TEXT NOT NULL,UNIQUE(world_id,idempotency_key))""")
+            from app.simulation.economic_reservations import install_cash_claim_guards, install_stock_claim_guards
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='economic_accounts'").fetchone():
+                install_cash_claim_guards(c)
+                install_stock_claim_guards(c,"organization")
             c.execute("""CREATE TABLE IF NOT EXISTS organization_production_costs(
                 order_id TEXT PRIMARY KEY,world_id TEXT NOT NULL,organization_id TEXT NOT NULL,
                 output_stack_id TEXT NOT NULL UNIQUE,material_cost_minor INTEGER,
@@ -185,10 +196,29 @@ class OrganizationEngine:
         if not idempotency_key: raise OrganizationError("Production idempotency key is required.")
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE"); org=self._org(c,oid); self._manager(c,oid,actor_id)
-            old=c.execute("SELECT order_json FROM organization_production_orders WHERE world_id=? AND idempotency_key=?",(org.world_id,idempotency_key)).fetchone()
+            old=c.execute("SELECT * FROM organization_production_orders WHERE world_id=? AND idempotency_key=?",(org.world_id,idempotency_key)).fetchone()
             if old:
                 o=OrganizationProductionOrder.model_validate_json(old["order_json"])
-                if o.organization_id!=oid or o.recipe!=recipe: raise OrganizationError("Idempotency key reused for a different order.")
+                if (o.order_id!=old["order_id"] or o.world_id!=old["world_id"]
+                    or o.organization_id!=old["organization_id"] or o.facility_id!=old["facility_id"]
+                    or o.idempotency_key!=old["idempotency_key"] or o.status.value!=old["status"]
+                    or o.organization_id!=oid or o.facility_id!=facility_id or o.recipe!=recipe
+                    or (required_labor_seconds is not None
+                        and o.required_labor_seconds!=required_labor_seconds)
+                    or o.required_skill!=required_skill
+                    or o.minimum_skill_level!=minimum_skill_level
+                    or (occurred_at is not None and o.started_at!=at)):
+                    raise OrganizationError("Idempotency key reused for a different order.")
+                binding=load_production_starter_in_transaction(
+                    c,world_id=o.world_id,order_id=o.order_id)
+                if binding is not None:
+                    # Replays cannot reassign an already accepted manager.
+                    if binding.starter_character_id!=actor_id:
+                        raise OrganizationError("Production starter replay changed manager.")
+                    verify_production_starter_in_transaction(
+                        c,world_id=o.world_id,order_id=o.order_id)
+                # Historical unbound order: return as before, but never certify
+                # a starter or mint a retrospective fee entitlement.
                 return o
             # Block only NEW orders. Existing work, payroll and fulfilment are
             # unaffected; the replay lookup above still returns old orders.
@@ -229,7 +259,12 @@ class OrganizationEngine:
                         ).fetchall()
                         freight=sum(a.quantity for row in contracts
                             if (a:=FreightAgreement.model_validate_json(row["agreement_json"])).stack_id==s.stack_id)
-                    take=min(max(s.quantity-int(reserved)-offered-freight,0),remaining)
+                    action_held=0
+                    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='economic_action_materials_v1'").fetchone():
+                        action_held=c.execute("""SELECT COALESCE(SUM(quantity),0) AS q FROM economic_action_materials_v1
+                            WHERE world_id=? AND kind='organization' AND stack_id=? AND state='active'""",
+                            (org.world_id,s.stack_id)).fetchone()["q"]
+                    take=min(max(s.quantity-int(reserved)-offered-freight-int(action_held),0),remaining)
                     if take:reserves.append((s.stack_id,take));remaining-=take
                     if not remaining:break
                 if remaining:raise OrganizationError("Insufficient unreserved organization stock: "+req.resource_type)
@@ -241,10 +276,15 @@ class OrganizationEngine:
              (o.order_id,o.world_id,oid,o.status.value,facility_id,idempotency_key,o.model_dump_json()))
             c.executemany("INSERT INTO organization_production_reservations VALUES(?,?,?)",
              [(o.order_id,sid,q) for sid,q in reserves])
-            self.store._insert_event(c,WorldEvent(world_id=org.world_id,event_type=EventType.ORGANIZATION_PRODUCTION_STARTED,
+            start_event=WorldEvent(world_id=org.world_id,event_type=EventType.ORGANIZATION_PRODUCTION_STARTED,
              occurred_at=at,actor_character_id=actor_id,location_id=f.location_id,
              payload={"organization_id":oid,"order_id":o.order_id,"recipe_id":recipe.recipe_id,
-              "required_labor_seconds":o.required_labor_seconds,"reserved_inputs":[{"stack_id":sid,"quantity":q} for sid,q in reserves]}))
+              "required_labor_seconds":o.required_labor_seconds,"reserved_inputs":[{"stack_id":sid,"quantity":q} for sid,q in reserves]})
+            self.store._insert_event(c,start_event)
+            # Same BEGIN IMMEDIATE: neither order, event nor binding can survive
+            # alone if insertion fails. Never reconstruct this from event JSON.
+            insert_production_starter_in_transaction(
+                c,order=o,starter_character_id=actor_id,event=start_event)
             return o
 
     def get_order(self,order_id):

@@ -81,6 +81,8 @@ class WorldSimulationScheduler:
         The injected Core coordinator rechecks that claim inside BEGIN IMMEDIATE.
         This cannot turn a resident's voluntary refusal into a rejected action.
         """
+        if "core_resident_activity_lifecycle_v1" in world.properties:
+            raise ValueError("B lifecycle cannot use legacy quiet interval coordinator.")
         if self.quiet_interval_engine is None:
             raise ValueError("Opt-in causal idle-time coordinator is not configured.")
         if self.quiet_interval_engine.engine.store is not self.engine.store:
@@ -89,6 +91,8 @@ class WorldSimulationScheduler:
 
     def run_due_events(self, world: WorldState, characters: list[CharacterState]):
         """Event-first zero-second recovery, also safe after SQLite restart."""
+        if "core_resident_activity_lifecycle_v1" in world.properties:
+            raise ValueError("B lifecycle cannot use legacy due-event coordinator.")
         if self.quiet_interval_engine is None:
             raise ValueError("Opt-in causal event coordinator is not configured.")
         if self.quiet_interval_engine.engine.store is not self.engine.store:
@@ -109,6 +113,8 @@ class WorldSimulationScheduler:
             )
         ):
             raise ValueError("Opt-in v3 forbids legacy post-commit domain schedulers.")
+        if "core_resident_activity_lifecycle_v1" in world.properties:
+            raise ValueError("B lifecycle requires exclusive Core dispatcher, not run_tick.")
         if not characters:
             raise ValueError("A world tick requires at least one character.")
         ids = [item.character_id for item in characters]

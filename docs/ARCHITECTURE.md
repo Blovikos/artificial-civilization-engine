@@ -1,5 +1,7 @@
 # Architecture Overview
 
+> **2026-11-18 accepted bounded engineering contract, Lead #175:** Core #192 `15a65316...` + signed Economist #198 `82325b9...` + immutable independent QA #199 `034d143...` passed scoped QA #189 (11 new independent negative cases; QA full 1000/1000 on Python 3.11/3.12, 4/4 CI). Opt-in B alone owns clock, all 12 world/body CAS, Biology carry and finite drink, Economist cash/material reservation, real paid work/production/fee and same-head finance settlement in one SQLite writer. Owner's duplicate-aware event-origin classifier is authoritative; only actor-only event JSON corruption can preserve independently valid work while refusing manager fees; mixed/duplicate/binding damage rolls back the whole boundary. This does **not** ship a general autonomous actor-private provider, full simultaneous admission, `eat`/`harvest`, all due classes, or validated 30-day survival. Historic draft/HOLD sections below describe earlier source states; integration with RC3 PR #185 is a separate gate.
+
 **Document status:** Foundational draft  
 **Version:** 0.1
 
@@ -463,3 +465,37 @@ and full tests passed at PR head `7fb189cb` in Actions 44245357260.
 Research-v3 causal identification, comprehensive intermediate body-history
 reconstruction, and the 80-world cohort remain unapproved; observer evidence
 does not confer write authority or establish scientific conclusions.
+
+
+## Staged opt-in overlapping resident lifecycle (Issue #178, NOT RELEASED)
+
+An additive Core-only `ResidentActivityLifecycleV1` gateway is under review:
+versioned durable action starts, exclusive per-actor occupancy, capacity-checked
+claims, one SQLite writer, exact all-12 world/body CAS, deterministic boundary
+receipts, cancellation, restart/replay and daily midnight evidence. It is not a
+new scheduler: legacy `WorldSimulationScheduler` and serial `commit_step`
+remain unchanged. Product activation is deliberately blocked pending
+partition-stable Biology #181 integration and Economist-funded reservations
+and atomic owner receipts. Economist has ACKed completion-before-due
+precedence for B; actual payroll/loan settlement remains blocked. No real
+sleep or work completion is claimed. See [Core lifecycle v1](specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md)
+and proposed [ADR #174](https://github.com/Blovikos/artificial-civilization-engine/pull/174).
+
+
+### Core #178 experimental Biology lifecycle integration (draft PR #187, 2026-11-18)
+
+The opt-in `core_resident_activity_lifecycle_v1` can use `BiologyPhysicalTimeAdapterV1` to advance every resident exactly once per shared UTC interval with world+all-12 snapshot/carry CAS and a single SQLite writer. Biology-compliant, preauthorized 7200 s sleep and finite millilitre water complete before discrete due callbacks in that same writer, with persisted origin/resource/physical receipts, cancellation without reward, restart/replay and no change to unflagged serial worlds. `BiologyNoDueV1` is restricted to explicitly physical-only worlds and does not settle any real economic due. Financial dispatch remains disabled until owner #186 and integrated QA. This is an unreleased integration candidate, not an event-sourced global observer or a production RC3 runner.
+
+
+#### Experimental B Core/Biology/Economy transaction bridge (#178)
+The opt-in Core `ResidentActivityLifecycleV1` retains authority over one virtual clock, world/12-body CAS and one SQLite writer. `resident_activity_economy_v1.py` binds trusted Economist #188 wage escrow, actual production/payroll/manager receipt, and due-finance writer to partition-stable Biology #183 and Core #187. This is a reviewed *candidate*, not default-world behavior or merged B scheduler; see `docs/specifications/CORE_BIOLOGY_ECONOMY_INTEGRATION_V1.md`. Provider knowledge and unimplemented domains remain release gates.
+
+### Economist Core-B manager-pay provenance gate (unmerged #186)
+
+The conditional management fee is a single-writer settlement following
+committed work and production. Attribution metadata is not payment authority:
+the domain writer verifies employment registry/job, work record, physical
+contribution, wage transaction and balanced ledger legs, with all checks in
+the same transaction that may post the manager fee or an immutable no-fee
+receipt. Material claims stay on-site and SQL/JSON provenance is reconciled.
+Core owns time/actor authorization, not a second ledger writer.

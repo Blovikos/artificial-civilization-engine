@@ -237,8 +237,23 @@ class SQLiteStore:
                 )
             """)
 
+    @staticmethod
+    def _reject_direct_b_write(connection: sqlite3.Connection, world_id: str) -> None:
+        # Once a B world is installed, standalone snapshot/event writes cannot
+        # bypass the exclusive all-12 lifecycle transaction. Initial world
+        # setup is still allowed before explicit installation.
+        if connection.execute("""
+            SELECT 1 FROM sqlite_master WHERE type='table'
+            AND name='core_activity_schema_v1'
+        """).fetchone() is not None and connection.execute(
+            "SELECT 1 FROM core_activity_schema_v1 WHERE world_id=?",
+            (world_id,),
+        ).fetchone() is not None:
+            raise ValueError("B lifecycle world requires atomic Core transaction.")
+
     def save_world(self, world: WorldState) -> None:
         with self._connect() as connection:
+            self._reject_direct_b_write(connection, world.world_id)
             self._upsert_world(connection, world)
 
     @staticmethod
@@ -272,6 +287,13 @@ class SQLiteStore:
 
     def save_character(self, character: CharacterState) -> None:
         with self._connect() as connection:
+            self._reject_direct_b_write(connection, character.world_id)
+            original = connection.execute(
+                "SELECT world_id FROM character_snapshots WHERE character_id=?",
+                (character.character_id,),
+            ).fetchone()
+            if original is not None:
+                self._reject_direct_b_write(connection, original["world_id"])
             self._upsert_character(connection, character)
 
     @staticmethod
@@ -303,6 +325,7 @@ class SQLiteStore:
 
     def append_event(self, event: WorldEvent) -> None:
         with self._connect() as connection:
+            self._reject_direct_b_write(connection, event.world_id)
             self._insert_event(connection, event)
 
     @staticmethod
@@ -421,6 +444,11 @@ class SQLiteStore:
         The optional return is a committed material event for the timed-harvest
         gateway; legacy steps preserve their historical None return.
         """
+        # An opted-in B world has exactly one Core lifecycle writer. Never
+        # let the legacy serial action path advance that world in parallel.
+        # Unknown gate values fail closed rather than falling back to v3.
+        if "core_resident_activity_lifecycle_v1" in world.properties:
+            raise ValueError("B lifecycle world cannot use legacy commit_step.")
         if world.world_id != character.world_id:
             raise ValueError("World and character snapshots must belong together.")
         if action_result.action_id in {""}:
@@ -467,11 +495,15 @@ class SQLiteStore:
                 raise ValueError("V3 and harvest preconditions differ.")
 
         with self._connect() as connection:
+            # Serialize the DB-side opt-in gate with legacy writes. A forged
+            # caller world without the B flag cannot downgrade a B snapshot.
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_b_write(connection, world.world_id)
             if harvest_request_identity is not None:
                 # BOTH accepted and rejected harvest attempts reserve one SQLite
                 # writer and verify the *entire* persisted pre-step population.
                 # A legitimate refusal still spends the ordinary rejection tick.
-                connection.execute("BEGIN IMMEDIATE")
+                # BEGIN IMMEDIATE already held for the entire commit_step.
                 saved = connection.execute(
                     "SELECT state_json FROM world_snapshots WHERE world_id=?",
                     (world.world_id,),
@@ -523,7 +555,7 @@ class SQLiteStore:
                 # writer/CAS and day preflight as authoritative extraction.
                 # This protects genuine meal, care and work durations too.
                 from datetime import datetime, timezone, timedelta
-                connection.execute("BEGIN IMMEDIATE")
+                # BEGIN IMMEDIATE already held for the entire commit_step.
                 saved = connection.execute(
                     "SELECT state_json FROM world_snapshots WHERE world_id=?",
                     (world.world_id,),

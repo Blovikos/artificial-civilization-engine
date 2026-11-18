@@ -1,5 +1,7 @@
 # Artificial Civilization Engine roadmap
 
+> **QA #189 SCOPED PASS (2026-11-18) — opt-in B one-writer contract, not a complete autonomous livelihood loop:** Core #192 `15a65316...` + signed Economist #198 `82325b9...`; QA #199 `034d143...` added 11 regression negatives, full CI 1000 passed on each Python 3.11/3.12 ([run #44307671970](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44307671970)); base Core CI 4/4 ([run #44304429894](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44304429894)). Owner provenance classifier rejects duplicate+actor mixed corruption with full rollback; actual 12-body paid work and loan-due replay tested offline. **Next engineering gates:** (1) finish actor-scoped choice/observation and same-head admission; (2) add owner-authorized `eat`/`harvest`, full due classes and voluntary economic access; (3) conduct separate preregistered reproducible RC3 comparison only after engineering signoff. Lead PR #185 remains a separate RC3 candidate with overlapping `sqlite_store.py`, `causal_time.py` and docs requiring compatibility review. Prospective cohort **HOLD/NO-RUN**; no hunger solution or general economic equilibrium is proven. Earlier draft/HOLD sections below are historical snapshots.
+
 **Status reviewed on 2026-11-18** against [main engineering merge 28ec0035](https://github.com/Blovikos/artificial-civilization-engine/commit/28ec0035502bdf6f3376de08659ca25e41d6f99b). Prior issue-by-issue entries are historical checkpoints, not the current merge status.
 
 ACE is a persistent simulation of people and their societies. An inhabitant's body, memories, beliefs, goals, emotions, and relationships should shape their choices over time. The developer sets initial conditions and rules. Inhabitants' actions and interactions determine what happens next. The [product charter](PRODUCT_CHARTER.md) describes the full ambition, the [architecture](ARCHITECTURE.md) defines system boundaries, and [PROGRESS.md](../PROGRESS.md) records implementation history.
@@ -249,3 +251,39 @@ CI matrices before an experimental go decision. Details in
 ### Review gate: restartable v3 economic appointments (Economist #151, PR #152)
 
 Opt-in single-slot harvest / prework retail / paid labor / postwork retail now has an implementation candidate with a durable actor decision journal and existing domain receipts. Before integration: demand final-SHA focused/full Python 3.11/3.12 CI, negative crash/restart replay with no repeated money, stock, reservation, food or elapsed seconds, and Lead/independent QA review. No automatic merge and no 80-world cohort. [Contract](specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md).
+
+
+### Core Issue #178 — experimental lifecycle B integration gate (not delivered)
+
+The branch `core/178-activity-lifecycle-v1` introduces a versioned opt-in
+transactional lifecycle writer and adversarial test fixtures, not physical or
+financial B release. Remaining: Biology #181 partition-stable time, Economist
+ACKed exact-timestamp ordering integrated with reservable funds/resources, due-event
+and appointment integration, actor-private observation, true owner-domain
+completion receipts, QA #132 and 4/4 final-SHA Python Actions jobs.
+Legacy serialized worlds and ongoing RC3 scientific HOLD/NO-RUN remain intact.
+Full boundaries and migration: [Core lifecycle v1](specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md).
+
+
+### Issue #178 — integration follow-on to Core #184 (draft #187, 2026-11-18)
+
+- Draft physical-only integration of Biology #183 has explicit twelve-carry migration, shared elapsed needs/adaptation/development, full-duration sleep, owner/public finite-water reservation and atomic completion/receipts; negative tests cover 07:00/08:00 fixture dues, SQL fault and restart/replay.
+- BLOCKED: Economist #186 shared-writer real financial/material reservations on every debit, payment+manager fee receipt and loan/payment at exact tie; Core cannot admit paid work, harvest, trade or paid food until that contract lands.
+- BLOCKED: trusted owner-grant issuance/revocation protocol, actor-limited observation, full due-domain integration, independent QA and exact-final-SHA 4/4 Python 3.11/3.12 Actions. Do not merge candidate, merge Lead #185 automatically, or conduct prospective RC3.
+
+
+#### #178 B overlap — integration gate (HOLD)
+- [x] Branch-only Core/Biology/Economy signed one-writer adapter and typed paid work with real owner operations (subject to CI).
+- [x] Negative suite for early unsigned guard, real wage/credit/production tie, cancel, rollback, stale body and replay (subject to CI).
+- [ ] Four *completed successful* Python 3.11/3.12 jobs on combined final SHA; independent QA #189 + Lead #175.
+- [ ] Actor-limited provider observations, same-head deterministic batch dispatcher, remaining physical/ecological due integration and bounded offline engineering validation; no prospective RC3 cohort.
+
+### Unmerged P1 engineering gate — #186 / #188 / Core #192
+
+QA #189 identified manager-pay attribution forgery in the separate
+Economist writer; the owner fix binds paid labor to real payroll transactions,
+work/contribution identity and double-entry ledger, strengthens employment
+SQL/JSON checks and on-site material claims. It is not a scientific result or
+an approved combined release; Core must reimport the final owner SHA,
+independent QA must rerun #191, and four jobs on the **new combined** SHA
+must pass before merge.
