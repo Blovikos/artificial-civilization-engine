@@ -43,6 +43,10 @@ class OrganizationEngine:
             c.execute("""CREATE TABLE IF NOT EXISTS organization_labor_contributions(
              contribution_id TEXT PRIMARY KEY,world_id TEXT NOT NULL,order_id TEXT NOT NULL,
              idempotency_key TEXT NOT NULL,contribution_json TEXT NOT NULL,UNIQUE(world_id,idempotency_key))""")
+            from app.simulation.economic_reservations import install_cash_claim_guards, install_stock_claim_guards
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='economic_accounts'").fetchone():
+                install_cash_claim_guards(c)
+                install_stock_claim_guards(c,"organization")
             c.execute("""CREATE TABLE IF NOT EXISTS organization_production_costs(
                 order_id TEXT PRIMARY KEY,world_id TEXT NOT NULL,organization_id TEXT NOT NULL,
                 output_stack_id TEXT NOT NULL UNIQUE,material_cost_minor INTEGER,
@@ -229,7 +233,10 @@ class OrganizationEngine:
                         ).fetchall()
                         freight=sum(a.quantity for row in contracts
                             if (a:=FreightAgreement.model_validate_json(row["agreement_json"])).stack_id==s.stack_id)
-                    take=min(max(s.quantity-int(reserved)-offered-freight,0),remaining)
+                    action_held=c.execute("""SELECT COALESCE(SUM(quantity),0) AS q FROM economic_action_materials_v1
+                        WHERE world_id=? AND kind='organization' AND stack_id=? AND state='active'""",
+                        (org.world_id,s.stack_id)).fetchone()["q"]
+                    take=min(max(s.quantity-int(reserved)-offered-freight-int(action_held),0),remaining)
                     if take:reserves.append((s.stack_id,take));remaining-=take
                     if not remaining:break
                 if remaining:raise OrganizationError("Insufficient unreserved organization stock: "+req.resource_type)
