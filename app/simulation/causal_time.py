@@ -211,6 +211,8 @@ class CoreWorldIntervalEngine:
         store = self.engine.store
         with store._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            from app.simulation.v3_day_evidence import assert_rc3_enrollment
+            assert_rc3_enrollment(connection, world.world_id)
             saved = connection.execute(
                 "SELECT state_json FROM world_snapshots WHERE world_id=?",
                 (world.world_id,),
@@ -305,6 +307,8 @@ class CoreWorldIntervalEngine:
 
         with store._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            from app.simulation.v3_day_evidence import assert_rc3_enrollment
+            assert_rc3_enrollment(connection, request.world_id)
             replay = connection.execute(
                 """SELECT request_fingerprint, receipt_json FROM core_world_intervals_v1
                    WHERE world_id=? AND interval_id=?""",
