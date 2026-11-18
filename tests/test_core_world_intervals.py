@@ -299,3 +299,44 @@ def test_v3_authoritative_harvest_preflight_prevents_cross_day_60_or_600(tmp_pat
     assert store.load_world(world.world_id) == previous
     assert _snapshots(store, people) == bodies
     assert store.get_action_result(action.action_id) is None
+
+
+def test_v3_non_harvest_denial_requires_all_twelve_and_authoritative_day_preflight(tmp_path):
+    from app.domain.models import ActionProposal
+
+    store, world, people, scheduler, _ = _enabled(tmp_path)
+    actor = people[0]
+    action = ActionProposal(
+        action_id="v3-ordinary-claim-denial",
+        world_id=world.world_id, actor_character_id=actor.character_id,
+        action_type="claim", parameters={"object_id": "missing-object"},
+    )
+    engine = SimulationEngine(store)
+    previous = store.load_world(world.world_id)
+    with pytest.raises(ValueError, match="full world population"):
+        engine.step(world, actor, action, world_characters=people[:-1])
+    assert store.load_world(world.world_id) == previous
+
+    result = engine.step(world, actor, action, world_characters=people)
+    assert not result.result.accepted
+    assert result.result.failure_code == "target_unavailable"
+    assert (world.simulation_time - STUDY_START_UTC).total_seconds() == 60
+    assert all(store.load_character(p.character_id).body == p.body for p in people)
+    assert store.get_action_result(action.action_id) == result.result
+
+    # At a strict UTC boundary even a standard 60s action cannot be padded
+    # or silently truncated, regardless of its domain response.
+    world.simulation_time = STUDY_START_UTC + timedelta(seconds=DAY_SECONDS - 20)
+    store.save_world(world)  # Boundary-only negative fixture placement.
+    blocked = ActionProposal(
+        action_id="v3-cross-day-claim",
+        world_id=world.world_id, actor_character_id=actor.character_id,
+        action_type="claim", parameters={"object_id": "missing-object"},
+    )
+    before = store.load_world(world.world_id)
+    bodies = _snapshots(store, people)
+    with pytest.raises(ValueError, match="crosses next UTC day"):
+        engine.step(world, actor, blocked, world_characters=people)
+    assert store.load_world(world.world_id) == before
+    assert _snapshots(store, people) == bodies
+    assert store.get_action_result(blocked.action_id) is None
