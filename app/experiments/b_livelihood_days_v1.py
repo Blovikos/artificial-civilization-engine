@@ -40,7 +40,7 @@ DRIVER_CONTRACT = "core.b_livelihood_offline_d30_d90.v1"
 OPENING_TREASURY_MINOR = 2_500
 OPENING_WALLET_MINOR = 100
 OPENING_GRAIN_KG_PER_FIRM = 10
-OPENING_FLOUR_KG_PER_FIRM = 2
+OPENING_FLOUR_UNITS_PER_FIRM = 2
 FIRM_COUNT = 6
 
 
@@ -115,12 +115,12 @@ def open_b_livelihood_world_v1(
         )
         flour = orgs.issue_resource(
             org.organization_id, manager.character_id, facility.facility_id,
-            "flour", "Finite opening flour", OPENING_FLOUR_KG_PER_FIRM,
-            "kg", "declared opening retail stock", V3_START_UTC,
+            "flour", "Finite opening flour", OPENING_FLOUR_UNITS_PER_FIRM,
+            "units", "declared opening retail stock", V3_START_UTC,
         )
         enterprise.post_offer(
             org.organization_id, manager.character_id, flour.stack_id,
-            OPENING_FLOUR_KG_PER_FIRM, 50, V3_START_UTC,
+            OPENING_FLOUR_UNITS_PER_FIRM, 50, V3_START_UTC,
             idempotency_key=f"b-opening-offer:{i}",
         )
         economy._transfer(
@@ -234,7 +234,7 @@ def advance_b_days_v1(store, world, people, core, *, days: int, seed: int = 77,
             "firms": FIRM_COUNT, "wallet_minor_per_resident": OPENING_WALLET_MINOR,
             "firm_capital_minor": OPENING_TREASURY_MINOR,
             "grain_kg_per_firm": OPENING_GRAIN_KG_PER_FIRM,
-            "retail_flour_kg_per_firm": OPENING_FLOUR_KG_PER_FIRM,
+            "retail_flour_units_per_firm": OPENING_FLOUR_UNITS_PER_FIRM,
             "opening_public_water_ml": 0, "opening_public_bed_slots": 0,
         },
         "work_receipts": work, "paid_purchases": purchases, "owned_food_debits": eats,
