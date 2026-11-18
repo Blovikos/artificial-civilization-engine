@@ -56,6 +56,7 @@ def open_b_livelihood_world_v1(
     if db_path.exists():
         raise ValueError("Refuse to overwrite persisted B scenario or replay history")
     store = SQLiteStore(db_path)
+    store.initialize()  # Existing persisted snapshot/event schema before owner services.
     world = WorldState(
         world_id=f"b-livelihood-s{seed}-d{days}-{'e015' if fatigued else 'e100'}",
         name="Explicit bounded B livelihood fixture",
