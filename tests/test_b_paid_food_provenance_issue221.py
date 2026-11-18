@@ -30,6 +30,8 @@ def _paid_b_fixture(tmp_path, *, opening_units=2):
         _start_fixture_buy(c, world, buyer, owner, offer.offer_id, "issue221-buy")
         receipt = owner.complete_purchase(
             c, world, buyer, action_id="issue221-buy", offer_id=offer.offer_id)
+        assert owner.complete_purchase(
+            c, world, buyer, action_id="issue221-buy", offer_id=offer.offer_id) == receipt
         c.execute("UPDATE core_activity_actions_v1 SET status='completed' "
                   "WHERE action_id='issue221-buy'")
         assert c.execute("SELECT SUM(amount_minor) FROM economic_ledger_entries "
@@ -89,9 +91,8 @@ def test_issue221_legitimate_paid_b_source_after_reprice_and_replay(tmp_path):
         assert purchase.purchase_id == receipt.purchase_id
         assert purchase.amount_minor == 10
         before = _balance_and_stock(c, world)
-        assert owner.complete_purchase(
-            c, world, people[1], action_id="issue221-buy",
-            offer_id=offer.offer_id) == receipt
+        assert owner._paid_food_source(
+            c, world, people[1], receipt.received_stack_id)[1] == purchase
         assert _balance_and_stock(c, world) == before
 
 
