@@ -1,8 +1,30 @@
 # Artificial Civilization Engine roadmap
 
-**Status reviewed on 2026-11-17** against [main at 0ac8ddb](https://github.com/Blovikos/artificial-civilization-engine/commit/0ac8ddb3f13581f79ce16b5b541e707774c59bbe).
+**Status reviewed on 2026-11-18** against [main engineering merge 28ec0035](https://github.com/Blovikos/artificial-civilization-engine/commit/28ec0035502bdf6f3376de08659ca25e41d6f99b). Prior issue-by-issue entries are historical checkpoints, not the current merge status.
 
 ACE is a persistent simulation of people and their societies. An inhabitant's body, memories, beliefs, goals, emotions, and relationships should shape their choices over time. The developer sets initial conditions and rules. Inhabitants' actions and interactions determine what happens next. The [product charter](PRODUCT_CHARTER.md) describes the full ambition, the [architecture](ARCHITECTURE.md) defines system boundaries, and [PROGRESS.md](../PROGRESS.md) records implementation history.
+
+
+## Latest accepted milestone — Research v3 engineering dispatcher
+
+**MERGED in main:** Lead PR #146 (main merge `28ec0035`), incorporating
+Core causal time, complete twelve-body time progression, Biology finite
+resources, and Economist restartable voluntary economic appointments and
+signed money/material/food settlement. Independent QA #153 verified one real
+30-day (2,592,000-second) seed-77 H12/P20/R6 world with a final six-hour
+tail, SQLite restart and replay. QA #154 verified same-slot concurrent
+at-most-once settlement, stale quiet-time rejection, mandatory event rollback
+and retry. Four release-head Python jobs completed success: fast 135 and
+full 828 on both 3.11 and 3.12 ([Actions](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44245357260)).
+
+**Next scientific milestone remains HOLD / NO-RUN:** prospectively freeze
+the v3 cross-arm protocol and audit H6/H12 invitations, P0/P20 wages,
+R0/R6 source renewal, seeds, fatigue/energy, pre-treatment matching and
+full intermediate body/event/privacy artifacts. Seek independent QA and
+research-owner approval before scheduling the 80-world cohort. One working
+30-day clock and individual paid meals are **not** evidence of universal
+nutrition or an endogenous long-run economic equilibrium.
+
 
 ## Where ACE stands
 

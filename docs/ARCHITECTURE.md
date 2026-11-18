@@ -443,3 +443,23 @@ Research v3 or a substitute for verified prospective dispatch.
 ### Opt-in v3 economic appointment adapter (#151; stacked PR #152)
 
 The persisted six-firm dispatcher enters `app/experiments/v3_economic_slots.py` for one economic decision per `step()` (harvest, prework shop/list/eat, worker production, postwork shop/list/eat). Immutable per-world slot order and actor decisions are receipts, not authoritative balances; only existing harvest, production, enterprise, payroll, and action gateway services mutate money/material/clock. Time-bearing paths share `StudyTime`/`TransactionalWorldTimeHooks` in the same Core writer. Intent is persisted before an offer/reservation/purchase/action; restart must recover the original domain receipt using the same key. A worker's service consent is recorded separately **after** the manager's real offer. See [v3 appointment contract](specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md). This is not a full population scheduler or a certified research run.
+
+### Engineering-integrated v3 dispatcher — main merge 28ec0035 (2026-11-18)
+
+Lead integration PR #146 incorporates the Core causal-time writer, trusted
+same-transaction due-event settling, opt-in six-firm transactional domain-time
+hook, and Economist's persisted single economic appointment dispatcher.
+Only validated Core/domain operations mutate authoritative world snapshots,
+12 bodies, company stock, payroll and paid food. Quiet intervals are bounded
+by due events, UTC midnight, and the fixed experiment horizon; stale
+authorization fails closed, with SQL rollback and idempotent restart/replay.
+Independent QA PRs #153/#154 were included before release. Concurrent calls
+for the same harvest slot commit at most once; an obligatory event inserted
+after a quiet-head check blocks an invalid time increment.
+
+The accepted scope is **engineering integration**: one fully persisted
+30-day H12/P20/R6 dispatcher trace was audited, and Python 3.11/3.12 fast
+and full tests passed at PR head `7fb189cb` in Actions 44245357260.
+Research-v3 causal identification, comprehensive intermediate body-history
+reconstruction, and the 80-world cohort remain unapproved; observer evidence
+does not confer write authority or establish scientific conclusions.
