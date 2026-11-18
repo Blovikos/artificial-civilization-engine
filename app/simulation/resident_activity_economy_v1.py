@@ -14,7 +14,6 @@ from app.domain.organization import OrganizationProductionOrder, OrganizationPro
 from app.domain.labor import EmploymentContract
 from app.domain.finance import EnterpriseLoan
 from app.domain.freight import FreightAgreement
-from app.domain.organization import OrganizationShipment
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.resident_activity_lifecycle import _start_fingerprint
 from app.simulation.resident_activity_biology_v1 import (
