@@ -611,13 +611,16 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         )
         provider=(enterprise_provider if enterprise_provider is not None else
             OwnFirmRecoveryProvider(firm_history,world.world_id,
-                job.recipe.output_resource_type,initial_quote)
+                job.recipe.output_resource_type,initial_quote,
+                paired_order=paired_offer_order)
             if firm_crisis_management else
             OwnCashAdaptiveProvider(firm_history,world.world_id,
-                job.recipe.output_resource_type,initial_quote)
+                job.recipe.output_resource_type,initial_quote,
+                paired_order=paired_offer_order)
             if firm_history is not None else
             AdaptiveEnterpriseProvider(job.recipe.output_resource_type,
-                initial_price_minor=initial_quote))
+                initial_price_minor=initial_quote,
+                paired_order=paired_offer_order))
         if fresh_stack_ids is not None:
             provider = _FreshFlourRetail(provider, fresh_stack_ids)
         manager = store.load_character(job.manager_id)
