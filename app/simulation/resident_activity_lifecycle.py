@@ -1,0 +1,533 @@
+"""Issue #178: opt-in durable overlapping resident activity *infrastructure*.
+
+This is NOT a second world scheduler, a sleep executor or an economy runner.
+Only trusted Core dispatch may call it. No domain completion/time adapter is
+certified here pending Biology #181 and Economist's timestamp-priority signoff.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+import json
+import sqlite3
+from typing import Protocol
+
+from app.domain.models import CharacterState, WorldState
+from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.causal_time import V3_END_UTC, V3_RESIDENTS, _body_hash, _utc_second
+
+LIFECYCLE_PROPERTY = "core_resident_activity_lifecycle_v1"
+PHYSICAL_PROPERTY = "core_activity_physical_contract_v1"
+DUE_PROPERTY = "core_activity_due_contract_v1"
+RESOURCE_PROPERTY = "core_activity_resource_contract_v1"
+KINDS = frozenset(("sleep", "eat", "drink", "work", "harvest", "travel"))
+# Until the domain owners sign and implement their adapters, real time and
+# completion are deliberately disabled. Tests use explicit fixture mode.
+APPROVED_PHYSICAL_CONTRACTS: frozenset[str] = frozenset()
+APPROVED_COMPLETION_CONTRACTS: frozenset[str] = frozenset()
+
+
+class ActivityBlocked(ValueError):
+    """A proposed transition cannot be proved under the authoritative writer."""
+
+
+@dataclass(frozen=True)
+class ResourceClaimV1:
+    resource_key: str
+    units: int
+
+
+@dataclass(frozen=True)
+class ActivityStartV1:
+    world_id: str
+    action_id: str
+    actor_id: str
+    kind: str
+    started_at: datetime
+    duration_seconds: int
+    phase_order: int = 0
+    claims: tuple[ResourceClaimV1, ...] = ()
+    version: int = 1
+
+
+@dataclass(frozen=True)
+class ActivityBoundaryV1:
+    world_id: str
+    boundary_id: str
+    at_utc: datetime
+    expected_tick: int
+    horizon_utc: datetime
+    version: int = 1
+
+
+@dataclass(frozen=True)
+class ActivityTerminalV1:
+    world_id: str
+    action_id: str
+    operation_id: str
+    at_utc: datetime
+    outcome: str  # cancel or complete; only owner-signed completion is allowed
+    version: int = 1
+
+
+class ActivityResources(Protocol):
+    contract_version: str
+
+    def authorize(self, connection: sqlite3.Connection, world: WorldState,
+                  actor: CharacterState, kind: str,
+                  claims: tuple[ResourceClaimV1, ...]) -> None:
+        """Validate voluntary action, actor rights, position and genuine asset."""
+
+    def capacity(self, connection: sqlite3.Connection, world: WorldState,
+                 actor: CharacterState, resource_key: str) -> int:
+        """Authoritative currently reservable units, excluding Core claims."""
+
+
+class ActivityPhysicalTime(Protocol):
+    contract_version: str
+
+    def advance_all(self, people: list[CharacterState], seconds: int,
+                    at_utc: datetime) -> None:
+        """Owner-approved partition-stable passive time for EVERY resident."""
+
+
+class ActivityDueTime(Protocol):
+    contract_version: str
+
+    def next_due_at(self, connection: sqlite3.Connection,
+                    world: WorldState) -> datetime | None: ...
+
+    def next_opportunity_at(self, connection: sqlite3.Connection,
+                            world: WorldState) -> datetime | None: ...
+
+    def settle_progress(self, connection: sqlite3.Connection, world: WorldState,
+                        end_utc: datetime, seconds: int,
+                        boundary_id: str) -> tuple[str, ...]: ...
+
+    def settle_due(self, connection: sqlite3.Connection, world: WorldState,
+                   end_utc: datetime, boundary_id: str) -> tuple[str, ...]: ...
+
+
+class ActivityCompletion(Protocol):
+    contract_version: str
+
+    def complete(self, connection: sqlite3.Connection, world: WorldState,
+                 actor: CharacterState, action: dict) -> tuple[str, ...]:
+        """Perform validated physical/material/payroll effects in SAME writer."""
+
+
+def _json(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def _fingerprint(payload: object) -> str:
+    return sha256(_json(payload).encode("utf-8")).hexdigest()
+
+
+def _event(connection: sqlite3.Connection, world_id: str, cause: str,
+           kind: str, instant: datetime, actor: str | None,
+           details: dict) -> str:
+    event_id = _fingerprint((world_id, cause, kind))
+    connection.execute(
+        """INSERT INTO core_activity_events_v1
+           (event_id,world_id,at_utc,actor_id,kind,cause_id,event_json)
+           VALUES(?,?,?,?,?,?,?)""",
+        (event_id, world_id, instant.isoformat(), actor, kind, cause,
+         _json({"event_id": event_id, "world_id": world_id,
+                "at_utc": instant.isoformat(), "actor_id": actor,
+                "kind": kind, "cause_id": cause, "details": details})),
+    )
+    return event_id
+
+
+class ResidentActivityLifecycleV1:
+    """A Core SQLite transaction gateway; never chooses residents or actions.
+
+    install_schema is explicit and additive. A dispatcher must inject audited
+    rights, physics and due adapters; arbitrary resident providers cannot call
+    these methods or attest trust. fixture_mode is ONLY for deterministic tests.
+    """
+
+    def __init__(self, store: SQLiteStore, resources: ActivityResources,
+                 physical: ActivityPhysicalTime, due: ActivityDueTime,
+                 completion: ActivityCompletion | None = None,
+                 *, fixture_mode: bool = False, fault=None):
+        self.store, self.resources = store, resources
+        self.physical, self.due, self.completion = physical, due, completion
+        self.fixture_mode, self.fault = fixture_mode, fault
+        for service, methods in (
+            (resources, ("authorize", "capacity")),
+            (physical, ("advance_all",)),
+            (due, ("next_due_at", "next_opportunity_at",
+                   "settle_progress", "settle_due")),
+        ):
+            if not isinstance(getattr(service, "contract_version", None), str) or not service.contract_version:
+                raise ActivityBlocked("Missing mandatory versioned domain adapter.")
+            if any(not callable(getattr(service, method, None)) for method in methods):
+                raise ActivityBlocked("Missing mandatory domain adapter method.")
+        if completion is not None and (
+            not isinstance(getattr(completion, "contract_version", None), str)
+            or not completion.contract_version
+            or not callable(getattr(completion, "complete", None))
+        ):
+            raise ActivityBlocked("Incomplete domain completion adapter.")
+
+    def _fault(self, stage: str) -> None:
+        if self.fault is not None:
+            self.fault(stage)
+
+    def _gate(self, world: WorldState) -> None:
+        if (type(world.properties.get(LIFECYCLE_PROPERTY)) is not int
+                or world.properties[LIFECYCLE_PROPERTY] != 1
+                or world.properties.get(PHYSICAL_PROPERTY) != self.physical.contract_version
+                or world.properties.get(DUE_PROPERTY) != self.due.contract_version
+                or world.properties.get(RESOURCE_PROPERTY) != self.resources.contract_version
+                or not _utc_second(world.simulation_time)
+                or world.simulation_time > V3_END_UTC):
+            raise ActivityBlocked("Unknown/unconfigured opt-in lifecycle or clock contract.")
+
+    def install_schema(self, world: WorldState) -> None:
+        """An explicit opt-in migration; no legacy state or tables are rewritten."""
+        self._gate(world)
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT state_json FROM world_snapshots WHERE world_id=?",
+                            (world.world_id,)).fetchone()
+            if row is None or row["state_json"] != world.model_dump_json():
+                raise ActivityBlocked("Cannot install on absent/stale world.")
+            c.execute("""CREATE TABLE IF NOT EXISTS core_activity_schema_v1(
+                world_id TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK(version=1))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS core_activity_actions_v1(
+                action_id TEXT PRIMARY KEY, world_id TEXT NOT NULL,
+                actor_id TEXT NOT NULL, kind TEXT NOT NULL,
+                started_at TEXT NOT NULL, ends_at TEXT NOT NULL,
+                phase_order INTEGER NOT NULL, status TEXT NOT NULL
+                    CHECK(status IN ('active','cancelled','completed')),
+                fingerprint TEXT NOT NULL, start_receipt TEXT NOT NULL,
+                terminal_id TEXT, terminal_fingerprint TEXT, terminal_receipt TEXT)""")
+            c.execute("""CREATE UNIQUE INDEX IF NOT EXISTS core_activity_actor_occupied_v1
+                ON core_activity_actions_v1(world_id,actor_id) WHERE status='active'""")
+            c.execute("""CREATE TABLE IF NOT EXISTS core_activity_claims_v1(
+                action_id TEXT NOT NULL, world_id TEXT NOT NULL,
+                resource_key TEXT NOT NULL, units INTEGER NOT NULL CHECK(units>0),
+                PRIMARY KEY(action_id,resource_key))""")
+            c.execute("""CREATE INDEX IF NOT EXISTS core_activity_claims_world_v1
+                ON core_activity_claims_v1(world_id,resource_key)""")
+            c.execute("""CREATE TABLE IF NOT EXISTS core_activity_boundaries_v1(
+                world_id TEXT NOT NULL, boundary_id TEXT NOT NULL,
+                fingerprint TEXT NOT NULL, receipt_json TEXT NOT NULL,
+                PRIMARY KEY(world_id,boundary_id))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS core_activity_events_v1(
+                event_id TEXT PRIMARY KEY, world_id TEXT NOT NULL,
+                at_utc TEXT NOT NULL, actor_id TEXT, kind TEXT NOT NULL,
+                cause_id TEXT NOT NULL, event_json TEXT NOT NULL)""")
+            c.execute("""CREATE TABLE IF NOT EXISTS core_activity_day_snapshots_v1(
+                world_id TEXT NOT NULL, day_end_utc TEXT NOT NULL,
+                actor_id TEXT NOT NULL, state_json TEXT NOT NULL,
+                PRIMARY KEY(world_id,day_end_utc,actor_id))""")
+            existing = c.execute(
+                "SELECT version FROM core_activity_schema_v1 WHERE world_id=?",
+                (world.world_id,),
+            ).fetchone()
+            if existing is None:
+                c.execute("INSERT INTO core_activity_schema_v1 VALUES(?,1)",
+                          (world.world_id,))
+            elif existing["version"] != 1:
+                raise ActivityBlocked("Unknown persisted lifecycle schema version.")
+
+    def _cas(self, c: sqlite3.Connection, world: WorldState,
+             people: list[CharacterState]) -> dict[str, CharacterState]:
+        self._gate(world)
+        if (len(people) != 12
+                or {p.character_id for p in people} != V3_RESIDENTS
+                or any(p.world_id != world.world_id for p in people)):
+            raise ActivityBlocked("Requires exactly 12 unique same-world residents.")
+        marker = c.execute("SELECT version FROM core_activity_schema_v1 WHERE world_id=?",
+                           (world.world_id,)).fetchone()
+        if marker is None or marker["version"] != 1:
+            raise ActivityBlocked("Lifecycle schema migration missing or unknown.")
+        saved = c.execute("SELECT state_json FROM world_snapshots WHERE world_id=?",
+                          (world.world_id,)).fetchone()
+        if saved is None or saved["state_json"] != world.model_dump_json():
+            raise ActivityBlocked("Stale world snapshot.")
+        persisted = c.execute(
+            "SELECT character_id,state_json FROM character_snapshots WHERE world_id=?",
+            (world.world_id,),
+        ).fetchall()
+        expected = {p.character_id: p.model_dump_json() for p in people}
+        if {p["character_id"]: p["state_json"] for p in persisted} != expected:
+            raise ActivityBlocked("Stale, foreign or incomplete 12-body population.")
+        return {p.character_id: p for p in people}
+
+    @staticmethod
+    def _check_id(value: str) -> bool:
+        return isinstance(value, str) and 0 < len(value) <= 200
+
+    def start(self, req: ActivityStartV1, world: WorldState,
+              people: list[CharacterState]) -> dict:
+        if (req.version != 1 or not self._check_id(req.action_id)
+                or req.kind not in KINDS or not self._check_id(req.actor_id)
+                or type(req.duration_seconds) is not int or req.duration_seconds <= 0
+                or type(req.phase_order) is not int or not 0 <= req.phase_order <= 1000
+                or not _utc_second(req.started_at)
+                or not isinstance(req.claims, tuple)
+                or len(req.claims) > 32
+                or any(not isinstance(x, ResourceClaimV1)
+                       or not self._check_id(x.resource_key)
+                       or type(x.units) is not int or x.units <= 0
+                       for x in req.claims)
+                or len({x.resource_key for x in req.claims}) != len(req.claims)
+                or req.world_id != world.world_id):
+            raise ActivityBlocked("Malformed typed activity proposal.")
+        identity = _fingerprint({
+            **asdict(req), "started_at": req.started_at.isoformat(),
+            "claims": [asdict(x) for x in sorted(req.claims, key=lambda c: c.resource_key)],
+        })
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            prior = c.execute(
+                "SELECT fingerprint,start_receipt FROM core_activity_actions_v1 WHERE action_id=?",
+                (req.action_id,),
+            ).fetchone()
+            if prior is not None:
+                if prior["fingerprint"] != identity:
+                    raise ActivityBlocked("Reused action ID with changed payload.")
+                return json.loads(prior["start_receipt"])
+            residents = self._cas(c, world, people)
+            if req.actor_id not in residents or req.started_at != world.simulation_time:
+                raise ActivityBlocked("Wrong actor or stale start head.")
+            if req.started_at + timedelta(seconds=req.duration_seconds) > V3_END_UTC:
+                raise ActivityBlocked("Action exceeds exclusive study horizon.")
+            if c.execute("SELECT 1 FROM action_results WHERE action_id=?",
+                         (req.action_id,)).fetchone():
+                raise ActivityBlocked("Action ID already belongs to legacy action.")
+            if c.execute("""SELECT 1 FROM core_activity_actions_v1
+                WHERE world_id=? AND actor_id=? AND status='active'""",
+                (req.world_id, req.actor_id)).fetchone():
+                raise ActivityBlocked("Actor is occupied until terminal settlement.")
+            actor = residents[req.actor_id]
+            self.resources.authorize(c, world, actor, req.kind, req.claims)
+            for claim in req.claims:
+                capacity = self.resources.capacity(c, world, actor, claim.resource_key)
+                if type(capacity) is not int or capacity < 0:
+                    raise ActivityBlocked("Resource capacity is not authoritative.")
+                reserved = c.execute("""SELECT COALESCE(SUM(r.units),0) AS n
+                    FROM core_activity_claims_v1 r JOIN core_activity_actions_v1 a
+                    ON a.action_id=r.action_id WHERE r.world_id=?
+                    AND r.resource_key=? AND a.status='active'""",
+                    (req.world_id, claim.resource_key)).fetchone()["n"]
+                if claim.units + reserved > capacity:
+                    raise ActivityBlocked("Insufficient unreserved resource capacity.")
+            ends = req.started_at + timedelta(seconds=req.duration_seconds)
+            event = _event(c, req.world_id, req.action_id, "activity.started",
+                           req.started_at, req.actor_id,
+                           {"kind": req.kind, "ends_at": ends.isoformat(),
+                            "claims": [asdict(x) for x in req.claims]})
+            receipt = {"version": 1, "world_id": req.world_id,
+                       "action_id": req.action_id, "actor_id": req.actor_id,
+                       "kind": req.kind, "started_at": req.started_at.isoformat(),
+                       "ends_at": ends.isoformat(), "status": "active",
+                       "fingerprint": identity, "event_id": event}
+            c.execute("""INSERT INTO core_activity_actions_v1
+                (action_id,world_id,actor_id,kind,started_at,ends_at,
+                 phase_order,status,fingerprint,start_receipt)
+                 VALUES(?,?,?,?,?,?,?,'active',?,?)""",
+                (req.action_id,req.world_id,req.actor_id,req.kind,
+                 req.started_at.isoformat(),ends.isoformat(),req.phase_order,
+                 identity,_json(receipt)))
+            for claim in req.claims:
+                c.execute("INSERT INTO core_activity_claims_v1 VALUES(?,?,?,?)",
+                          (req.action_id,req.world_id,claim.resource_key,claim.units))
+            self._fault("after_start_sql")
+        return receipt
+
+    def advance_to_next_boundary(self, req: ActivityBoundaryV1, world: WorldState,
+                                 people: list[CharacterState]) -> dict:
+        if (req.version != 1 or req.world_id != world.world_id
+                or not self._check_id(req.boundary_id)
+                or not _utc_second(req.at_utc) or not _utc_second(req.horizon_utc)
+                or type(req.expected_tick) is not int or req.expected_tick < 0
+                or req.horizon_utc <= req.at_utc or req.horizon_utc > V3_END_UTC):
+            raise ActivityBlocked("Malformed boundary request.")
+        identity = _fingerprint({**asdict(req), "at_utc": req.at_utc.isoformat(),
+                                  "horizon_utc": req.horizon_utc.isoformat(),
+                                  "physical": self.physical.contract_version,
+                                  "due": self.due.contract_version})
+        if (not self.fixture_mode and
+                self.physical.contract_version not in APPROVED_PHYSICAL_CONTRACTS):
+            raise ActivityBlocked("Biology #181 partition-stable physics not yet approved.")
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            prior = c.execute("""SELECT fingerprint,receipt_json FROM core_activity_boundaries_v1
+                WHERE world_id=? AND boundary_id=?""",
+                (req.world_id,req.boundary_id)).fetchone()
+            if prior is not None:
+                if prior["fingerprint"] != identity:
+                    raise ActivityBlocked("Reused boundary ID with changed request.")
+                return json.loads(prior["receipt_json"])
+            self._cas(c, world, people)
+            if world.simulation_time != req.at_utc or world.simulation_tick != req.expected_tick:
+                raise ActivityBlocked("Stale requested boundary head/tick.")
+            active = c.execute("""SELECT * FROM core_activity_actions_v1
+                WHERE world_id=? AND status='active'
+                ORDER BY ends_at,phase_order,actor_id,action_id""",
+                (req.world_id,)).fetchall()
+            if any(datetime.fromisoformat(a["ends_at"]) <= req.at_utc for a in active):
+                raise ActivityBlocked("Already finished actor action must be settled first.")
+            due = self.due.next_due_at(c, world)
+            opportunity = self.due.next_opportunity_at(c, world)
+            for instant in (due, opportunity):
+                if instant is not None and (not _utc_second(instant) or instant <= req.at_utc):
+                    raise ActivityBlocked("Due or unresolved opportunity at current head.")
+            tomorrow = datetime.combine(
+                (req.at_utc + timedelta(days=1)).date(), datetime.min.time(),
+                tzinfo=timezone.utc,
+            )
+            end = min(req.horizon_utc, tomorrow, V3_END_UTC,
+                      *(datetime.fromisoformat(a["ends_at"]) for a in active),
+                      *([due] if due is not None else []),
+                      *([opportunity] if opportunity is not None else []))
+            seconds = int((end - req.at_utc).total_seconds())
+            if seconds <= 0:
+                raise ActivityBlocked("No positive interval may be committed.")
+            ending = [a for a in active if a["ends_at"] == end.isoformat()]
+            # Exact-time physical+financial precedence is unsigned: refuse a
+            # tie rather than silently choose action-first or loan-first.
+            if ending and due == end and not self.fixture_mode:
+                raise ActivityBlocked("Economist exact-head precedence unsigned.")
+            clones = [p.model_copy(deep=True) for p in
+                      sorted(people, key=lambda p: p.character_id)]
+            before = _body_hash(clones)
+            unchanged = {p.character_id: p.model_dump(mode="json", exclude={"body"})
+                         for p in clones}
+            self.physical.advance_all(clones, seconds, end)
+            if {p.character_id: p.model_dump(mode="json", exclude={"body"})
+                for p in clones} != unchanged:
+                raise ActivityBlocked("Physical adapter attempted non-body changes.")
+            after = _body_hash(clones)
+            next_world = world.model_copy(deep=True)
+            next_world.simulation_time = end
+            next_world.simulation_tick += 1
+            self.store._upsert_world(c, next_world)
+            for resident in clones:
+                self.store._upsert_character(c, resident)
+            self._fault("after_body_sql")
+            progress = self.due.settle_progress(c, world, end, seconds, req.boundary_id)
+            if not isinstance(progress, tuple) or any(
+                not isinstance(r, str) or not r for r in progress
+            ):
+                raise ActivityBlocked("Invalid production-progress receipt.")
+            self._fault("after_progress_sql")
+            # Domain completions are NOT called here. In a future signed
+            # adapter they must precede exact-tie discrete due events.
+            if ending and due == end:
+                if not self.fixture_mode:
+                    raise ActivityBlocked("Unsigned economic same-head order.")
+                # Fixture-only ties do not settle real money or sleep rewards.
+            due_receipts = self.due.settle_due(c, world, end, req.boundary_id)
+            if not isinstance(due_receipts, tuple) or any(
+                not isinstance(r, str) or not r for r in due_receipts
+            ):
+                raise ActivityBlocked("Invalid due-event receipt.")
+            remaining = self.due.next_due_at(c, next_world)
+            if remaining is not None and remaining <= end:
+                raise ActivityBlocked("Due event left unsettled at boundary.")
+            self._fault("after_due_sql")
+            event = _event(c, req.world_id, req.boundary_id, "activity.boundary",
+                           end, None, {"start": req.at_utc.isoformat(),
+                           "end": end.isoformat(), "elapsed_seconds": seconds,
+                           "ending_action_ids": [a["action_id"] for a in ending]})
+            if end == tomorrow:
+                for resident in clones:
+                    c.execute("""INSERT INTO core_activity_day_snapshots_v1
+                        (world_id,day_end_utc,actor_id,state_json) VALUES(?,?,?,?)""",
+                        (req.world_id,end.isoformat(),resident.character_id,
+                         resident.model_dump_json()))
+            receipt = {"version": 1, "world_id": req.world_id,
+                       "boundary_id": req.boundary_id, "fingerprint": identity,
+                       "start_utc": req.at_utc.isoformat(), "end_utc": end.isoformat(),
+                       "elapsed_seconds": seconds, "old_tick": req.expected_tick,
+                       "new_tick": next_world.simulation_tick, "before_body_sha256": before,
+                       "after_body_sha256": after, "event_id": event,
+                       "ending_action_ids": [a["action_id"] for a in ending],
+                       "progress_receipt_ids": list(progress),
+                       "due_receipt_ids": list(due_receipts)}
+            c.execute("INSERT INTO core_activity_boundaries_v1 VALUES(?,?,?,?)",
+                      (req.world_id,req.boundary_id,identity,_json(receipt)))
+            self._fault("after_receipt_sql")
+        # In-memory state changes ONLY after successful SQLite commit.
+        world.simulation_time = end
+        world.simulation_tick = next_world.simulation_tick
+        by_id = {p.character_id: p for p in clones}
+        for person in people:
+            person.body = by_id[person.character_id].body
+        return receipt
+
+    def complete_or_cancel(self, req: ActivityTerminalV1, world: WorldState,
+                           people: list[CharacterState]) -> dict:
+        if (req.version != 1 or req.world_id != world.world_id
+                or not self._check_id(req.action_id)
+                or not self._check_id(req.operation_id)
+                or req.outcome not in ("cancel", "complete")
+                or not _utc_second(req.at_utc)):
+            raise ActivityBlocked("Malformed typed terminal request.")
+        if req.outcome == "complete" and (
+            self.completion is None or
+            (not self.fixture_mode and
+             self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS)
+        ):
+            raise ActivityBlocked("Domain completion contracts not approved.")
+        identity = _fingerprint({**asdict(req), "at_utc": req.at_utc.isoformat(),
+                                 "completion": (self.completion.contract_version
+                                                if req.outcome == "complete" else None)})
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            action = c.execute("SELECT * FROM core_activity_actions_v1 WHERE action_id=?",
+                               (req.action_id,)).fetchone()
+            if action is None or action["world_id"] != req.world_id:
+                raise ActivityBlocked("No action in the requested world.")
+            if action["terminal_receipt"] is not None:
+                if action["terminal_id"] != req.operation_id or action["terminal_fingerprint"] != identity:
+                    raise ActivityBlocked("Terminal replay changed identity or outcome.")
+                return json.loads(action["terminal_receipt"])
+            residents = self._cas(c, world, people)
+            if req.at_utc != world.simulation_time or action["status"] != "active":
+                raise ActivityBlocked("Stale head or inactive action.")
+            ends = datetime.fromisoformat(action["ends_at"])
+            if req.outcome == "complete":
+                if req.at_utc != ends:
+                    raise ActivityBlocked("Only full real duration can complete.")
+                previous = c.execute("""SELECT action_id FROM core_activity_actions_v1
+                    WHERE world_id=? AND status='active' AND ends_at=?
+                    ORDER BY phase_order,actor_id,action_id LIMIT 1""",
+                    (req.world_id, action["ends_at"])).fetchone()
+                if previous is None or previous["action_id"] != req.action_id:
+                    raise ActivityBlocked("Completion violates stable same-head order.")
+            elif req.at_utc > ends:
+                raise ActivityBlocked("Cancellation cannot backdate a finished action.")
+            receipts: tuple[str, ...] = ()
+            if req.outcome == "complete":
+                receipts = self.completion.complete(
+                    c, world, residents[action["actor_id"]], dict(action),
+                )
+                if not isinstance(receipts, tuple) or any(
+                    not isinstance(r, str) or not r for r in receipts
+                ):
+                    raise ActivityBlocked("Invalid domain completion receipts.")
+            self._fault("after_completion_sql")
+            event = _event(c, req.world_id, req.operation_id,
+                           "activity." + ("completed" if req.outcome == "complete" else "cancelled"),
+                           req.at_utc, action["actor_id"],
+                           {"action_id":req.action_id, "domain_receipt_ids": list(receipts)})
+            receipt = {"version":1, "world_id":req.world_id,
+                       "action_id":req.action_id, "operation_id":req.operation_id,
+                       "status": "completed" if req.outcome == "complete" else "cancelled",
+                       "at_utc":req.at_utc.isoformat(), "event_id": event,
+                       "domain_receipt_ids":list(receipts)}
+            c.execute("""UPDATE core_activity_actions_v1 SET
+                status=?,terminal_id=?,terminal_fingerprint=?,terminal_receipt=?
+                WHERE action_id=? AND status='active'""",
+                (receipt["status"],req.operation_id,identity,_json(receipt),req.action_id))
+            self._fault("after_terminal_sql")
+        return receipt
