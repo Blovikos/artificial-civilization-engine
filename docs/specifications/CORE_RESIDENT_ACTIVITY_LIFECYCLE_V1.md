@@ -170,3 +170,15 @@ and independent QA #132. No prospective study run is authorized.
 4. Independent QA validates negative suite; verify all four
    `paid-food-fast` and full `test` Python 3.11/3.12 jobs **on final SHA**.
    Then request Lead integration review. No direct merge or paid LLM.
+
+
+## Subsequent independent Biology-only integration candidate (#187, 2026-11-18)
+
+The APPROVED_* sets and production-disable statements above describe the *staged
+#184 SHA*, not the later draft #187. Candidate #187 explicitly enables the
+signed Biology #183 physical contract **only** for `sleep` and finite `drink`,
+completing those inside the same SQLite boundary before due settlement.
+Financial actions and the Economist #186 transaction writer remain disabled.
+The 07:00/08:00 synthetic due tests do not prove loan/payroll semantics.
+See `CORE_BIOLOGY_LIFECYCLE_INTEGRATION_V1.md`. #187 requires independent QA
+and final CI before it can supersede this staged release HOLD.

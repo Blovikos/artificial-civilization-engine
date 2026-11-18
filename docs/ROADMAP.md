@@ -261,3 +261,10 @@ and appointment integration, actor-private observation, true owner-domain
 completion receipts, QA #132 and 4/4 final-SHA Python Actions jobs.
 Legacy serialized worlds and ongoing RC3 scientific HOLD/NO-RUN remain intact.
 Full boundaries and migration: [Core lifecycle v1](specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md).
+
+
+### Issue #178 — integration follow-on to Core #184 (draft #187, 2026-11-18)
+
+- Draft physical-only integration of Biology #183 has explicit twelve-carry migration, shared elapsed needs/adaptation/development, full-duration sleep, owner/public finite-water reservation and atomic completion/receipts; negative tests cover 07:00/08:00 fixture dues, SQL fault and restart/replay.
+- BLOCKED: Economist #186 shared-writer real financial/material reservations on every debit, payment+manager fee receipt and loan/payment at exact tie; Core cannot admit paid work, harvest, trade or paid food until that contract lands.
+- BLOCKED: trusted owner-grant issuance/revocation protocol, actor-limited observation, full due-domain integration, independent QA and exact-final-SHA 4/4 Python 3.11/3.12 Actions. Do not merge candidate, merge Lead #185 automatically, or conduct prospective RC3.

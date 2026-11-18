@@ -984,3 +984,8 @@ physical/finance completion and prospective RC3 study disabled. Legacy
 `WorldSimulationScheduler` unchanged. See
 `docs/specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md` for explicit
 limitations and required QA/CI before Lead may merge.
+
+
+### 2026-11-18 — Core #178 / draft PR #187: Biology #183 physical integration candidate (NOT RELEASED)
+
+Source: main `dc132c3285b065a96fc47d2e2625f143c475aac5`, staged Core #184 `147ec113e018541cb815199e19e2040b6c3fa1e2`, Biology #183 `1989fac9398db3f32e3b7d775d57efad84c9658c`; PR #185 intentionally excluded. Additive, opt-in Biology time carry/finite-water layer in `app/simulation/resident_activity_biology_v1.py`, atomic Biology completion inside Core boundary, twelve-world-body/carry CAS, deterministic 7200 s sleep, reserve-and-debit real co-located water with owner/public access, persisted receipts, fault/restart/replay tests. New world marker `core_activity_physical_only_no_economy_v1=1` is REQUIRED for the deliberately finance-free no-due adapter; it cannot impersonate Economist's delivery/loan ordering. Owner grants/actor-limited observation, actual economic due adapter, payroll/work/harvest, cash/material reservation, manager fee, QA and Lead integration remain HOLD. Research RC3 cohort remains NO-RUN. Integrated exact-final-SHA CI was not yet certified at drafting; report only completed jobs with actual HEAD SHA. See `docs/specifications/CORE_BIOLOGY_LIFECYCLE_INTEGRATION_V1.md`.

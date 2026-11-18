@@ -478,3 +478,8 @@ and atomic owner receipts. Economist has ACKed completion-before-due
 precedence for B; actual payroll/loan settlement remains blocked. No real
 sleep or work completion is claimed. See [Core lifecycle v1](specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md)
 and proposed [ADR #174](https://github.com/Blovikos/artificial-civilization-engine/pull/174).
+
+
+### Core #178 experimental Biology lifecycle integration (draft PR #187, 2026-11-18)
+
+The opt-in `core_resident_activity_lifecycle_v1` can use `BiologyPhysicalTimeAdapterV1` to advance every resident exactly once per shared UTC interval with world+all-12 snapshot/carry CAS and a single SQLite writer. Biology-compliant, preauthorized 7200 s sleep and finite millilitre water complete before discrete due callbacks in that same writer, with persisted origin/resource/physical receipts, cancellation without reward, restart/replay and no change to unflagged serial worlds. `BiologyNoDueV1` is restricted to explicitly physical-only worlds and does not settle any real economic due. Financial dispatch remains disabled until owner #186 and integrated QA. This is an unreleased integration candidate, not an event-sourced global observer or a production RC3 runner.

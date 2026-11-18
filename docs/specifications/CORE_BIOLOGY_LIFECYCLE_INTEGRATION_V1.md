@@ -101,3 +101,9 @@ Independent QA #132 and Lead #175 and exact final-sha 4/4 GitHub Actions
 jobs on Python3.11/3.12 are required. No science cohort or paid provider
 is authorized. Rollback is to cease B dispatch, never rewrite an opted-in
 world as legacy or erase committed receipts.
+
+
+**No-due safety amendment:** `BiologyNoDueV1.next_due_at` refuses any world
+without `core_activity_physical_only_no_economy_v1=1` (integer, not bool).
+This marker is not a waiver of the real economy: do not apply it to financially
+active worlds or rely on it to skip existing obligations.
