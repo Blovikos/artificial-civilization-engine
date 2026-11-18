@@ -463,3 +463,7 @@ and full tests passed at PR head `7fb189cb` in Actions 44245357260.
 Research-v3 causal identification, comprehensive intermediate body-history
 reconstruction, and the 80-world cohort remain unapproved; observer evidence
 does not confer write authority or establish scientific conclusions.
+
+### RC3 opt-in day-end history (Core #158)
+
+The v3 StudyDispatcher explicitly enrolls an opening 12-resident world into a versioned, additive SQLite day-evidence contract. Existing Core action/quiet `BEGIN IMMEDIATE` writers append UTC-boundary body rows together with world/12 snapshots and domain receipts; due-at-head zero-second drains do not create a second clock or body sample. The read-only exporter verifies 12 opening + 360 day-end bodies, real UTC boundaries, chain/causal identifiers and terminal snapshot equality, refusing missing historical evidence. Ordinary older simulations and legacy `StrictStudyClock` observer proofs are not migrated or backfilled. Details and limitations: `docs/specifications/RESEARCH_V3_AUTHORITATIVE_DAY_EVIDENCE_V1.md`.

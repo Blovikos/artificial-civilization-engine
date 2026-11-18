@@ -966,3 +966,12 @@ Historical QA #117 negative tests remain unchanged.
 pre-registration, independently matched P0/P20 and H6/H12/R0/R6 arms across
 seeds/fatigue, privacy and intermediate physiology evidence remain separate
 scientific requirements. No paid LLM use or 80-world launch is authorized.
+
+## Core #158 — RC3 authoritative UTC day evidence (PR candidate, 2026-11-18)
+
+From `main@dc132c3285b065a96fc47d2e2625f143c475aac5`: introduced versioned dispatcher-only enrollment plus atomic 12-body opening/UTC day-end evidence for the 30-day Research v3 horizon. Every real v3 action or quiet interval uses the existing full-population Core writer, with append-only boundary and body tables, continuity hashes, committed cause/event/receipt identifiers, read-only verification/export, and no retroactive backfill. Full certification requires exactly 12 opening and 360 day-end bodies and terminal `2035-01-31T00:00:00Z`. Historical snapshots and Biology/Economist laws remain unchanged. See `docs/specifications/RESEARCH_V3_AUTHORITATIVE_DAY_EVIDENCE_V1.md`. Engineering and CI evidence require final PR checks and independent QA; Research #157 stays **HOLD / NO RUN** until owner reviews (#159/#160) and Lead #156 approval.
+
+
+## Lead integration #163 — Research v3 RC3 combined review candidate (2026-11-18)
+
+**DRAFT / NOT MERGED / SCIENTIFIC HOLD—NO-RUN.** This proposed branch combines Core #158 / PR #161 authoritative 12 opening plus 360 actual UTC day-end body records, Biology #159's explicit uncalibrated E1.0/E0.15 physical contract (no law changes), Economist #160 / PR #162 five independently initialized P/H/R pre-offer parity checks and read-only, paid-and-eaten/material/money receipt joins, and Research #96 / PR #157 exposure-aware RC3 candidate documentation. Component CI successes do not certify this combined tree. Lead #156/#163 must validate a finite offline study harness, exact future freeze identity and final-HEAD four Python jobs; independent QA #132 must adjudicate negative controls and artifact/privacy provenance. QA's seed-77 rested H12/P20/R6 pilot is already exposed. The Jan31 00:00 UTC day-30 source regeneration pulse is next-day opening, not resource available in study days 1–30. **No 80-world cohort, paid provider, or causal treatment claim is authorized.**

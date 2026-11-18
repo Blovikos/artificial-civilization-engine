@@ -249,3 +249,10 @@ CI matrices before an experimental go decision. Details in
 ### Review gate: restartable v3 economic appointments (Economist #151, PR #152)
 
 Opt-in single-slot harvest / prework retail / paid labor / postwork retail now has an implementation candidate with a durable actor decision journal and existing domain receipts. Before integration: demand final-SHA focused/full Python 3.11/3.12 CI, negative crash/restart replay with no repeated money, stock, reservation, food or elapsed seconds, and Lead/independent QA review. No automatic merge and no 80-world cohort. [Contract](specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md).
+
+- **Core #158 / Research RC3 engineering evidence candidate:** opt-in immutable UTC day-end bodies captured with authoritative time in one SQLite transaction; verify 12+360 records, rollback, restart, replay, no extra physiology and quiet terminal cutoff. Pending final 3.11/3.12 fast/full CI, Biology #159, Economist #160, QA #132 and Lead #156 ratification. This is not approval for the 80-world Research series; see `docs/specifications/RESEARCH_V3_AUTHORITATIVE_DAY_EVIDENCE_V1.md`.
+
+
+### Research v3 RC3 combined integration candidate — Lead #163
+
+A separate draft integration from main@dc132c3 combines Core #158's same-transaction 12+360 historical body evidence, Economist #160's UUID-independent five-arm pre-treatment matching and read-only real economy/paid-meal joins, Biology #159's uncalibrated physical assumption signoff, and Research #157's exposure-aware science candidate. The integration remains **HOLD / NO-RUN** pending a verified finite offline harness/export, exact-final-SHA 3.11/3.12 fast/full CI, Research-owner freeze review and independent QA #132. The historical seed-77 pilot is exposed and cannot count as prospective confirmation; Jan31 day-30 renewal is a next-day opening pulse. No cohort or paid LLM has been authorized. See [Lead Issue #163](https://github.com/Blovikos/artificial-civilization-engine/issues/163), [Core history](specifications/RESEARCH_V3_AUTHORITATIVE_DAY_EVIDENCE_V1.md) and [Economist matching](specifications/RC3_ECONOMIC_OPENING_AND_JOINS_V1.md).
