@@ -203,3 +203,6 @@ CI matrices before an experimental go decision. Details in
 
 
 - **#137 approved option A — Core implementation candidate (2026-11-18).** Versioned, additive opt-in idle-world transaction and SQLite receipts; max 3600s clipped at due event/UTC midnight/end, 12 ordinary bodies once, rollback and replay tests. Before adopting in Research v3, Biology #130 must approve ordinary physiology and no double-charge; Economist #131/#138/#140 must provide complete in-transaction event ordering and settlement; Research #134, Lead #128 and independent QA #132 must validate integration and final-SHA CI. A fixture-only 30-day elapsed-clock test is not approval for the real economy or 80 worlds.
+
+
+- Economist #141 / PR #142: opt-in six-firm Core #139 event-time integration candidate stacked with #140 deterministic offers. Atomic 900-second economic boundary, replay/rollback and H6/H12 tests; pending final four Python CI jobs, Core/Research review and independent QA. Not a certified 30-day v3 run.

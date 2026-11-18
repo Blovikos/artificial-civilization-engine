@@ -134,7 +134,6 @@ def test_real_six_firm_shipment_clips_3600_to_900_and_survives_restart(tmp_path)
         assert person.body.thirst == pytest.approx(min(1, old.thirst + .05 * .25))
         assert person.body.energy == pytest.approx(max(0, old.energy - .02 * .25))
     restarted = SQLiteStore(f.store.database_path)
-    f.store = restarted
     world, people = restarted.load_world(f.world.world_id), [
         restarted.load_character(f"resident-{i:03d}") for i in range(12)
     ]
@@ -195,6 +194,7 @@ def test_sql_failure_after_real_delivery_rolls_back_clock_stock_receipt_and_bodi
 def test_action_then_quiet_then_due_delivery_handoff(tmp_path):
     f = _six_firms(tmp_path / "handoff", regeneration=0)
     shipped, service = _make_real_900s_shipment(f)
+    start = f.world.simulation_time
     action = ActionProposal(
         action_id="real-six-firm-ordinary-denial", world_id=f.world.world_id,
         actor_character_id=f.residents[0].character_id, action_type="claim",
@@ -210,11 +210,7 @@ def test_action_then_quiet_then_due_delivery_handoff(tmp_path):
     )
     assert receipt.duration_seconds == 840
     assert service.get_shipment(shipped.shipment_id).received_stack_id is not None
-    assert f.world.simulation_time == action_start(f) + timedelta(seconds=900)
-
-
-def action_start(f):
-    return f.world.simulation_time - timedelta(seconds=900)
+    assert f.world.simulation_time == start + timedelta(seconds=900)
 
 
 @pytest.mark.parametrize("h", [6, 12])

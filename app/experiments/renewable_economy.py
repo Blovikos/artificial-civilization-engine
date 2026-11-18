@@ -1178,6 +1178,8 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                       "fulfilled_revenue_minor":bought.spent_minor+(early_market_purchases.spent_minor if early_market_purchases else 0),
                       "unfulfilled_household_orders":bought.unfulfilled,
                       "new_offers":offers,"need_updates":needs})
+        if strict_clock is not None:
+            strict_clock.checkpoint(day, "end", world)
     strict_certificate = strict_clock.certify(world) if strict_clock is not None else None
     access_summary=summarize_access_days(daily)
     final=audit(store,world.world_id)
@@ -1335,6 +1337,9 @@ def main():
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--seed",type=int,default=77)
     parser.add_argument("--days",type=int,default=30)
+    parser.add_argument("--strict-persisted-clock",action="store_true",
+                        help="Reject missing persisted UTC days instead of padding")
+    parser.add_argument("--timed-harvest-fee-minor",type=int,choices=(0,20))
     parser.add_argument("--adaptive",action="store_true")
     parser.add_argument("--enterprise-provider",choices=("deterministic","routerai"),default="deterministic")
     parser.add_argument("--resident-provider",choices=("deterministic","routerai"),default="deterministic")
@@ -1429,7 +1434,9 @@ def main():
         community_meals_per_location=args.community_meals_per_location,
         coordinated_labor_market=args.coordinated_labor_market,
         workforce_departure_day=args.workforce_departure_day,
-        study_food_invites=args.study_food_invites)
+        study_food_invites=args.study_food_invites,
+        timed_harvest_fee_minor=args.timed_harvest_fee_minor,
+        strict_persisted_clock=args.strict_persisted_clock)
     print(json.dumps({"seed":report["seed"],"days":report["days"],
         "paid_orders":sum(d["paid_orders"] for d in report["daily"]),
         "work_completed":sum(d["work_completed"] for d in report["daily"]),
