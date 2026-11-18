@@ -599,12 +599,17 @@ def record_work_in_transaction(
     store: SQLiteStore, connection, contract_id: str, worker_character_id: str,
     duration_seconds: int, occurred_at: datetime, idempotency_key: str,
     shift_id: str | None = None,
+    reservation_action_id: str | None = None,
+    reservation_fingerprint: str | None = None,
 ) -> WorkRecord:
     """Apply work accounting and payroll inside a caller-owned transaction."""
     if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or not 0 < duration_seconds <= 24 * 60 * 60:
         raise LaborError("Work duration must be an integer between 1 second and 24 hours.")
     if not idempotency_key or len(idempotency_key) > 200:
         raise LaborError("A non-empty work idempotency key is required.")
+    if reservation_action_id is not None and (
+        reservation_action_id != idempotency_key or not reservation_fingerprint):
+        raise LaborError("Reserved payroll must use the exact Core action identity and fingerprint.")
     engine = object.__new__(EmploymentEngine)
     engine.store = store
     existing = connection.execute(
@@ -615,6 +620,15 @@ def record_work_in_transaction(
         record = WorkRecord.model_validate_json(existing["record_json"])
         if record.contract_id != contract_id or record.worker_character_id != worker_character_id or record.duration_seconds != duration_seconds:
             raise LaborError("Work idempotency key was already used for a different session.")
+        if reservation_action_id is not None:
+            from app.simulation.economic_reservations import _receipt
+            row=connection.execute("""SELECT * FROM economic_action_claims_v1
+                WHERE world_id=? AND action_id=?""",
+                (record.world_id,reservation_action_id)).fetchone()
+            if (row is None or _receipt(row).fingerprint != reservation_fingerprint
+                or _receipt(row).state != "consumed"
+                or _receipt(row).amount_minor != record.wage_paid_minor):
+                raise LaborError("Existing paid work has no matching consumed Core claim.")
         return record
     row = connection.execute(
         "SELECT contract_json FROM employment_contracts WHERE contract_id = ?", (contract_id,)
@@ -682,9 +696,23 @@ def record_work_in_transaction(
     total_seconds = contract.accrued_work_seconds + duration_seconds
     wage_due = (contract.hourly_wage_minor * total_seconds) // 3600 - contract.paid_amount_minor
     transaction = None
+    if reservation_action_id is not None and wage_due <= 0:
+        raise LaborError("Paid action reservation cannot settle zero-wage work.")
     if wage_due > 0:
-        if employer_account.balance_minor < wage_due and not employer_account.allow_overdraft:
+        from app.simulation.economic_reservations import (
+            available_cash_in_transaction, consume_cash_claim_in_transaction)
+        if reservation_action_id is not None:
+            consume_cash_claim_in_transaction(
+                connection,world_id=contract.world_id,action_id=reservation_action_id,
+                fingerprint=reservation_fingerprint,contract_id=contract_id,
+                worker_id=worker_character_id,amount_minor=wage_due,occurred_at=occurred_at)
+        elif (not employer_account.allow_overdraft and
+              employer_account.balance_minor < wage_due):
             raise EconomicError("Employer has insufficient funds for payroll.")
+        elif (not employer_account.allow_overdraft and
+              available_cash_in_transaction(connection,contract.world_id,
+                                            employer_account.account_id)<wage_due):
+            raise EconomicError("Employer has insufficient unreserved funds for payroll.")
         transaction_key = f"payroll:{idempotency_key}"
         prior_tx = connection.execute(
             "SELECT 1 FROM economic_transactions WHERE world_id = ? AND idempotency_key = ?",

@@ -138,6 +138,11 @@ class EconomicEngine:
                 CREATE INDEX IF NOT EXISTS idx_resource_offers_local_status
                 ON resource_offers(world_id, location_id, status, created_at)
             """)
+            from app.simulation.economic_reservations import (
+                install_cash_claim_guards, install_stock_claim_guards,
+            )
+            install_cash_claim_guards(connection)
+            install_stock_claim_guards(connection, "personal")
 
 
     @staticmethod
@@ -288,6 +293,10 @@ class EconomicEngine:
                 raise EconomicError("Both accounts must belong to this world.")
             if debit.currency != credit.currency:
                 raise EconomicError("Transfers cannot mix currencies.")
+            if not debit.allow_overdraft:
+                from app.simulation.economic_reservations import available_cash_in_transaction
+                if available_cash_in_transaction(connection,world_id,debit_account_id)<amount_minor:
+                    raise EconomicError("Insufficient funds (reserved claims protected).")
             if debit.balance_minor < amount_minor and not debit.allow_overdraft:
                 raise EconomicError("Insufficient funds.")
             transaction = EconomicTransaction(
@@ -497,8 +506,9 @@ class EconomicEngine:
                 raise EconomicError("Seller wallet does not match the offer owner.")
             if buyer.currency != offer.currency or seller.currency != offer.currency:
                 raise EconomicError("Buyer, seller, and offer currencies must match.")
-            if buyer.balance_minor < offer.price_minor:
-                raise EconomicError("Insufficient funds.")
+            from app.simulation.economic_reservations import available_cash_in_transaction
+            if available_cash_in_transaction(connection,world_id,buyer.account_id)<offer.price_minor:
+                raise EconomicError("Insufficient funds (reserved claims protected).")
             world_row = connection.execute(
                 "SELECT state_json FROM world_snapshots WHERE world_id = ?", (world_id,)
             ).fetchone()
@@ -772,8 +782,12 @@ class EconomicEngine:
                 ResourceOffer.model_validate_json(item["offer_json"]).quantity
                 for item in reserved_rows
             ) + self._reserved_by_production(connection, stack_id)
-            if stack.quantity - quantity < reserved:
-                raise EconomicError("Some of this stack quantity is reserved by active offers.")
+            held=connection.execute("""SELECT COALESCE(SUM(quantity),0) AS n
+                FROM economic_action_materials_v1 WHERE world_id=? AND
+                    kind='personal' AND stack_id=? AND state='active'""",
+                (world_id,stack_id)).fetchone()["n"]
+            if stack.quantity - quantity < reserved + held:
+                raise EconomicError("Some of this stack quantity is reserved by active claims or offers.")
             now = WorldState.model_validate_json(
                 connection.execute(
                     "SELECT state_json FROM world_snapshots WHERE world_id = ?", (world_id,)
@@ -867,7 +881,11 @@ class EconomicEngine:
                 ResourceOffer.model_validate_json(item["offer_json"]).quantity
                 for item in reserved_rows
             ) + self._reserved_by_production(connection, stack_id)
-            if quantity + reserved > stack.quantity:
+            held=connection.execute("""SELECT COALESCE(SUM(quantity),0) AS n
+                FROM economic_action_materials_v1 WHERE world_id=? AND
+                    kind='personal' AND stack_id=? AND state='active'""",
+                (world_id,stack_id)).fetchone()["n"]
+            if quantity + reserved + held > stack.quantity:
                 raise EconomicError("Offer quantity exceeds unreserved stack quantity.")
             # Listing stock places it at this location rather than carrying it away.
             stack.is_carried = False
@@ -977,8 +995,9 @@ class EconomicEngine:
             total = offer.quantity * offer.unit_price_minor
             if total > 9_223_372_036_854_775_807:
                 raise EconomicError("Purchase total exceeds supported monetary range.")
-            if buyer.balance_minor < total:
-                raise EconomicError("Insufficient funds.")
+            from app.simulation.economic_reservations import available_cash_in_transaction
+            if available_cash_in_transaction(connection,world_id,buyer.account_id)<total:
+                raise EconomicError("Insufficient funds (reserved claims protected).")
             participants = connection.execute(
                 """SELECT character_id, state_json FROM character_snapshots
                    WHERE world_id = ? AND character_id IN (?, ?)""",
