@@ -138,6 +138,11 @@ class EconomicEngine:
                 CREATE INDEX IF NOT EXISTS idx_resource_offers_local_status
                 ON resource_offers(world_id, location_id, status, created_at)
             """)
+            from app.simulation.economic_reservations import (
+                install_cash_claim_guards, install_stock_claim_guards,
+            )
+            install_cash_claim_guards(connection)
+            install_stock_claim_guards(connection, "personal")
 
 
     @staticmethod
