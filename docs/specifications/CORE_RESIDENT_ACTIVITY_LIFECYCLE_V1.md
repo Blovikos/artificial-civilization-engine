@@ -127,9 +127,15 @@ writer and forbid mixing in legacy serial/quiet-time advances.
 closed. Tests can explicitly use `fixture_mode=True` with a fake additive
 12-body adapter, not a scientific physiology claim or production setting.
 
-**Economist:** same-head completion-before-discrete-dues is Lead's proposed
-direction but **not yet owner-signed**. In particular a 100-minor payroll
-versus 100-minor loan due on a 100-minor treasury cannot be settled here.
+**Economist:** the owner **ACKed** Lead's new B precedence in
+[#178 comment 6973585997](https://github.com/Blovikos/artificial-civilization-engine/issues/178#issuecomment-6973585997):
+eligible pre-existing production progress, then fully reserved completion
+and payroll, then pre-existing discrete dues (shipping, freight, loan,
+ecology), then fresh opportunities. With treasury 100 minor, an already
+fully reserved wage of 100 minor completes first; the same-head loan of
+100 minor defaults without repayment. **The financial implementation
+remains BLOCKED**, not the order itself: no writer-safe cash reservations
+cover every debit path and no atomic manager-pay receipt yet.
 `APPROVED_COMPLETION_CONTRACTS` is empty, so production action completion
 is blocked. Any completion/due exact tie also fails closed absent
 fixture mode. The test-only completion hook writes no wages/material/rest.
