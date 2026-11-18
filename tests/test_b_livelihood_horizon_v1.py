@@ -167,3 +167,35 @@ def test_offline_driver_bounded_real_30_days_read_only_owner_bridge(tmp_path):
     assert report["work_receipts"] >= 0
     assert report["owned_food_debits"] <= report["paid_purchases"]
     assert store.load_world(world.world_id).simulation_time == V3_END_UTC
+
+
+def test_opening_body_signature_cannot_be_rewritten(tmp_path):
+    store, world, people, core = open_b_livelihood_world_v1(
+        tmp_path / "digest.sqlite", days=90,
+    )
+    opening = store.load_world(world.world_id)
+    with store._connect() as c:
+        c.execute("""UPDATE core_activity_b_horizon_enrollments_v1
+            SET opening_bodies_sha256=? WHERE world_id=?""",
+            ("0" * 64, world.world_id))
+    with pytest.raises(ActivityBlocked, match="horizon"):
+        core.advance_to_next_boundary(step(world, 60), world, people)
+    with pytest.raises(BTimeCoverageBlocked, match="horizon"):
+        certify_b_physical_time_v1(store, world.world_id)
+    assert store.load_world(world.world_id) == opening
+    assert all(store.load_character(p.character_id) == p for p in people)
+
+
+def test_downgrade_property_cannot_open_signed_b90_as_b30(tmp_path):
+    store, world, people, core = open_b_livelihood_world_v1(
+        tmp_path / "downgrade.sqlite", days=90,
+    )
+    forged = world.model_copy(deep=True)
+    del forged.properties[B_HORIZON_PROPERTY_V1]
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("UPDATE world_snapshots SET state_json=? WHERE world_id=?",
+                  (forged.model_dump_json(), world.world_id))
+    with pytest.raises(ActivityBlocked, match="horizon"):
+        core.advance_to_next_boundary(step(forged, 60), forged, people)
+    assert store.load_world(world.world_id) == forged
