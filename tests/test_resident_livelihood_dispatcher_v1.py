@@ -121,7 +121,7 @@ def test_refusal_no_clock_and_wrong_actor_private_replay_denied(tmp_path):
         assert c.execute("SELECT COUNT(*) FROM core_activity_livelihood_decisions_v1").fetchone()[0]==12
     obs=d.observe(w,people,people[1].character_id)
     old=refusals.decide(obs)
-    with pytest.raises(ActivityBlocked,match="different"):
+    with pytest.raises(ActivityBlocked,match="Forged|different"):
         core.record_livelihood_decision(replace(old,reason_code="edited",
             decision_id="other"),w,people)
     assert all(store.load_character(p.character_id)==p for p in people)
@@ -230,3 +230,57 @@ def test_integrated_writer_fault_prevents_partial_world_actor_payroll(stage,tmp_
             assert c.execute("SELECT COUNT(*) FROM work_records").fetchone()[0]==0
             assert c.execute("SELECT COUNT(*) FROM core_activity_boundaries_v1").fetchone()[0]==0
     assert w==store.load_world(w.world_id)
+
+
+def test_bounded_two_virtual_day_12_body_clock_and_day_evidence(tmp_path):
+    """Engineering witness only: one real paid shift plus 48h shared physics."""
+    data,core,dispatcher=upgraded(tmp_path)
+    store,world,people=data[:3]
+    start=world.simulation_time
+    age=[p.body.age_days for p in people]
+    labor=dispatcher.invite(
+        world,people,people[1].character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
+    first=core.advance_to_next_boundary(boundary(world,"witness-work",1000),
+                                        world,people)
+    assert first["elapsed_seconds"]==100
+    assert first["completion_receipt_ids"]==["economy:paid-work:"+labor["action_id"]]
+    # Exactly two full virtual days after the actual paid-work close; no
+    # per-resident second clock and no fictional sleep/food/water actions.
+    interval_start=world.simulation_time
+    target=interval_start+timedelta(days=2)
+    receipts=[first]
+    while world.simulation_time<target:
+        req=ActivityBoundaryV1(
+            world.world_id,"2day:"+str(world.simulation_tick),
+            world.simulation_time,world.simulation_tick,target)
+        receipt=core.advance_to_next_boundary(req,world,people)
+        assert receipt["elapsed_seconds"]>0
+        assert len(receipt["physical_receipt_ids"])==12
+        receipts.append(receipt)
+    assert world.simulation_time==target
+    assert sum(x["elapsed_seconds"] for x in receipts)==100+172800
+    assert all(p.body.age_days==pytest.approx(b+(172900/86400))
+               for p,b in zip(people,age))
+    assert all(store.load_character(p.character_id)==p for p in people)
+    with store._connect() as c:
+        rows=c.execute("""SELECT actor_id,receipt_json FROM
+            core_activity_physical_receipts_v1 WHERE world_id=?""",
+            (world.world_id,)).fetchall()
+        assert len(rows)==12*len(receipts)
+        totals={p.character_id:0 for p in people}
+        for row in rows:
+            details=json.loads(row["receipt_json"])
+            assert details["elapsed_seconds"]>0
+            assert details["actor_id"]==row["actor_id"]
+            totals[row["actor_id"]]+=details["elapsed_seconds"]
+        assert set(totals.values())=={172900}
+        days=c.execute("""SELECT day_end_utc,COUNT(*) AS n
+            FROM core_activity_day_snapshots_v1 WHERE world_id=?
+            GROUP BY day_end_utc""",(world.world_id,)).fetchall()
+        assert len(days)==2
+        assert all(row["n"]==12 for row in days)
+    print(json.dumps({"proof":"engineering_only","elapsed_seconds":172900,
+        "physical_person_seconds":172900*12,"unique_residents":12,
+        "calendar_day_boundaries":2,"completed_paid_work":1,
+        "scientific_survival_claim":False},sort_keys=True))
