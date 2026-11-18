@@ -463,3 +463,17 @@ and full tests passed at PR head `7fb189cb` in Actions 44245357260.
 Research-v3 causal identification, comprehensive intermediate body-history
 reconstruction, and the 80-world cohort remain unapproved; observer evidence
 does not confer write authority or establish scientific conclusions.
+
+
+## Staged opt-in overlapping resident lifecycle (Issue #178, NOT RELEASED)
+
+An additive Core-only `ResidentActivityLifecycleV1` gateway is under review:
+versioned durable action starts, exclusive per-actor occupancy, capacity-checked
+claims, one SQLite writer, exact all-12 world/body CAS, deterministic boundary
+receipts, cancellation, restart/replay and daily midnight evidence. It is not a
+new scheduler: legacy `WorldSimulationScheduler` and serial `commit_step`
+remain unchanged. Product activation is deliberately blocked pending
+partition-stable Biology #181 and Economist same-time payroll/loan priority,
+reservations and atomic owner receipts; no real sleep or work completion is
+claimed. See [Core lifecycle v1](specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md)
+and proposed [ADR #174](https://github.com/Blovikos/artificial-civilization-engine/pull/174).
