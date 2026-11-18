@@ -109,3 +109,35 @@ def test_rc3_export_refuses_mixed_b_marker_even_if_history_is_genuine(tmp_path):
         )
 
     assert _sql_fingerprint(fixture.store) == sql_before
+
+
+def test_rc3_enrolled_world_rejects_direct_clock_snapshot_writer(tmp_path):
+    """The non-Core save_world API must not advance an enrolled RC3 clock."""
+    from datetime import timedelta
+
+    fixture = _six_firms(tmp_path / "direct-world", h=6, fee=0)
+    fixture.dispatcher()  # Enrollment is persisted before a first actual interval.
+    sql_before = _sql_fingerprint(fixture.store)
+    world = fixture.store.load_world(fixture.world.world_id)
+    world.simulation_time += timedelta(minutes=1)
+    world.simulation_tick += 1
+
+    with pytest.raises(ValueError, match="RC3|enroll|Core|atomic|writer"):
+        fixture.store.save_world(world)
+
+    assert _sql_fingerprint(fixture.store) == sql_before
+
+
+def test_rc3_enrolled_world_rejects_direct_one_body_snapshot_writer(tmp_path):
+    """A second persistence writer must not bypass RC3's whole-12 CAS."""
+    fixture = _six_firms(tmp_path / "direct-body", h=6, fee=0)
+    fixture.dispatcher()
+    sql_before = _sql_fingerprint(fixture.store)
+    person = fixture.store.load_character("resident-000")
+    assert person is not None
+    person.body.energy = max(0.0, person.body.energy - 0.1)
+
+    with pytest.raises(ValueError, match="RC3|enroll|Core|atomic|writer"):
+        fixture.store.save_character(person)
+
+    assert _sql_fingerprint(fixture.store) == sql_before
