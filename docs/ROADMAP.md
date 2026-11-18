@@ -343,3 +343,7 @@ Post-merge main push [run #44334212361](https://github.com/Blovikos/artificial-c
 ### Biology #210 — B livelihood gates (2026-11-18, owner candidate)
 
 **Delivered within Biology branch:** signed versioned owner food-physiology API, negative forged/absent/remote/unowned food cases, completion-only hunger relief after an actual Economy receipt, time and resource conservation requirements, fixture rollback/restart/replay, and rest/water feasibility review. **Not delivered:** Core admission of B eat, Economy owner-backed stock debit/reservation, actor-private choice, automatic opportunity schedule, general food products, water replenishment, new rest law or calibrated survival. **Next:** Economist authenticates owner purchase+stack with durable in-transaction hold/debit; Core integrates this as an existing writer callback and proves shared time across 12; independent QA tests real SQL corruption, cancellation, concurrent contention, due ties, replay and privacy on combined final SHA. No auto-merge, coefficient tuning or Research #179 cohort before explicit Lead review.
+
+### Core #231 — B90 causal clock (staged, HOLD)
+
+Separate 90-day B opt-in, original #229 physical coverage reader, real 12-body Core UTC day snapshots and bounded seed77 rested/fatigued offline driver. Preserve historical B30, RC3 and all global constants. Pending Biology #225 receipt approval, Economist #226 read-only observer, Research #227 eligibility, independent QA #228 and 4/4 exact-head Actions. No heavy research runs authorized.
