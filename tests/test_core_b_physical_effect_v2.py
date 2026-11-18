@@ -220,7 +220,7 @@ def test_genuine_overlapping_sleep_and_finite_drink_12_body_receipts(tmp_path):
     assert set(proof["charged_seconds_per_resident"].values()) == {7200}
     assert sleeper.body.energy > 0.15
     assert drinker.body.thirst <= 0.1
-    assert all(p.body.age_days == pytest.approx(7200 / 86400)
+    assert all(p.body.age_days == pytest.approx(18 * 365 + 7200 / 86400)
                for p in people)
     # Missing source water cannot be reclassified as no-op hydration.
     with store._connect() as c:
