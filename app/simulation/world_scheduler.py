@@ -109,6 +109,8 @@ class WorldSimulationScheduler:
             )
         ):
             raise ValueError("Opt-in v3 forbids legacy post-commit domain schedulers.")
+        if "core_resident_activity_lifecycle_v1" in world.properties:
+            raise ValueError("B lifecycle requires exclusive Core dispatcher, not run_tick.")
         if not characters:
             raise ValueError("A world tick requires at least one character.")
         ids = [item.character_id for item in characters]
