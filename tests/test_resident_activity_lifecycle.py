@@ -565,3 +565,38 @@ def test_due_at_head_must_settle_before_admitting_new_action(tmp_path):
     with pytest.raises(ActivityBlocked,match="Settle due obligations"):
         core.start(start(world,people[0].character_id),world,people)
     assert (store.load_world(world.world_id),bodies(store,people),totals(store))==before
+
+
+def test_test_fixture_cannot_downgrade_already_migrated_production_world(tmp_path):
+    from test_core_biology_integration_v1 import integration
+    store, world, people, _ = integration(tmp_path)
+    rights, physics, due = FixtureResources(), FixturePhysical(), FixtureDue()
+    # A caller may impersonate VERSION strings but may not turn signed
+    # production physical carry into a fixture-only writer.
+    rights.contract_version = world.properties[RESOURCE_PROPERTY]
+    physics.contract_version = world.properties[PHYSICAL_PROPERTY]
+    due.contract_version = world.properties[DUE_PROPERTY]
+    forged = ResidentActivityLifecycleV1(
+        store, rights, physics, due, FixtureCompletion(), fixture_mode=True)
+    before = (store.load_world(world.world_id), bodies(store, people))
+    with pytest.raises(ActivityBlocked, match="Fixture cannot access"):
+        forged.start(start(world,people[0].character_id),world,people)
+    assert (store.load_world(world.world_id), bodies(store,people)) == before
+
+
+def test_version_spoof_after_signed_install_cannot_reenter_production(tmp_path):
+    from test_core_biology_integration_v1 import integration
+    from app.simulation.resident_activity_biology_v1 import (
+        BiologyPhysicalTimeAdapterV1, BiologyResourcesV1, BiologyNoDueV1,
+        BiologyActivityCompletionV1,
+    )
+    store, world, people, core = integration(tmp_path)
+    class UnsignedSubclass(BiologyPhysicalTimeAdapterV1):
+        pass
+    attacker = ResidentActivityLifecycleV1(
+        store, BiologyResourcesV1(), UnsignedSubclass(),
+        BiologyNoDueV1(), BiologyActivityCompletionV1(), fixture_mode=False)
+    before = (store.load_world(world.world_id), bodies(store,people))
+    with pytest.raises(ActivityBlocked, match="Unapproved production"):
+        attacker.start(start(world,people[0].character_id),world,people)
+    assert (store.load_world(world.world_id), bodies(store,people)) == before
