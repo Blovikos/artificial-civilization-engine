@@ -233,10 +233,15 @@ class EconomicSlots:
                 ).fetchone()
             planned = json.loads(intent["intent_json"]) if intent else {}
             action_id = planned.get("action_id")
+            operation = slot["operation"]
             if action_id and self.store.get_action_result(action_id):
-                pass  # Recover through the original operation's receipt path.
+                pass  # Recover through the original action and its receipt.
+            elif operation == "buy" and self._existing_purchase(appointment, slot):
+                pass  # Purchase settled, journal not yet committed.
+            elif operation == "list" and self._existing_offer_effect(appointment, slot, planned):
+                pass  # Offer/price/cancellation committed, journal not yet written.
             else:
-                if slot["operation"] == "work":
+                if operation == "work":
                     self._cancel_open_order(appointment, slot)
                 return self._finish(appointment, slot, "missed")
         operation = slot["operation"]
@@ -257,6 +262,8 @@ class EconomicSlots:
         prior = self.store.get_action_result(action_id)
         if prior is not None:
             return prior
+        if world.simulation_time != datetime.fromisoformat(intent["started_at"]):
+            raise ValueError("Economic action cannot migrate to another virtual-time head.")
         if world.simulation_time + timedelta(seconds=seconds) > appointment.closes:
             return None
         actor_id = slot["actor_id"]
@@ -498,18 +505,48 @@ class EconomicSlots:
                 if old and (choice.action == "reprice" and old.unit_price_minor == choice.unit_price_minor
                             or choice.action == "cancel" and old.status.value != "active"):
                     return self._finish(ap, slot, "committed", receipts=("offer:" + old.offer_id,))
-        outcome = self.enterprise.decide(
-            job.organization_id, job.manager_id,
-            self.store.load_character(job.manager_id).body.location_id,
-            datetime.fromisoformat(frozen["started_at"]) if frozen else started_at,
-            FrozenPolicy(), key,
-        )
+        try:
+            outcome = self.enterprise.decide(
+                job.organization_id, job.manager_id,
+                self.store.load_character(job.manager_id).body.location_id,
+                datetime.fromisoformat(frozen["started_at"]) if frozen else started_at,
+                FrozenPolicy(), key,
+            )
+        except EnterpriseError:
+            return self._finish(ap, slot, "market_rejected")
         if outcome is None:
             return self._finish(ap, slot, "no_offer")
         receipt = getattr(outcome, "offer_id", None)
         return self._finish(
             ap, slot, "committed", receipts=(("offer:" + receipt,) if receipt else ()),
         )
+
+    def _existing_purchase(self, ap, slot):
+        key = f"household-choice:{self.world_id}:{slot['actor_id']}:{ap.day}"
+        with self.store._connect() as c:
+            return c.execute(
+                "SELECT 1 FROM enterprise_purchases WHERE world_id=? AND idempotency_key=?",
+                (self.world_id, key),
+            ).fetchone() is not None
+
+    def _existing_offer_effect(self, ap, slot, intent):
+        if "decision" not in intent:
+            return False
+        choice = EnterpriseDecision.model_validate(intent["decision"])
+        key = _key(self.world_id, ap.day, ap.phase, slot["ordinal"])
+        if choice.action == "list":
+            with self.store._connect() as c:
+                return c.execute(
+                    "SELECT 1 FROM enterprise_offers WHERE world_id=? AND idempotency_key=?",
+                    (self.world_id, "enterprise-decision:" + key),
+                ).fetchone() is not None
+        if choice.action in ("cancel", "reprice"):
+            offer = self.enterprise.get_offer(choice.offer_id)
+            return bool(offer and (
+                (choice.action == "cancel" and offer.status.value != "active")
+                or (choice.action == "reprice" and offer.unit_price_minor == choice.unit_price_minor)
+            ))
+        return False
 
     def _buy(self, world, ap, slot):
         buyer = slot["actor_id"]
