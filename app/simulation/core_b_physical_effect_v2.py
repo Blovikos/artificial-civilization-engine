@@ -13,7 +13,8 @@ import json
 
 from app.domain.models import BodyState, CharacterState, WorldState
 from app.simulation.causal_time import V3_RESIDENTS, V3_START_UTC, _body_hash
-from app.simulation.needs import NeedsRates
+from app.simulation.needs import NeedsEngine, NeedsRates
+from app.simulation.biology import BiologicalEngine
 from app.simulation.physical_adaptation import PhysicalAdaptationRates
 from app.simulation.physical_time_v1 import (
     PHYSICAL_TIME_CONTRACT_V1, PhysicalTimeCarryV1, PhysicalTimeEngineV1,
@@ -49,6 +50,8 @@ def canonical_profile_v2(physical=None):
     _require(physical is None or type(physical) is BiologyPhysicalTimeAdapterV1,
              "Noncanonical physical adapter")
     _require(type(engine) is PhysicalTimeEngineV1
+             and type(engine.biology) is BiologicalEngine
+             and type(engine.needs) is NeedsEngine
              and engine.biology.needs_engine is engine.needs
              and type(engine.needs.rates) is NeedsRates
              and type(engine.adaptation) is PhysicalAdaptationRates,
