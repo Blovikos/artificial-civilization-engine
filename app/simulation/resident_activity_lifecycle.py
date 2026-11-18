@@ -15,7 +15,7 @@ from typing import Protocol
 
 from app.domain.models import CharacterState, WorldState
 from app.persistence.sqlite_store import SQLiteStore
-from app.simulation.causal_time import V3_END_UTC, V3_RESIDENTS, _body_hash, _utc_second
+from app.simulation.causal_time import V3_START_UTC, V3_END_UTC, V3_RESIDENTS, _body_hash, _utc_second
 
 LIFECYCLE_PROPERTY = "core_resident_activity_lifecycle_v1"
 PHYSICAL_PROPERTY = "core_activity_physical_contract_v1"
@@ -184,7 +184,7 @@ class ResidentActivityLifecycleV1:
                 or world.properties.get(DUE_PROPERTY) != self.due.contract_version
                 or world.properties.get(RESOURCE_PROPERTY) != self.resources.contract_version
                 or not _utc_second(world.simulation_time)
-                or world.simulation_time > V3_END_UTC):
+                or not V3_START_UTC <= world.simulation_time <= V3_END_UTC):
             raise ActivityBlocked("Unknown/unconfigured opt-in lifecycle or clock contract.")
 
     def install_schema(self, world: WorldState) -> None:
@@ -375,6 +375,29 @@ class ResidentActivityLifecycleV1:
                 (req.world_id,)).fetchall()
             if any(datetime.fromisoformat(a["ends_at"]) <= req.at_utc for a in active):
                 raise ActivityBlocked("Already finished actor action must be settled first.")
+            # Claims remain conditional on actual source/role/location rights.
+            # No actor may occupy a resource whose capacity has disappeared.
+            by_actor = {p.character_id: p for p in people}
+            for action in active:
+                if action["actor_id"] not in by_actor:
+                    raise ActivityBlocked("Occupied actor absent from population.")
+                claim_rows = c.execute("""SELECT resource_key,units FROM core_activity_claims_v1
+                    WHERE action_id=? ORDER BY resource_key""",
+                    (action["action_id"],)).fetchall()
+                claims = tuple(ResourceClaimV1(r["resource_key"], r["units"])
+                               for r in claim_rows)
+                actor = by_actor[action["actor_id"]]
+                self.resources.authorize(c, world, actor, action["kind"], claims)
+                for claim in claims:
+                    capacity = self.resources.capacity(
+                        c, world, actor, claim.resource_key)
+                    reserved = c.execute("""SELECT COALESCE(SUM(r.units),0) AS n
+                        FROM core_activity_claims_v1 r
+                        JOIN core_activity_actions_v1 a ON a.action_id=r.action_id
+                        WHERE r.world_id=? AND r.resource_key=? AND a.status='active'""",
+                        (req.world_id, claim.resource_key)).fetchone()["n"]
+                    if type(capacity) is not int or capacity < reserved:
+                        raise ActivityBlocked("Active resource reservation no longer valid.")
             due = self.due.next_due_at(c, world)
             opportunity = self.due.next_opportunity_at(c, world)
             for instant in (due, opportunity):
@@ -507,14 +530,23 @@ class ResidentActivityLifecycleV1:
             elif req.at_utc > ends:
                 raise ActivityBlocked("Cancellation cannot backdate a finished action.")
             receipts: tuple[str, ...] = ()
+            actor_copy = None
             if req.outcome == "complete":
+                actor = residents[action["actor_id"]]
+                actor_copy = actor.model_copy(deep=True)
+                world_copy = world.model_copy(deep=True)
+                non_body = actor_copy.model_dump(mode="json", exclude={"body"})
                 receipts = self.completion.complete(
-                    c, world, residents[action["actor_id"]], dict(action),
+                    c, world_copy, actor_copy, dict(action),
                 )
+                if (world_copy != world
+                        or actor_copy.model_dump(mode="json", exclude={"body"}) != non_body):
+                    raise ActivityBlocked("Completion may change only its actor body.")
                 if not isinstance(receipts, tuple) or any(
                     not isinstance(r, str) or not r for r in receipts
                 ):
                     raise ActivityBlocked("Invalid domain completion receipts.")
+                self.store._upsert_character(c, actor_copy)
             self._fault("after_completion_sql")
             event = _event(c, req.world_id, req.operation_id,
                            "activity." + ("completed" if req.outcome == "complete" else "cancelled"),
@@ -530,4 +562,6 @@ class ResidentActivityLifecycleV1:
                 WHERE action_id=? AND status='active'""",
                 (receipt["status"],req.operation_id,identity,_json(receipt),req.action_id))
             self._fault("after_terminal_sql")
+        if actor_copy is not None:
+            residents[action["actor_id"]].body = actor_copy.body
         return receipt
