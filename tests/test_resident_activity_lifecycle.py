@@ -471,3 +471,38 @@ def test_ending_action_blocks_future_time_until_terminal_receipt(tmp_path):
     assert core.advance_to_next_boundary(
         boundary(world,name="next",horizon=world.simulation_time+timedelta(minutes=1)),
         world,people)["elapsed_seconds"] == 60
+
+
+def test_post_migration_standalone_snapshot_and_event_writes_are_blocked(tmp_path):
+    from app.domain.models import WorldEvent, EventType
+    store,world,people,core=enabled(tmp_path)
+    before=(store.load_world(world.world_id),bodies(store,people))
+    with pytest.raises(ValueError,match="atomic Core transaction"):
+        store.save_world(world)
+    with pytest.raises(ValueError,match="atomic Core transaction"):
+        store.save_character(people[0])
+    with pytest.raises(ValueError,match="atomic Core transaction"):
+        store.append_event(WorldEvent(world_id=world.world_id,
+            event_type=EventType.WORLD_INTERVAL_ELAPSED,
+            occurred_at=world.simulation_time))
+    assert (store.load_world(world.world_id),bodies(store,people)) == before
+
+
+def test_recheck_resource_capacity_at_completion_not_only_start(tmp_path):
+    resources=FixtureResources(capacity=1)
+    store,world,people,core=enabled(
+        tmp_path,resources=resources,completion=FixtureCompletion())
+    proposal=start(world,people[0].character_id,
+                   claims=(ResourceClaimV1("fixture:shared-bed",1),))
+    core.start(proposal,world,people)
+    core.advance_to_next_boundary(boundary(world),world,people)
+    terminal=ActivityTerminalV1(world.world_id,proposal.action_id,
+                                "finish-with-reserve",world.simulation_time,"complete")
+    resources.units=0
+    with pytest.raises(ActivityBlocked,match="reservation"):
+        core.complete_or_cancel(terminal,world,people)
+    with store._connect() as c:
+        assert c.execute("""SELECT status FROM core_activity_actions_v1
+            WHERE action_id=?""",(proposal.action_id,)).fetchone()[0]=="active"
+    resources.units=1
+    assert core.complete_or_cancel(terminal,world,people)["status"]=="completed"
