@@ -157,13 +157,24 @@ def test_offline_driver_bounded_real_30_days_read_only_owner_bridge(tmp_path):
     )
     report = advance_b_days_v1(
         store, world, people, core, days=30, seed=77, fatigued=True,
-        source_sha="unit-fixture",
+        source_sha="a83c80edb7b8aa2936ecfada847281fabd6aebb2",
     )
     assert report["declared_virtual_days"] == 30
     assert report["physical_certificate"]["verified_day_end_resident_records"] == 360
     assert report["actual_elapsed_seconds"] == 30 * 86400
     assert report["initial_energy"] == 0.15
     assert report["scientific_claim"] is False
+    bridge = report["economist_bridge_request"]
+    assert bridge["report_contract"] == "economy.b_economic_truth_report.v1"
+    assert bridge["scenario"] == {
+        "family": "B", "version": "livelihood_b_v1",
+        "initial_condition": "fatigued", "seed": 77, "days": 30,
+    }
+    with store._connect() as c:
+        for owner_table in ("renewable_sources", "renewable_regeneration",
+                            "renewable_harvests", "harvest_service_payments_v1"):
+            assert c.execute("SELECT 1 FROM sqlite_master WHERE name=?",
+                             (owner_table,)).fetchone() is not None
     assert report["work_receipts"] >= 0
     assert report["owned_food_debits"] <= report["paid_purchases"]
     assert store.load_world(world.world_id).simulation_time == V3_END_UTC
