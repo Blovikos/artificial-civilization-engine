@@ -2,12 +2,13 @@
 
 No Economist #186 writer, payroll, worker benefit, or RC3 cohort is simulated.
 """
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.domain.models import WorldObject
+from app.domain.models import WorldObject, PhysicalConditionState, PhysicalDevelopmentProfile
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.resident_activity_biology_v1 import (
     BiologyActivityCompletionV1, BiologyPhysicalTimeAdapterV1,
@@ -20,11 +21,28 @@ from app.simulation.resident_activity_lifecycle import (
 )
 from test_resident_activity_lifecycle import FixtureDue
 from test_strict_study_clock import _case
+from app.simulation.causal_time import V3_END_UTC
 
 
-def integration(tmp_path, *, due=None, fault=None, water=False, owner=None):
+def integration(tmp_path, *, due=None, fault=None, water=False, owner=None,
+                nontrivial=False, at=None):
     store, world, people, _ = _case(tmp_path)
-    world.simulation_time = world.simulation_time.replace(hour=6)
+    world.simulation_time = at or world.simulation_time.replace(hour=6)
+    if nontrivial:
+        for resident in people:
+            resident.body.height_cm = 150.0
+            resident.body.weight_kg = 60.0
+            resident.body.physical_development = PhysicalDevelopmentProfile(
+                birth_height_cm=50.0, adult_height_cm=175.0,
+                birth_weight_kg=3.5, adult_weight_kg=75.0,
+                growth_end_age_days=25*365)
+            resident.body.physical_condition = PhysicalConditionState(
+                skeletal_muscle_mass_kg=20, fat_mass_kg=10,
+                strength_capacity=0.4, endurance_capacity=0.3,
+                acute_fatigue=0.7,
+                pending_strength_stimulus=2.0,
+                pending_endurance_stimulus=2.0)
+            store.save_character(resident)
     physical = BiologyPhysicalTimeAdapterV1()
     completion = BiologyActivityCompletionV1()
     resources = BiologyResourcesV1()
@@ -72,7 +90,7 @@ def drink(world, actor, name):
 def boundary(world, name):
     return ActivityBoundaryV1(
         world.world_id,name,world.simulation_time,world.simulation_tick,
-        world.simulation_time+timedelta(hours=3))
+        min(world.simulation_time+timedelta(hours=3), V3_END_UTC))
 
 
 def assert_carries(store, world):
@@ -220,3 +238,80 @@ def test_corrupt_carry_and_work_proposal_fail_closed_without_time(tmp_path):
     with pytest.raises(ValueError,match="carry"):
         core.start(sleep(world,people[0].character_id),world,people)
     assert store.load_world(world.world_id).simulation_tick == 0
+
+
+def test_full_vs_0700_partition_preserves_real_adaptation_growth_and_carry(tmp_path):
+    direct_path = tmp_path / "direct"
+    direct_path.mkdir()
+    split_path = tmp_path / "split"
+    split_path.mkdir()
+    s1,w1,p1,c1 = integration(direct_path,nontrivial=True)
+    s2,w2,p2,c2 = integration(split_path,nontrivial=True,
+        due=FixtureDue(datetime(2035,1,1,7,tzinfo=timezone.utc)))
+    for actor in p1:
+        c1.start(sleep(w1,actor.character_id),w1,p1)
+    for actor in p2:
+        c2.start(sleep(w2,actor.character_id),w2,p2)
+    c1.advance_to_next_boundary(boundary(w1,"continuous"),w1,p1)
+    c2.advance_to_next_boundary(boundary(w2,"first"),w2,p2)
+    c2.advance_to_next_boundary(boundary(w2,"second"),w2,p2)
+    for a,b in zip(p1,p2):
+        for field in ("age_days","height_cm","weight_kg","health",
+                      "energy","hunger","thirst"):
+            assert getattr(a.body,field) == pytest.approx(getattr(b.body,field),abs=1e-10)
+        x,y=a.body.physical_condition,b.body.physical_condition
+        for field in ("skeletal_muscle_mass_kg","acute_fatigue",
+                      "strength_capacity","endurance_capacity",
+                      "pending_strength_stimulus","pending_endurance_stimulus"):
+            assert getattr(x,field) == pytest.approx(getattr(y,field),abs=1e-10)
+    with s1._connect() as x, s2._connect() as y:
+        c1carry=[a["carry_json"] for a in x.execute(
+            "SELECT carry_json FROM core_activity_physical_carry_v1 ORDER BY actor_id")]
+        c2carry=[a["carry_json"] for a in y.execute(
+            "SELECT carry_json FROM core_activity_physical_carry_v1 ORDER BY actor_id")]
+    from app.simulation.physical_time_v1 import PhysicalTimeCarryV1
+    for a,b in zip(c1carry,c2carry):
+        x=PhysicalTimeCarryV1.model_validate_json(a)
+        y=PhysicalTimeCarryV1.model_validate_json(b)
+        assert x.deferred_muscle_gain_kg == pytest.approx(y.deferred_muscle_gain_kg,abs=1e-10)
+
+
+def test_final_midnight_emits_exact_twelve_real_body_and_carry_evidence(tmp_path):
+    end_soon = datetime(2035,1,30,23,tzinfo=timezone.utc)
+    store, world, people, core = integration(tmp_path,at=end_soon)
+    tick = core.advance_to_next_boundary(boundary(world,"final-midnight"),world,people)
+    assert tick["elapsed_seconds"] == 3600
+    assert world.simulation_time == V3_END_UTC
+    assert len(tick["physical_receipt_ids"]) == 12
+    with store._connect() as c:
+        assert c.execute(
+            "SELECT COUNT(*) FROM core_activity_day_snapshots_v1 WHERE world_id=?",
+            (world.world_id,)).fetchone()[0] == 12
+    assert_carries(store,world)
+    with pytest.raises(ActivityBlocked):
+        core.advance_to_next_boundary(boundary(world,"beyond-horizon"),world,people)
+
+
+def test_two_sqlite_writers_compete_for_same_real_250ml(tmp_path):
+    store,world,people,core=integration(tmp_path,water=True)
+    def contender(actor_id,action_id):
+        independent=SQLiteStore(store.database_path)
+        loaded=independent.load_world(world.world_id)
+        actors=[independent.load_character(p.character_id) for p in people]
+        local=ResidentActivityLifecycleV1(
+            independent,BiologyResourcesV1(),BiologyPhysicalTimeAdapterV1(),
+            BiologyNoDueV1(),BiologyActivityCompletionV1())
+        try:
+            local.start(drink(loaded,actor_id,action_id),loaded,actors)
+            return "accepted"
+        except ValueError:
+            return "denied"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(lambda t: contender(*t), [
+            (people[0].character_id,"racing-one"),
+            (people[1].character_id,"racing-two")]))
+    assert sorted(results)==["accepted","denied"]
+    with store._connect() as c:
+        assert c.execute(
+            "SELECT COUNT(*) FROM core_activity_drink_reservations_v1").fetchone()[0]==1
+    assert store.load_world(world.world_id).objects["source-01"].properties["water_quantity_ml"]==250
