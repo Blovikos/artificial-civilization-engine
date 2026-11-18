@@ -117,14 +117,24 @@ def _terminal_actions(c, world_id, boundary_id, actor_id, record, endpoint):
     return actual
 
 
+def _same_typed_food_debit(owner, persisted):
+    """Pydantic UTC 'Z' and owner datetime.isoformat('+00:00') are equivalent."""
+    from app.simulation.owned_food_eat_v1 import TrustedOwnedFoodDebitV1
+    try:
+        return (TrustedOwnedFoodDebitV1.model_validate(owner) ==
+                TrustedOwnedFoodDebitV1.model_validate(persisted))
+    except (TypeError, ValueError):
+        return False
+
+
 def _completion(c, world_id, action, body, world_start, water_deltas, actor):
     """Recompute only the terminal Biology delta; never re-run an economy writer."""
     aid, kind = action["action_id"], action["kind"]
     ids = action["terminal"]["domain_receipt_ids"]
     if action["status"] == "cancelled":
         return
-    elapsed = int((_utc(action["ends_at"]) -
-                   _utc(action["started_at"])).total_seconds())
+    endpoint = _utc(action["ends_at"])
+    elapsed = int((endpoint - _utc(action["started_at"])).total_seconds())
     if kind == "sleep":
         _require(elapsed == 7200 and len(ids) == 1, "Forged 7200-second sleep")
         row = _row(c, """SELECT receipt_id,receipt_json FROM
@@ -156,12 +166,12 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
         _require(ids == [row["receipt_id"]]
                  and r.get("action_id") == aid and r.get("kind") == "drink"
                  and r.get("completed_at") == action["ends_at"]
-                 and d.get("action_id") == aid and d.get("completed_at") == action["ends_at"]
+                 and d.get("action_id") == aid and _utc(d.get("completed_at")) == endpoint
                  and reserved.get("source_object_id") == src
                  and reserved.get("origin_receipt") == d.get("origin_receipt")
                  and reserved.get("volume_ml") == d.get("volume_ml")
-                 and reserved.get("due_at") == action["ends_at"]
-                 and reserved.get("started_at") == action["started_at"]
+                 and _utc(reserved.get("due_at")) == endpoint
+                 and _utc(reserved.get("started_at")) == _utc(action["started_at"])
                  and d.get("thirst_before") == body.thirst
                  and d.get("thirst_after") == max(0.0, body.thirst - d.get("thirst_relief", -1))
                  and type(d.get("volume_ml")) is int and d["volume_ml"] > 0
@@ -183,7 +193,7 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
         b = owner.get("biology", {})
         _require(owner.get("kind") == "eat" and owner.get("action_id") == aid
                  and owner.get("domain_receipt_ids") == ids
-                 and owner.get("economy") == debit
+                 and _same_typed_food_debit(owner.get("economy"), debit)
                  and debit.get("debit_receipt_id") == ids[0]
                  and ids[1] == "biology:b-owned-food:" + aid
                  and debit.get("world_id") == world_id
@@ -191,14 +201,14 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
                  and row["actor_id"] == actor and row["stack_id"] == debit.get("stack_id")
                  and debit.get("consumed_units") == 1
                  and debit.get("quantity_before_units") - debit.get("quantity_after_units") == 1
-                 and debit.get("completed_at") == action["ends_at"]
+                 and _utc(debit.get("completed_at")) == endpoint
                  and b.get("action_id") == aid
                  and b.get("debit_receipt_id") == ids[0]
                  and b.get("purchase_id") == debit.get("purchase_id")
                  and b.get("purchase_transaction_id") == debit.get("purchase_transaction_id")
                  and b.get("hunger_before") == body.hunger
                  and b.get("hunger_after") == max(0.0, body.hunger - b.get("hunger_relief", -1))
-                 and b.get("completed_at") == action["ends_at"],
+                 and _utc(b.get("completed_at")) == endpoint,
                  "Food relief is not linked to an actual paid one-unit stock debit")
         purchase = _row(c, """SELECT purchase_json FROM enterprise_purchases
             WHERE world_id=? AND purchase_id=?""",
