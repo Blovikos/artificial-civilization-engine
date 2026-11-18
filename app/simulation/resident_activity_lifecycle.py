@@ -868,6 +868,11 @@ class ResidentActivityLifecycleV1:
             clones = [p.model_copy(deep=True) for p in
                       sorted(people, key=lambda p: p.character_id)]
             before = _body_hash(clones)
+            effect_capture = None
+            if not self.fixture_mode:
+                from app.simulation.core_b_physical_effect_v2 import capture_before_effect_v2
+                effect_capture = capture_before_effect_v2(
+                    c, world, clones, self.physical)
             unchanged = {p.character_id: p.model_dump(mode="json", exclude={"body"})
                          for p in clones}
             physical_receipts = ()
@@ -876,6 +881,11 @@ class ResidentActivityLifecycleV1:
             else:
                 physical_receipts = self.physical.advance_all_persisted(
                     c, world, clones, seconds, end, req.boundary_id)
+            effect_passive = None
+            if not self.fixture_mode:
+                from app.simulation.core_b_physical_effect_v2 import capture_passive_effect_v2
+                effect_passive = capture_passive_effect_v2(
+                    c, world, clones, effect_capture)
             if {p.character_id: p.model_dump(mode="json", exclude={"body"})
                 for p in clones} != unchanged:
                 raise ActivityBlocked("Physical adapter attempted non-body changes.")
@@ -999,6 +1009,12 @@ class ResidentActivityLifecycleV1:
                        "due_receipt_ids": list(due_receipts)}
             c.execute("INSERT INTO core_activity_boundaries_v1 VALUES(?,?,?,?)",
                       (req.world_id,req.boundary_id,identity,_json(receipt)))
+            if not self.fixture_mode:
+                from app.simulation.core_b_physical_effect_v2 import persist_boundary_effect_v2
+                persist_boundary_effect_v2(
+                    c, world, next_world, clones, effect_capture,
+                    effect_passive, req.boundary_id, end, seconds)
+                self._fault("after_physical_effect_receipt_sql")
             self._fault("after_receipt_sql")
         # In-memory state changes ONLY after successful SQLite commit.
         world.simulation_time = end
