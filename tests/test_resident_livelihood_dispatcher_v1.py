@@ -114,28 +114,19 @@ def test_refusal_no_clock_and_wrong_actor_private_replay_denied(tmp_path):
 
 
 def test_real_local_buy_last_unit_and_owned_eat_positive_elapsed(tmp_path):
-    data,core,d=upgraded(tmp_path)
+    preinstalled,_,_=sourced_funded_world(tmp_path,capital=100,competition=True)
+    data,core,d=upgraded(tmp_path,preinstalled_data=preinstalled)
     (store,w,people,_,econ,orgs,org,_,_,order,wallet,_,_,_)=data
     manager,worker,other=people[:3]
     d.invite(w,people,worker.character_id,
              ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
     core.advance_to_next_boundary(boundary(w,"work-paid",1000),w,people)
     assert econ.get_account(wallet.account_id).balance_minor==100
-    # Explicitly declared paid opening inventory for this commerce probe;
-    # separate renewable->manufacture full provenance is a second witness.
-    flour=orgs.issue_resource(
-        org.organization_id,manager.character_id,order.facility_id,
-        "flour","Audited opening flour",1,"units",
-        "explicit scenario opening, not an earned harvest",w.simulation_time)
-    offer=EnterpriseEngine(store).post_offer(
-        org.organization_id,manager.character_id,flour.stack_id,1,10,
-        w.simulation_time,idempotency_key="b-one-last-unit")
-    # Funds for a genuine competing buyer are a separately audited opening
-    # transfer, not a hidden worker/manager or Core subsidy.
+    # Finite opening flour and competing buyer's funded wallet were explicitly
+    # installed through authorized owner APIs BEFORE any B lifecycle marker.
+    # No external inventory or cash writer runs after enrollment.
     other_wallet=econ.get_character_wallet(w.world_id,other.character_id,"RUB")
-    system=econ.create_system_account(w.world_id,"buyer-competition-fixture","RUB")
-    econ._transfer(w.world_id,system.account_id,other_wallet.account_id,100,
-                   "opening-other", "system_funding",w.simulation_time)
+    assert econ.get_account(other_wallet.account_id).balance_minor==100
     buy_policy=ExplicitOfflineLivelihoodFixtureV1(preference=("buy",))
     started=d.invite(w,people,worker.character_id,buy_policy)
     second=d.invite(w,people,other.character_id,buy_policy)
@@ -155,8 +146,11 @@ def test_real_local_buy_last_unit_and_owned_eat_positive_elapsed(tmp_path):
         assert json.loads(first)["status"]=="completed"
         assert json.loads(denied)["status"]=="cancelled"
         assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_receipts_v1").fetchone()[0]==1
-        eaten_stack=c.execute("""SELECT received_stack_id FROM enterprise_purchases
-            WHERE world_id=?""",(w.world_id,)).fetchone()[0]
+        from app.domain.enterprise import EnterprisePurchase
+        purchase=EnterprisePurchase.model_validate_json(c.execute(
+            """SELECT purchase_json FROM enterprise_purchases
+            WHERE world_id=?""",(w.world_id,)).fetchone()[0])
+        eaten_stack=purchase.received_stack_id
     assert econ.get_account(wallet.account_id).balance_minor==90
     assert econ.get_account(other_wallet.account_id).balance_minor==100
     # No eating credit before a genuine owned-debit and another real interval.
@@ -426,7 +420,7 @@ def test_genuine_renewable_to_paid_work_to_bought_and_eaten_flour(tmp_path):
 
 
 
-def sourced_funded_world(tmp_path, *, capital):
+def sourced_funded_world(tmp_path, *, capital, competition=False):
     """Use a test-local hook BEFORE prior B installation, never a B bypass.
 
     Produces the regular owner-approved paid-world fixture unchanged except
@@ -482,6 +476,29 @@ def sourced_funded_world(tmp_path, *, capital):
             world.world_id,loc,"grain","kg",5,5,2)
         natural.advance_day(source.source_id,0,world.simulation_time)
         captured["source"],captured["natural"]=source,natural
+        if competition:
+            from app.simulation.organizations import OrganizationEngine
+            with self.store._connect() as c:
+                org_id=c.execute("""SELECT organization_id FROM organizations
+                    WHERE world_id=? ORDER BY organization_id""",
+                    (world.world_id,)).fetchone()["organization_id"]
+                facility_id=c.execute("""SELECT facility_id FROM organization_facilities
+                    WHERE world_id=? AND organization_id=? LIMIT 1""",
+                    (world.world_id,org_id)).fetchone()["facility_id"]
+            seeded=OrganizationEngine(self.store).issue_resource(
+                org_id,"resident-000",facility_id,"flour",
+                "Declared opening flour",1,"units",
+                "explicit pre-enrollment inventory",world.simulation_time)
+            EnterpriseEngine(self.store).post_offer(
+                org_id,"resident-000",seeded.stack_id,1,10,
+                world.simulation_time,idempotency_key="b-one-last-unit")
+            econ=EconomicEngine(self.store)
+            system=econ.create_system_account(
+                world.world_id,"pre-enrollment-buy-competition","RUB")
+            other=econ.get_character_wallet(world.world_id,"resident-002","RUB")
+            econ._transfer(world.world_id,system.account_id,other.account_id,
+                           100,"pre-enrollment-opening-other",
+                           "system_funding",world.simulation_time)
         return original(self,world)
 
     with patch.object(ResidentActivityLifecycleV1,"install_schema",install_after_opening):
@@ -489,3 +506,54 @@ def sourced_funded_world(tmp_path, *, capital):
     data=list(data)
     data[2][1]=data[0].load_character(data[2][1].character_id)
     return tuple(data),captured["source"],captured["natural"]
+
+
+
+def test_livelihood_enrollment_forbids_legacy_downgrade_and_forged_snapshot(tmp_path):
+    from app.simulation.resident_activity_economy_v1 import (
+        BiologyEconomyResourcesV1,BiologyEconomyCompletionV1,
+    )
+    data,core,dispatcher=upgraded(tmp_path)
+    store,w,people=data[:3]
+    old=ResidentActivityLifecycleV1(
+        store,BiologyEconomyResourcesV1(),BiologyPhysicalTimeAdapterV1(),
+        EconomyDueV1(store),BiologyEconomyCompletionV1(store))
+    # Even a forensic SQL mutation of the persisted WorldState cannot erase
+    # the independent versioned Core enrollment and resurrect paid-B writes.
+    fake=w.model_copy(deep=True)
+    del fake.properties["core_resident_livelihood_dispatcher_v1"]
+    fake.properties[RESOURCE_PROPERTY]="core.biology_economy_resources.v1"
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        store._upsert_world(c,fake)
+    with pytest.raises(ActivityBlocked,match="Persisted livelihood enrollment"):
+        old.install_schema(fake)
+    with pytest.raises(ActivityBlocked,match="Persisted livelihood enrollment"):
+        old.start(ActivityStartV1(
+            fake.world_id,"forged-downgrade","resident-001","work",
+            fake.simulation_time,100,
+            paid_work=PaidWorkTermsV1("forged-contract","forged-order")),
+            fake,people)
+    with store._connect() as c:
+        assert c.execute("""SELECT COUNT(*) FROM core_activity_actions_v1
+            WHERE world_id=?""",(w.world_id,)).fetchone()[0]==0
+        assert c.execute("""SELECT COUNT(*) FROM core_activity_livelihood_enrollments_v1
+            WHERE world_id=?""",(w.world_id,)).fetchone()[0]==1
+
+
+def test_deleted_enrollment_cannot_be_auto_repaired_or_advance_clock(tmp_path):
+    data,core,dispatcher=upgraded(tmp_path)
+    store,w,people=data[:3]
+    before=w.model_dump_json()
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("""DELETE FROM core_activity_livelihood_enrollments_v1
+            WHERE world_id=?""",(w.world_id,))
+    with pytest.raises(ActivityBlocked,match="Missing versioned enrollment"):
+        core.install_schema(w)
+    with pytest.raises(ActivityBlocked,match="Missing signed B livelihood enrollment"):
+        dispatcher.observe(w,people,people[1].character_id)
+    assert w.model_dump_json()==before
+    assert store.load_world(w.world_id)==w
+    with store._connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM core_activity_boundaries_v1").fetchone()[0]==0

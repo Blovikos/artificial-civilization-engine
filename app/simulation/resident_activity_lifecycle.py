@@ -295,6 +295,15 @@ class ResidentActivityLifecycleV1:
             ).fetchone() is not None:
                 raise ActivityBlocked("RC3 enrolled world excludes B lifecycle writer.")
 
+    @staticmethod
+    def _livelihood_enrollment(c, world_id):
+        """A durable opt-in marker cannot be ignored by a legacy B writer."""
+        if c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+            AND name='core_activity_livelihood_enrollments_v1'""").fetchone() is None:
+            return None
+        return c.execute("""SELECT * FROM core_activity_livelihood_enrollments_v1
+            WHERE world_id=?""",(world_id,)).fetchone()
+
     def install_schema(self, world: WorldState) -> None:
         """An explicit opt-in migration; no legacy state or tables are rewritten."""
         self._gate(world)
@@ -307,6 +316,10 @@ class ResidentActivityLifecycleV1:
             # Exclusive with the serial RC3 writer, including durable proof
             # if its editable enrollment row has been lost or corrupted.
             self._assert_no_rc3(c, world.world_id)
+            previous_livelihood=self._livelihood_enrollment(c,world.world_id)
+            if (previous_livelihood is not None
+                    and world.properties.get("core_resident_livelihood_dispatcher_v1") != 1):
+                raise ActivityBlocked("Persisted livelihood enrollment forbids legacy writer.")
             c.execute("""CREATE TABLE IF NOT EXISTS core_activity_schema_v1(
                 world_id TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK(version=1))""")
             c.execute("""CREATE TABLE IF NOT EXISTS core_activity_actions_v1(
@@ -337,19 +350,27 @@ class ResidentActivityLifecycleV1:
                 world_id TEXT NOT NULL, day_end_utc TEXT NOT NULL,
                 actor_id TEXT NOT NULL, state_json TEXT NOT NULL,
                 PRIMARY KEY(world_id,day_end_utc,actor_id))""")
-            if world.properties.get("core_resident_livelihood_dispatcher_v1") == 1:
-                self._install_livelihood_schema(c)
-                c.execute("""INSERT OR IGNORE INTO core_activity_livelihood_enrollments_v1
-                    (world_id,version,origin,from_resource,to_resource,at_utc,
-                     old_world_sha256,new_world_sha256) VALUES(?,1,'fresh','',
-                     ?,?,'',?)""",
-                    (world.world_id,self.resources.contract_version,
-                     world.simulation_time.isoformat(),
-                     sha256(world.model_dump_json().encode()).hexdigest()))
             existing = c.execute(
                 "SELECT version FROM core_activity_schema_v1 WHERE world_id=?",
                 (world.world_id,),
             ).fetchone()
+            if world.properties.get("core_resident_livelihood_dispatcher_v1") == 1:
+                if (existing is not None and previous_livelihood is None):
+                    raise ActivityBlocked("Missing versioned enrollment on existing signed B world.")
+                if previous_livelihood is not None and (
+                        existing is None
+                        or previous_livelihood["version"] != 1
+                        or previous_livelihood["to_resource"] != self.resources.contract_version):
+                    raise ActivityBlocked("Unknown or mutated persisted B livelihood enrollment.")
+                self._install_livelihood_schema(c)
+                if previous_livelihood is None:
+                    c.execute("""INSERT INTO core_activity_livelihood_enrollments_v1
+                        (world_id,version,origin,from_resource,to_resource,at_utc,
+                         old_world_sha256,new_world_sha256) VALUES(?,1,'fresh','',
+                         ?,?,'',?)""",
+                        (world.world_id,self.resources.contract_version,
+                         world.simulation_time.isoformat(),
+                         sha256(world.model_dump_json().encode()).hexdigest()))
             if existing is None:
                 c.execute("INSERT INTO core_activity_schema_v1 VALUES(?,1)",
                           (world.world_id,))
@@ -434,6 +455,10 @@ class ResidentActivityLifecycleV1:
              people: list[CharacterState]) -> dict[str, CharacterState]:
         self._gate(world)
         self._assert_no_rc3(c, world.world_id)
+        persisted_livelihood=self._livelihood_enrollment(c,world.world_id)
+        if (persisted_livelihood is not None
+                and world.properties.get("core_resident_livelihood_dispatcher_v1") != 1):
+            raise ActivityBlocked("Persisted livelihood enrollment forbids legacy B writer.")
         if (len(people) != 12
                 or {p.character_id for p in people} != V3_RESIDENTS
                 or any(p.world_id != world.world_id for p in people)):
@@ -443,9 +468,7 @@ class ResidentActivityLifecycleV1:
         if marker is None or marker["version"] != 1:
             raise ActivityBlocked("Lifecycle schema migration missing or unknown.")
         if world.properties.get("core_resident_livelihood_dispatcher_v1") == 1:
-            enrolled = c.execute("""SELECT version,to_resource
-                FROM core_activity_livelihood_enrollments_v1 WHERE world_id=?""",
-                (world.world_id,)).fetchone()
+            enrolled = persisted_livelihood
             if (enrolled is None or enrolled["version"] != 1
                     or enrolled["to_resource"] != self.resources.contract_version):
                 raise ActivityBlocked("Missing signed B livelihood enrollment or migration.")
