@@ -106,6 +106,9 @@ def enroll_b_horizon_90_v1(core, world, people):
         core._cas(c, world, people)
         present = world.properties.get(B_HORIZON_PROPERTY_V1)
         if present == B_HORIZON_90_V1:
+            from app.simulation.core_b_physical_effect_v2 import effect_opening_v2
+            if effect_opening_v2(c, world, core.physical) is None:
+                raise ActivityBlocked("B90 repeat lost signed v2 opening anchor")
             row = c.execute(
                 "SELECT * FROM core_activity_b_horizon_enrollments_v1 WHERE world_id=?",
                 (world.world_id,),
@@ -151,6 +154,8 @@ def enroll_b_horizon_90_v1(core, world, people):
             world.world_id, B_HORIZON_90_V1, V3_START_UTC.isoformat(),
             B_HORIZON_90_END_UTC.isoformat(), old_hash, new_hash, body_hash,
         ))
+        from app.simulation.core_b_physical_effect_v2 import enroll_effect_in_writer_v2
+        enroll_effect_in_writer_v2(c, upgraded, people, core.physical)
         core.store._upsert_world(c, upgraded)
         core._fault("after_b90_enrollment_sql")
     world.properties = upgraded.properties
