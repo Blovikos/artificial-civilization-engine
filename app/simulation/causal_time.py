@@ -280,6 +280,8 @@ class CoreWorldIntervalEngine:
         Exact ID replay returns the durable original receipt without reapplying
         metabolism, time, or economic effects. The old request remains required.
         """
+        if "core_resident_activity_lifecycle_v1" in world.properties:
+            raise WorldIntervalBlocked("B lifecycle cannot use legacy quiet intervals.")
         if (request.version != 1 or request.reason_code != "quiet_no_eligible_action"
                 or not request.world_id or not request.interval_id
                 or len(request.interval_id) > 200 or
