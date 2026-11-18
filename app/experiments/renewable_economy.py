@@ -53,6 +53,7 @@ from app.experiments.strict_study_clock import StrictStudyClock
 from app.simulation.causal_time import V3_OPT_IN_PROPERTY
 from app.experiments.paid_harvest_economic_audit import (
     matched_pre_offer_manifest, committed_economic_stages,
+    attest_rc3_raw_preoffer_references,
 )
 from app.domain.models import PhysicalConditionState
 from app.simulation.paid_work_commitment import PaidWorkCommitment
@@ -629,6 +630,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         ) if timed_harvest_fee_minor is not None else None
     )
     if paired_pre_offer is not None:
+        if transactional_world_time_setup:
+            # Bind true independent raw handles BEFORE day-0 ecology/any action.
+            # The canonical cross-arm matching hash intentionally omits UUIDs.
+            attest_rc3_raw_preoffer_references(
+                store, world.world_id, paired_pre_offer,
+            )
         (output / "paid-harvest-pre-offer.json").write_text(
             json.dumps(paired_pre_offer, sort_keys=True, indent=2, ensure_ascii=False),
             encoding="utf-8",
