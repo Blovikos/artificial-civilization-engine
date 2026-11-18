@@ -21,11 +21,11 @@ LIFECYCLE_PROPERTY = "core_resident_activity_lifecycle_v1"
 PHYSICAL_PROPERTY = "core_activity_physical_contract_v1"
 DUE_PROPERTY = "core_activity_due_contract_v1"
 RESOURCE_PROPERTY = "core_activity_resource_contract_v1"
-KINDS = frozenset(("sleep", "eat", "drink", "work", "harvest", "travel"))
+KINDS = frozenset(("sleep", "eat", "drink", "work", "harvest", "travel", "buy"))
 # Until the domain owners sign and implement their adapters, real time and
 # completion are deliberately disabled. Tests use explicit fixture mode.
 APPROVED_PHYSICAL_CONTRACTS: frozenset[str] = frozenset(('biology.physical_time.v1',))
-APPROVED_COMPLETION_CONTRACTS: frozenset[str] = frozenset(('biology.activity_completion.v1', 'core.biology_economy_completion.v1'))
+APPROVED_COMPLETION_CONTRACTS: frozenset[str] = frozenset(('biology.activity_completion.v1', 'core.biology_economy_completion.v1', 'core.biology_livelihood_completion.v1'))
 
 
 class ActivityBlocked(ValueError):
@@ -46,6 +46,19 @@ class PaidWorkTermsV1:
 
 
 @dataclass(frozen=True)
+class LivelihoodTermsV1:
+    """Frozen Core intent: handles only, never prices, wages, calories or duration."""
+    offer_id: str | None = None
+    stack_id: str | None = None
+    source_id: str | None = None
+    organization_id: str | None = None
+    facility_id: str | None = None
+    contract_id: str | None = None
+    quantity: int | None = None
+    local_day: int | None = None
+
+
+@dataclass(frozen=True)
 class ActivityStartV1:
     world_id: str
     action_id: str
@@ -57,6 +70,7 @@ class ActivityStartV1:
     claims: tuple[ResourceClaimV1, ...] = ()
     version: int = 1
     paid_work: PaidWorkTermsV1 | None = None
+    livelihood: LivelihoodTermsV1 | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +152,9 @@ def _start_fingerprint(req: ActivityStartV1) -> str:
     # Old opt-in physical-only action IDs have exactly their previous hash.
     if req.paid_work is None:
         payload.pop("paid_work", None)
+    # Old action ids retain their original immutable start hashes.
+    if req.livelihood is None:
+        payload.pop("livelihood", None)
     return _fingerprint({
         **payload, "started_at": req.started_at.isoformat(),
         "claims": [asdict(x) for x in sorted(req.claims, key=lambda c: c.resource_key)],
@@ -175,6 +192,9 @@ class ResidentActivityLifecycleV1:
         self.store, self.resources = store, resources
         self.physical, self.due, self.completion = physical, due, completion
         self.fixture_mode, self.fault = fixture_mode, fault
+        # Ephemeral in-process trusted gateway capability; never serialized,
+        # persisted, exposed to provider context or included in event payload.
+        self._livelihood_gateway_token = object()
         for service, methods in (
             (resources, ("authorize", "capacity")),
             (physical, ("advance_all",)),
@@ -192,6 +212,26 @@ class ResidentActivityLifecycleV1:
         ):
             raise ActivityBlocked("Incomplete domain completion adapter.")
 
+    @staticmethod
+    def _install_livelihood_schema(c):
+        """Versioned, additive private-decision and B enrollment state."""
+        c.execute("""CREATE TABLE IF NOT EXISTS core_activity_livelihood_decisions_v1(
+            decision_id TEXT PRIMARY KEY,
+            world_id TEXT NOT NULL,actor_id TEXT NOT NULL,
+            head_utc TEXT NOT NULL,expected_tick INTEGER NOT NULL,
+            observation_id TEXT NOT NULL,opportunity_id TEXT NOT NULL,
+            origin TEXT NOT NULL,choice TEXT NOT NULL,
+            action_id TEXT,status TEXT NOT NULL,reason_code TEXT,
+            decision_digest TEXT NOT NULL,
+            UNIQUE(world_id,actor_id,head_utc))""")
+        c.execute("""CREATE TABLE IF NOT EXISTS core_activity_livelihood_enrollments_v1(
+            world_id TEXT PRIMARY KEY,
+            version INTEGER NOT NULL CHECK(version=1),
+            origin TEXT NOT NULL,
+            from_resource TEXT NOT NULL,to_resource TEXT NOT NULL,
+            at_utc TEXT NOT NULL,old_world_sha256 TEXT NOT NULL,
+            new_world_sha256 TEXT NOT NULL)""")
+
     def _fault(self, stage: str) -> None:
         if self.fault is not None:
             self.fault(stage)
@@ -207,9 +247,13 @@ class ResidentActivityLifecycleV1:
                 BiologyEconomyCompletionV1, BiologyEconomyResourcesV1,
                 EconomyDueV1,
             )
+            from app.simulation.resident_livelihood_binding_v1 import (
+                BiologyLivelihoodCompletionV1, BiologyLivelihoodResourcesV1,
+            )
             if (type(self.physical) is not BiologyPhysicalTimeAdapterV1
                     or type(self.completion) not in (
-                        BiologyActivityCompletionV1, BiologyEconomyCompletionV1)
+                        BiologyActivityCompletionV1, BiologyEconomyCompletionV1,
+                        BiologyLivelihoodCompletionV1)
                     or self.physical.contract_version not in APPROVED_PHYSICAL_CONTRACTS
                     or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS):
                 raise ActivityBlocked("Unapproved production lifecycle adapter.")
@@ -217,6 +261,18 @@ class ResidentActivityLifecycleV1:
                     and (type(self.resources) is not BiologyEconomyResourcesV1
                          or type(self.due) is not EconomyDueV1)):
                 raise ActivityBlocked("Economy requires approved shared-writer due and resources.")
+            if type(self.completion) is BiologyLivelihoodCompletionV1:
+                if (type(self.resources) is not BiologyLivelihoodResourcesV1
+                        or type(self.due) is not EconomyDueV1
+                        or type(world.properties.get("core_resident_livelihood_dispatcher_v1")) is not int
+                        or world.properties["core_resident_livelihood_dispatcher_v1"] != 1):
+                    raise ActivityBlocked("Production livelihood requires exact B opt-in and owner gates.")
+            elif type(self.resources) is BiologyLivelihoodResourcesV1:
+                raise ActivityBlocked("Livelihood resources require matching approved completion.")
+            elif world.properties.get("core_resident_livelihood_dispatcher_v1") is not None:
+                # Never reopen an opted-in B world using the old production or
+                # physical-only writer after a provider/adapter downgrade.
+                raise ActivityBlocked("Signed livelihood enrollment excludes legacy B adapters.")
         if (type(world.properties.get(LIFECYCLE_PROPERTY)) is not int
                 or world.properties[LIFECYCLE_PROPERTY] != 1
                 or world.properties.get(PHYSICAL_PROPERTY) != self.physical.contract_version
@@ -242,6 +298,15 @@ class ResidentActivityLifecycleV1:
             ).fetchone() is not None:
                 raise ActivityBlocked("RC3 enrolled world excludes B lifecycle writer.")
 
+    @staticmethod
+    def _livelihood_enrollment(c, world_id):
+        """A durable opt-in marker cannot be ignored by a legacy B writer."""
+        if c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+            AND name='core_activity_livelihood_enrollments_v1'""").fetchone() is None:
+            return None
+        return c.execute("""SELECT * FROM core_activity_livelihood_enrollments_v1
+            WHERE world_id=?""",(world_id,)).fetchone()
+
     def install_schema(self, world: WorldState) -> None:
         """An explicit opt-in migration; no legacy state or tables are rewritten."""
         self._gate(world)
@@ -254,6 +319,10 @@ class ResidentActivityLifecycleV1:
             # Exclusive with the serial RC3 writer, including durable proof
             # if its editable enrollment row has been lost or corrupted.
             self._assert_no_rc3(c, world.world_id)
+            previous_livelihood=self._livelihood_enrollment(c,world.world_id)
+            if (previous_livelihood is not None
+                    and world.properties.get("core_resident_livelihood_dispatcher_v1") != 1):
+                raise ActivityBlocked("Persisted livelihood enrollment forbids legacy writer.")
             c.execute("""CREATE TABLE IF NOT EXISTS core_activity_schema_v1(
                 world_id TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK(version=1))""")
             c.execute("""CREATE TABLE IF NOT EXISTS core_activity_actions_v1(
@@ -288,6 +357,23 @@ class ResidentActivityLifecycleV1:
                 "SELECT version FROM core_activity_schema_v1 WHERE world_id=?",
                 (world.world_id,),
             ).fetchone()
+            if world.properties.get("core_resident_livelihood_dispatcher_v1") == 1:
+                if (existing is not None and previous_livelihood is None):
+                    raise ActivityBlocked("Missing versioned enrollment on existing signed B world.")
+                if previous_livelihood is not None and (
+                        existing is None
+                        or previous_livelihood["version"] != 1
+                        or previous_livelihood["to_resource"] != self.resources.contract_version):
+                    raise ActivityBlocked("Unknown or mutated persisted B livelihood enrollment.")
+                self._install_livelihood_schema(c)
+                if previous_livelihood is None:
+                    c.execute("""INSERT INTO core_activity_livelihood_enrollments_v1
+                        (world_id,version,origin,from_resource,to_resource,at_utc,
+                         old_world_sha256,new_world_sha256) VALUES(?,1,'fresh','',
+                         ?,?,'',?)""",
+                        (world.world_id,self.resources.contract_version,
+                         world.simulation_time.isoformat(),
+                         sha256(world.model_dump_json().encode()).hexdigest()))
             if existing is None:
                 c.execute("INSERT INTO core_activity_schema_v1 VALUES(?,1)",
                           (world.world_id,))
@@ -305,10 +391,77 @@ class ResidentActivityLifecycleV1:
                         WHERE world_id=? LIMIT 1""",(world.world_id,)).fetchone():
                         raise ActivityBlocked("Fixture cannot reopen signed production world.")
 
+    def upgrade_paid_b_to_livelihood(self, world: WorldState,
+                                      people: list[CharacterState]) -> dict:
+        """One-writer explicit no-active-action migration from signed paid B.
+
+        No new resources, time, actor body, money or domain law is created here.
+        This does NOT work on RC3, fixture or physical-only worlds.
+        """
+        if self.fixture_mode:
+            raise ActivityBlocked("Fixture adapter cannot migrate a signed world.")
+        from app.simulation.resident_activity_biology_v1 import BiologyPhysicalTimeAdapterV1
+        from app.simulation.resident_activity_economy_v1 import (
+            BiologyEconomyCompletionV1, BiologyEconomyResourcesV1, EconomyDueV1,
+        )
+        from app.simulation.resident_livelihood_binding_v1 import (
+            BiologyLivelihoodCompletionV1, BiologyLivelihoodResourcesV1,
+        )
+        if (type(self.physical) is not BiologyPhysicalTimeAdapterV1
+                or type(self.due) is not EconomyDueV1
+                or type(self.resources) is not BiologyLivelihoodResourcesV1
+                or type(self.completion) is not BiologyLivelihoodCompletionV1
+                or world.properties.get("core_resident_livelihood_dispatcher_v1") is not None
+                or world.properties.get(RESOURCE_PROPERTY) != "core.biology_economy_resources.v1"):
+            raise ActivityBlocked("Requires exact existing paid-B-to-livelihood migration.")
+        old = ResidentActivityLifecycleV1(
+            self.store, BiologyEconomyResourcesV1(), self.physical,
+            self.due, BiologyEconomyCompletionV1(self.store))
+        upgraded = world.model_copy(deep=True)
+        upgraded.properties["core_resident_livelihood_dispatcher_v1"] = 1
+        upgraded.properties[RESOURCE_PROPERTY] = self.resources.contract_version
+        upgraded.properties["biology_owned_food_contract"] = "biology.owned_food_eat.v1"
+        old_hash = sha256(world.model_dump_json().encode()).hexdigest()
+        new_hash = sha256(upgraded.model_dump_json().encode()).hexdigest()
+        self._gate(upgraded)
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            old._cas(c, world, people)
+            if c.execute("""SELECT 1 FROM core_activity_actions_v1
+                WHERE world_id=? AND status='active' LIMIT 1""",
+                (world.world_id,)).fetchone():
+                raise ActivityBlocked("Drain the previous B writer before version migration.")
+            due = self.due.next_due_at(c,world)
+            if due is not None and due <= world.simulation_time:
+                raise ActivityBlocked("Settle signed obligations before migration.")
+            # The caller cannot introduce new world objects, stock or bodies;
+            # only these exact three signed enrollment properties change.
+            self._install_livelihood_schema(c)
+            self.completion.install_schema(c,upgraded)
+            self.physical.validate_carries(c,upgraded,people)
+            self.store._upsert_world(c,upgraded)
+            c.execute("""INSERT INTO core_activity_livelihood_enrollments_v1
+                (world_id,version,origin,from_resource,to_resource,at_utc,
+                 old_world_sha256,new_world_sha256)
+                VALUES(?,1,'signed_paid_b',?,?,?,?,?)""",
+                (world.world_id,old.resources.contract_version,
+                 self.resources.contract_version,world.simulation_time.isoformat(),
+                 old_hash,new_hash))
+            self._fault("after_livelihood_migration_sql")
+        world.properties = upgraded.properties
+        return {"version":1,"world_id":world.world_id,
+                "origin":"signed_paid_b","at_utc":world.simulation_time.isoformat(),
+                "old_world_sha256":old_hash,"new_world_sha256":new_hash,
+                "world_clock_seconds":0,"material_delta":0,"body_delta":0}
+
     def _cas(self, c: sqlite3.Connection, world: WorldState,
              people: list[CharacterState]) -> dict[str, CharacterState]:
         self._gate(world)
         self._assert_no_rc3(c, world.world_id)
+        persisted_livelihood=self._livelihood_enrollment(c,world.world_id)
+        if (persisted_livelihood is not None
+                and world.properties.get("core_resident_livelihood_dispatcher_v1") != 1):
+            raise ActivityBlocked("Persisted livelihood enrollment forbids legacy B writer.")
         if (len(people) != 12
                 or {p.character_id for p in people} != V3_RESIDENTS
                 or any(p.world_id != world.world_id for p in people)):
@@ -317,6 +470,11 @@ class ResidentActivityLifecycleV1:
                            (world.world_id,)).fetchone()
         if marker is None or marker["version"] != 1:
             raise ActivityBlocked("Lifecycle schema migration missing or unknown.")
+        if world.properties.get("core_resident_livelihood_dispatcher_v1") == 1:
+            enrolled = persisted_livelihood
+            if (enrolled is None or enrolled["version"] != 1
+                    or enrolled["to_resource"] != self.resources.contract_version):
+                raise ActivityBlocked("Missing signed B livelihood enrollment or migration.")
         saved = c.execute("SELECT state_json FROM world_snapshots WHERE world_id=?",
                           (world.world_id,)).fetchone()
         if saved is None or saved["state_json"] != world.model_dump_json():
@@ -341,8 +499,122 @@ class ResidentActivityLifecycleV1:
     def _check_id(value: str) -> bool:
         return isinstance(value, str) and 0 < len(value) <= 200
 
+    @staticmethod
+    def _write_livelihood_decision(c, decision, action_id, status):
+        if c.execute("""SELECT 1 FROM core_activity_livelihood_decisions_v1
+            WHERE world_id=? AND actor_id=? AND head_utc=?""",
+            (decision.world_id,decision.actor_id,
+             decision.observed_head_utc)).fetchone() is not None:
+            previous = c.execute("""SELECT * FROM core_activity_livelihood_decisions_v1
+                WHERE world_id=? AND actor_id=? AND head_utc=?""",
+                (decision.world_id,decision.actor_id,
+                 decision.observed_head_utc)).fetchone()
+            if (previous["decision_id"] != decision.decision_id
+                    or previous["decision_digest"] != _fingerprint(asdict(decision))
+                    or previous["action_id"] != action_id
+                    or previous["status"] != status):
+                raise ActivityBlocked("A resident already made a different same-head decision.")
+            return
+        c.execute("""INSERT INTO core_activity_livelihood_decisions_v1
+            (decision_id,world_id,actor_id,head_utc,expected_tick,
+             observation_id,opportunity_id,origin,choice,
+             action_id,status,reason_code,decision_digest)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (decision.decision_id,decision.world_id,decision.actor_id,
+             decision.observed_head_utc,decision.expected_world_tick,
+             decision.observation_id,decision.opportunity_id,
+             decision.origin,decision.choice,action_id,status,
+             decision.reason_code,_fingerprint(asdict(decision))))
+
+    def _validate_livelihood_proposal(self, c, world, actor, req, decision):
+        from app.simulation.resident_livelihood_dispatcher_v1 import (
+            build_actor_observation_v1, validate_decision,
+        )
+        view = build_actor_observation_v1(c, world, actor)
+        selected = validate_decision(decision, view)
+        if selected is None or view.occupied:
+            raise ActivityBlocked("No affirmative, unoccupied local B consent.")
+        expected_action_id = "b:" + decision.decision_id.removeprefix("decision:")
+        if (req.action_id != expected_action_id
+                or req.actor_id != view.actor_id
+                or req.world_id != view.world_id
+                or req.started_at.isoformat() != view.head_utc
+                or req.kind != selected.kind
+                or req.duration_seconds != selected.duration_seconds):
+            raise ActivityBlocked("B proposal changed accepted opportunity or signed clock.")
+        if selected.kind in ("harvest","buy","eat"):
+            if (req.livelihood != selected.terms or req.paid_work is not None
+                    or req.claims):
+                raise ActivityBlocked("Economic B source no longer matches actor-visible intent.")
+        elif selected.kind == "work":
+            if (req.livelihood is not None or req.claims
+                    or req.paid_work != PaidWorkTermsV1(
+                        selected.terms.contract_id,selected.handle)):
+                raise ActivityBlocked("Work proposal changed own signed employment.")
+        elif selected.kind == "sleep":
+            if (req.livelihood is not None or req.paid_work is not None
+                    or req.claims != (ResourceClaimV1("bed:"+selected.handle,1),)):
+                raise ActivityBlocked("Sleep proposal changed actual local bed.")
+        elif selected.kind == "drink":
+            if (req.livelihood is not None or req.paid_work is not None
+                    or len(req.claims) != 1
+                    or req.claims[0].resource_key != "water:"+selected.handle):
+                raise ActivityBlocked("Drink proposal changed actual local source.")
+            from app.simulation.finite_drink_v1 import (
+                FiniteDrinkRequestV1, authorize_drink,
+            )
+            expected = authorize_drink(
+                world,actor,FiniteDrinkRequestV1(
+                    world_id=world.world_id,actor_id=actor.character_id,
+                    action_id=req.action_id,source_object_id=selected.handle),
+                self.completion._reservations(c,world),
+                self.completion._grants(c,world))
+            if req.claims[0].units != expected.volume_ml:
+                raise ActivityBlocked("Drink proposal changed Biology-owned volume.")
+        else:
+            raise ActivityBlocked("Unapproved local kind.")
+
+    def record_livelihood_decision(
+            self, decision, world, people, *, blocked=False, gateway_token=None):
+        """Persist voluntary refusal/defer or a benign denied invitation, no clock.
+
+        Never store a provider trace or other residents' private context.
+        """
+        from app.simulation.resident_livelihood_dispatcher_v1 import (
+            ResidentVoluntaryDecisionV1, build_actor_observation_v1,
+            validate_decision,
+        )
+        if (gateway_token is not self._livelihood_gateway_token
+                or self.fixture_mode
+                or type(decision) is not ResidentVoluntaryDecisionV1
+                or self.completion.contract_version != "core.biology_livelihood_completion.v1"):
+            raise ActivityBlocked("Only the audited private gateway can persist B decisions.")
+        self._gate(world)
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            residents = self._cas(c,world,people)
+            actor = residents.get(decision.actor_id)
+            if actor is None:
+                raise ActivityBlocked("Unknown private decision actor.")
+            view = build_actor_observation_v1(c,world,actor)
+            selected = validate_decision(decision,view)
+            if blocked:
+                if selected is None:
+                    raise ActivityBlocked("Only a genuinely offered action can be blocked.")
+                status = "blocked"
+            else:
+                if selected is not None:
+                    raise ActivityBlocked("Proposed action must use Core start, not refusal.")
+                status = decision.choice.lower()
+            self._write_livelihood_decision(c,decision,None,status)
+            receipt={"world_id":world.world_id,"actor_id":actor.character_id,
+                     "decision_id":decision.decision_id,
+                     "status":status,"elapsed_seconds":0}
+        return receipt
+
     def start(self, req: ActivityStartV1, world: WorldState,
-              people: list[CharacterState]) -> dict:
+              people: list[CharacterState], *,
+              decision=None, gateway_token=None) -> dict:
         if (req.version != 1 or not self._check_id(req.action_id)
                 or req.kind not in KINDS or not self._check_id(req.actor_id)
                 or type(req.duration_seconds) is not int or req.duration_seconds <= 0
@@ -360,19 +632,52 @@ class ResidentActivityLifecycleV1:
                     not isinstance(req.paid_work, PaidWorkTermsV1)
                     or not self._check_id(req.paid_work.contract_id)
                     or (req.paid_work.production_order_id is not None
-                        and not self._check_id(req.paid_work.production_order_id))))):
+                        and not self._check_id(req.paid_work.production_order_id))))
+                or (req.livelihood is not None and (
+                    type(req.livelihood) is not LivelihoodTermsV1
+                    or any(not self._check_id(v) for v in
+                           (req.livelihood.offer_id, req.livelihood.stack_id,
+                            req.livelihood.source_id, req.livelihood.organization_id,
+                            req.livelihood.facility_id, req.livelihood.contract_id)
+                           if v is not None)))):
             raise ActivityBlocked("Malformed typed activity proposal.")
         if not self.fixture_mode:
             if self.completion is None or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS:
                 raise ActivityBlocked("Unapproved production completion adapter.")
-            if req.kind == "work":
-                if (self.completion.contract_version != "core.biology_economy_completion.v1"
+            if (req.kind in ("harvest", "buy", "eat")
+                    and self.completion.contract_version == "core.biology_livelihood_completion.v1"):
+                if (self.completion.contract_version != "core.biology_livelihood_completion.v1"
                         or self.due.contract_version != "core.economy_due.v1"
-                        or self.resources.contract_version != "core.biology_economy_resources.v1"
-                        or req.paid_work is None or req.claims):
+                        or self.resources.contract_version != "core.biology_livelihood_resources.v1"
+                        or req.livelihood is None or req.paid_work is not None or req.claims):
+                    raise ActivityBlocked("B livelihood requires signed typed owner binding.")
+            elif req.kind == "work":
+                if (self.completion.contract_version not in (
+                        "core.biology_economy_completion.v1",
+                        "core.biology_livelihood_completion.v1")
+                        or self.due.contract_version != "core.economy_due.v1"
+                        or self.resources.contract_version not in (
+                            "core.biology_economy_resources.v1",
+                            "core.biology_livelihood_resources.v1")
+                        or req.paid_work is None or req.claims or req.livelihood is not None):
                     raise ActivityBlocked("Paid work requires signed Economic completion; no unsourced Core stock claim.")
-            elif req.kind not in ("sleep", "drink") or req.paid_work is not None:
+            elif req.kind not in ("sleep", "drink") or req.paid_work is not None or req.livelihood is not None:
                 raise ActivityBlocked("Unsupported paid or physical activity.")
+        from app.simulation.resident_livelihood_dispatcher_v1 import (
+            ResidentVoluntaryDecisionV1,
+        )
+        is_livelihood = (not self.fixture_mode
+                         and self.completion is not None
+                         and self.completion.contract_version ==
+                         "core.biology_livelihood_completion.v1")
+        if is_livelihood:
+            if gateway_token is not self._livelihood_gateway_token:
+                raise ActivityBlocked("Opted-in B action requires the audited private gateway.")
+            if type(decision) is not ResidentVoluntaryDecisionV1:
+                raise ActivityBlocked("Opted-in B action needs actor-private typed voluntary consent.")
+            self._gate(world)
+        elif decision is not None or gateway_token is not None:
+            raise ActivityBlocked("Legacy B cannot consume a livelihood decision or gateway.")
         identity = _start_fingerprint(req)
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
@@ -384,6 +689,15 @@ class ResidentActivityLifecycleV1:
             if prior is not None:
                 if prior["fingerprint"] != identity:
                     raise ActivityBlocked("Reused action ID with changed payload.")
+                if is_livelihood:
+                    persisted_decision = c.execute("""SELECT * FROM
+                        core_activity_livelihood_decisions_v1 WHERE action_id=?""",
+                        (req.action_id,)).fetchone()
+                    if (persisted_decision is None
+                            or persisted_decision["decision_id"] != decision.decision_id
+                            or persisted_decision["decision_digest"] !=
+                            _fingerprint(asdict(decision))):
+                        raise ActivityBlocked("Decision replay cannot change original consent.")
                 return json.loads(prior["start_receipt"])
             residents = self._cas(c, world, people)
             if req.actor_id not in residents or req.started_at != world.simulation_time:
@@ -401,6 +715,8 @@ class ResidentActivityLifecycleV1:
                 (req.world_id, req.actor_id)).fetchone():
                 raise ActivityBlocked("Actor is occupied until terminal settlement.")
             actor = residents[req.actor_id]
+            if is_livelihood:
+                self._validate_livelihood_proposal(c, world, actor, req, decision)
             reservation = None
             if not self.fixture_mode:
                 reservation = self.completion.authorize_start(c, world, actor, req)
@@ -442,6 +758,9 @@ class ResidentActivityLifecycleV1:
                           (req.action_id,req.world_id,claim.resource_key,claim.units))
             if not self.fixture_mode:
                 self.completion.persist_start(c, world, reservation)
+            if is_livelihood:
+                self._write_livelihood_decision(
+                    c, decision, req.action_id, "started")
             self._fault("after_start_sql")
         return receipt
 
@@ -491,7 +810,7 @@ class ResidentActivityLifecycleV1:
                 claims = tuple(ResourceClaimV1(r["resource_key"], r["units"])
                                for r in claim_rows)
                 actor = by_actor[action["actor_id"]]
-                if action["kind"] == "drink" and not self.fixture_mode:
+                if action["kind"] in ("drink", "harvest", "buy", "eat") and not self.fixture_mode:
                     self.completion.validate_active(c, world, actor, action)
                     continue
                 self.resources.authorize(c, world, actor, action["kind"], claims)
@@ -526,7 +845,9 @@ class ResidentActivityLifecycleV1:
             # discrete credit due; unsupported owners still fail closed.
             if ending and due == end and not self.fixture_mode and any(
                 a["kind"] not in ("sleep", "drink") for a in ending
-            ) and self.completion.contract_version != "core.biology_economy_completion.v1":
+            ) and self.completion.contract_version not in (
+                "core.biology_economy_completion.v1", "core.biology_livelihood_completion.v1"
+            ):
                 raise ActivityBlocked("Economic completion/due not integrated.")
             clones = [p.model_copy(deep=True) for p in
                       sorted(people, key=lambda p: p.character_id)]
@@ -565,33 +886,64 @@ class ResidentActivityLifecycleV1:
                     action = dict(ending_action)
                     actor = by_copy[action["actor_id"]]
                     self.completion.validate_active(c, next_world, actor, action)
-                    domain_receipts = self.completion.complete(c, next_world, actor, action)
+                    market_denial = None
+                    if (action["kind"] == "buy" and
+                            self.completion.contract_version == "core.biology_livelihood_completion.v1"):
+                        # Ordinary last-unit competition must not undo the first
+                        # lawful purchase or 12 residents' genuine time.
+                        # All owner/provenance/SQLite faults remain fatal.
+                        from app.simulation.b_livelihood_economy_v1 import LivelihoodEconomicError
+                        c.execute("SAVEPOINT core_b_buy_v1")
+                        try:
+                            domain_receipts = self.completion.complete(
+                                c, next_world, actor, action)
+                        except LivelihoodEconomicError as exc:
+                            if str(exc) not in (
+                                "Offer is unavailable, foreign or not local flour.",
+                                "Offer identity or price changed since acceptance.",
+                                "Buyer cannot afford accepted public price.",
+                            ):
+                                raise
+                            c.execute("ROLLBACK TO SAVEPOINT core_b_buy_v1")
+                            c.execute("RELEASE SAVEPOINT core_b_buy_v1")
+                            self.completion.cancel(c, next_world, action)
+                            domain_receipts = ()
+                            market_denial = "signed_market_unavailable"
+                        else:
+                            c.execute("RELEASE SAVEPOINT core_b_buy_v1")
+                    else:
+                        domain_receipts = self.completion.complete(c, next_world, actor, action)
                     if not isinstance(domain_receipts, tuple) or any(
                         not isinstance(v, str) or not v for v in domain_receipts
                     ):
-                        raise ActivityBlocked("Invalid Biology domain receipt.")
+                        raise ActivityBlocked("Invalid domain receipt.")
                     self.physical.rebind_carry(c, next_world, actor)
                     self.store._upsert_character(c, actor)
                     operation_id = "boundary:" + req.boundary_id + ":" + action["action_id"]
                     terminal_identity = _fingerprint({
                         "world_id": req.world_id, "action_id": action["action_id"],
                         "operation_id": operation_id, "at_utc": end.isoformat(),
-                        "outcome": "complete", "version": 1,
-                        "completion": self.completion.contract_version,
+                        "outcome": "cancel" if market_denial else "complete",
+                        "version": 1, "completion": self.completion.contract_version,
                     })
-                    event_id = _event(c, req.world_id, operation_id,
-                                      "activity.completed", end, action["actor_id"],
-                                      {"action_id": action["action_id"],
-                                       "domain_receipt_ids": list(domain_receipts)})
+                    event_id = _event(
+                        c, req.world_id, operation_id,
+                        "activity.blocked" if market_denial else "activity.completed",
+                        end, action["actor_id"],
+                        {"action_id": action["action_id"],
+                         "failure_code": market_denial,
+                         "domain_receipt_ids": list(domain_receipts)})
                     terminal = {"version": 1, "world_id": req.world_id,
                                 "action_id": action["action_id"], "operation_id": operation_id,
-                                "status": "completed", "at_utc": end.isoformat(),
-                                "event_id": event_id,
+                                "status": "cancelled" if market_denial else "completed",
+                                "failure_code": market_denial,
+                                "at_utc": end.isoformat(), "event_id": event_id,
                                 "domain_receipt_ids": list(domain_receipts)}
                     result = c.execute("""UPDATE core_activity_actions_v1 SET
-                        status='completed',terminal_id=?,terminal_fingerprint=?,
+                        status=?,terminal_id=?,terminal_fingerprint=?,
                         terminal_receipt=? WHERE action_id=? AND status='active'""",
-                        (operation_id,terminal_identity,_json(terminal),action["action_id"]))
+                        (terminal["status"],operation_id,terminal_identity,
+                         _json(terminal),action["action_id"]))
                     if result.rowcount != 1:
                         raise ActivityBlocked("Lost terminal occupancy CAS.")
                     completion_receipts.extend(domain_receipts)
