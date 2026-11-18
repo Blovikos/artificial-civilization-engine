@@ -823,15 +823,10 @@ def _assert_one_money_boundary(f, freight, agreement, finance, loan, jobs, befor
         f"freight-carrier:{agreement.agreement_id}",
         f"loan-installment:{loan.loan_id}:0",
     }
-    with f.store._connect() as c:
-        def treasury(job):
-            return c.execute(
-                "SELECT treasury_account_id FROM organizations WHERE organization_id=?",
-                (job.organization_id,),
-            ).fetchone()["treasury_account_id"]
-        for job, delta in ((seller, 100), (buyer, 40), (carrier, 30)):
-            account = treasury(job)
-            assert after[0][account] - before[0][account] == delta
+    orgs = OrganizationEngine(f.store)
+    for job, delta in ((seller, 100), (buyer, 40), (carrier, 30)):
+        account = orgs.get_organization(job.organization_id).treasury_account_id
+        assert after[0][account] - before[0][account] == delta
     assert after[0][agreement.escrow_account_id] == 0
     assert before[0][agreement.escrow_account_id] == 170
     goods, payments = _boundary_events(f, agreement.agreement_id, loan.loan_id)
