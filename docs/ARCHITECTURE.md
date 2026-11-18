@@ -480,3 +480,20 @@ The v3 StudyDispatcher explicitly enrolls an opening 12-resident world into a ve
 The cross-arm pre-offer matching SHA intentionally excludes independently generated raw database UUIDs. At the original validated six-firm pre-offer setup, Economist PR #170 adds a distinct application-immutable raw handle attestation, written before first ecological or economic actions; the read-only joined exporter fails closed when it is absent/forged or when source, job, membership-linked organization, facility, contract and immutable dispatcher identities conflict with persisted SQLite. It returns only attestation hash, never private or globally omniscient actor context. This metadata is **not** a second SQLite authority, virtual clock, ledger, license to invent future source history, or an external cryptographic trust anchor against DBA rewrite. Older worlds without that opening attestation remain unverified.
 
 P1 #169 adds a **separate read-only observer** on actual StudyDispatcher slot outputs: phase-level before-decision physiology, locally observable offers and affordability, worker bodily gate statuses, durable real consent/refusals, Core day-end 12-person hash chain and receipts for finite ecological flows, wages, production, purchases and meals. The observer cannot modify actions, providers or snapshots or serve its global findings to a resident. The sole Core full-population writer remains authoritative for clock, bodies, transactions, and rollback. The fixed seed77 diagnosis is a historically exposed engineering failure, not an independently preregistered prospective hypothesis effect.
+
+
+### Economist #168 — account-owner provenance closure (owner PR, pending independent gate)
+
+Independent QA #173 reproduced two P2 certification bypasses: a worker
+contract pointing at another real worker's wallet, and an organization's
+treasury plus its employment contract pointing at a different firm's real
+account. The owner follow-up checks persisted economic_accounts SQL AND
+account_json for matched world, owner, account type, currency, account ID
+and internal row coherence, separately for each worker and treasury;
+it retains the write-once opening raw-ID attestation. These are false
+proof failures, not demonstrated wage theft. The previously red #166 raw
+organization forgery remains an unchanged QA regression. Implementation
+remains unmerged until exact final-SHA 3.11/3.12 CI, one bounded
+exposed-world offline result and independent QA/Lead integration PASS.
+Scientific RC3 cohort remains HOLD/NO-RUN. Economic and physical laws
+are unchanged.

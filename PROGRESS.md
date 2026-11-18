@@ -982,3 +982,20 @@ From `main@dc132c3285b065a96fc47d2e2625f143c475aac5`: introduced versioned dispa
 - Separate owner P2 PR [#170](https://github.com/Blovikos/artificial-civilization-engine/pull/170), stacked on unchanged independent QA #166, anchors raw pre-offer organization/facility/contract/source references in application-level immutable opening SQLite provenance. Original forged-org QA negative reran and is **rejected** in bounded offline [#44257477500](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44257477500). This does not retroactively validate unanchored historical databases or defeat privileged DBA rewriting.
 - Separate observer-only P1 PR [#171](https://github.com/Blovikos/artificial-civilization-engine/pull/171), single previously exposed seed77 H12/P20/R6 30-day causal phase/day waterfall, full material/ledger/accepted meal reconciliation. [One-world run #44257393229](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44257393229): 336/360 severe hunger, 3 paid harvests/12 grain/60 minor, 6 paid worker shifts/600 minor and 600 minor management service, 6 production orders/12 flour, 12 paid/eaten; first day worker refusals and missing local offers precede four day2 hunger-blocked workers, then 11/12 missed daily care and all-worker energy lockout day3. No changes to economy or biology parameters. Analysis detail: docs/experiments/RC3_SEED77_CAUSAL_DIAGNOSIS_169.md.
 - Proposed **not implemented** single-factor future economic study: buyer ordering worker-first among existing voluntary postwork locally affordable offers, same 12 wallets, sources, prices, work and physiology; requires prospective Research/Lead approval. No scientific RC3 freeze, 80 worlds, or main merge approved. Final exact-SHA CI on 3.11/3.12 and independent acceptance must be verified separately from past green commits.
+
+
+### Economist #168 — account-owner provenance closure (owner PR, pending independent gate)
+
+Independent QA #173 reproduced two P2 certification bypasses: a worker
+contract pointing at another real worker's wallet, and an organization's
+treasury plus its employment contract pointing at a different firm's real
+account. The owner follow-up checks persisted economic_accounts SQL AND
+account_json for matched world, owner, account type, currency, account ID
+and internal row coherence, separately for each worker and treasury;
+it retains the write-once opening raw-ID attestation. These are false
+proof failures, not demonstrated wage theft. The previously red #166 raw
+organization forgery remains an unchanged QA regression. Implementation
+remains unmerged until exact final-SHA 3.11/3.12 CI, one bounded
+exposed-world offline result and independent QA/Lead integration PASS.
+Scientific RC3 cohort remains HOLD/NO-RUN. Economic and physical laws
+are unchanged.

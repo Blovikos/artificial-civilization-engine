@@ -263,3 +263,20 @@ A separate draft integration from main@dc132c3 combines Core #158's same-transac
 - [ ] P2: accept dedicated PR #170 only after unchanged QA #166 forged raw-reference control, same-world firm/facility/contract/source linkage and opening historical attestation, final-SHA Python 3.11/3.12 focused/full and bounded real seed77 ace-heavy; no retroactive attestations.
 - [ ] P1: review PR #171 observer-only 30-day/5-phase receipts + physiological evidence, separate early spatial economic offer gaps from serial 2h sleep-window lockout; preserve 336/360 severe-hunger negative. Coordinate Core/Biology recovery capacity and Cognitive independent refusal without editing their laws.
 - [ ] Prospectively pre-register with Research + Lead exactly ONE alternative public buyer-queue rule (workers before managers at existing priced/local retail opportunities); prove real stock/wallet consent and source/clock invariants in matched opening worlds, including regressions and worse/no-effect outcomes. No 80-world cohort or physics retuning before scientific freeze approval.
+
+
+### Economist #168 — account-owner provenance closure (owner PR, pending independent gate)
+
+Independent QA #173 reproduced two P2 certification bypasses: a worker
+contract pointing at another real worker's wallet, and an organization's
+treasury plus its employment contract pointing at a different firm's real
+account. The owner follow-up checks persisted economic_accounts SQL AND
+account_json for matched world, owner, account type, currency, account ID
+and internal row coherence, separately for each worker and treasury;
+it retains the write-once opening raw-ID attestation. These are false
+proof failures, not demonstrated wage theft. The previously red #166 raw
+organization forgery remains an unchanged QA regression. Implementation
+remains unmerged until exact final-SHA 3.11/3.12 CI, one bounded
+exposed-world offline result and independent QA/Lead integration PASS.
+Scientific RC3 cohort remains HOLD/NO-RUN. Economic and physical laws
+are unchanged.

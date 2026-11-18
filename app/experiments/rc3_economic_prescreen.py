@@ -285,6 +285,7 @@ def verify_rc3_preoffer_raw_references(store, world_id: str, manifest: dict) -> 
     """
     import sqlite3
 
+    from app.domain.economy import EconomicAccount
     from app.domain.labor import EmploymentContract
     from app.domain.organization import Organization, OrganizationFacility
     from app.simulation.renewable_resources import RenewableSource
@@ -368,6 +369,47 @@ def verify_rc3_preoffer_raw_references(store, world_id: str, manifest: dict) -> 
             facility = OrganizationFacility.model_validate_json(fac_row["facility_json"])
             contract = EmploymentContract.model_validate_json(contract_row["contract_json"])
             source = RenewableSource.model_validate_json(source_row["source_json"])
+
+            # Trust neither organization/contract JSON nor an account UUID on
+            # its own. The actual economic_accounts row is authoritative for
+            # ownership and must agree with its persisted JSON representation.
+            # Keep this a read-only final-registry check, not a reconstruction
+            # of the immutable pre-offer anchor.
+            def verify_account(account_id: str, owner_id: str, kind: str) -> None:
+                account_row = c.execute(
+                    """SELECT account_id,world_id,owner_id,account_type,currency,
+                              balance_minor,allow_overdraft,account_json
+                       FROM economic_accounts WHERE account_id=?""",
+                    (account_id,),
+                ).fetchone()
+                if account_row is None:
+                    raise AssertionError(f"Missing {kind} account: firm slot {slot}")
+                try:
+                    account = EconomicAccount.model_validate_json(
+                        account_row["account_json"]
+                    )
+                except ValueError as error:
+                    raise AssertionError(
+                        f"Corrupt {kind} account JSON: firm slot {slot}"
+                    ) from error
+                if (account_row["account_id"] != account_id
+                        or account_row["world_id"] != world_id
+                        or account_row["owner_id"] != owner_id
+                        or account_row["account_type"] != kind
+                        or account_row["currency"] != org.currency
+                        or account.account_id != account_id
+                        or account.world_id != world_id
+                        or account.owner_id != owner_id
+                        or account.account_type.value != kind
+                        or account.currency != org.currency
+                        or account.balance_minor != account_row["balance_minor"]
+                        or int(account.allow_overdraft) != account_row["allow_overdraft"]):
+                    raise AssertionError(
+                        f"Raw {kind} account ownership/linkage mismatch: firm slot {slot}"
+                    )
+
+            verify_account(org.treasury_account_id, ref["organization_id"], "organization")
+            verify_account(contract.worker_account_id, ref["worker"], "character")
             if (org.organization_id != ref["organization_id"]
                     or org.world_id != world_id
                     or org.currency != job["currency"]
