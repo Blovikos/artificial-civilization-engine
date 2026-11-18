@@ -613,33 +613,64 @@ class ResidentActivityLifecycleV1:
                     action = dict(ending_action)
                     actor = by_copy[action["actor_id"]]
                     self.completion.validate_active(c, next_world, actor, action)
-                    domain_receipts = self.completion.complete(c, next_world, actor, action)
+                    market_denial = None
+                    if (action["kind"] == "buy" and
+                            self.completion.contract_version == "core.biology_livelihood_completion.v1"):
+                        # Ordinary last-unit competition must not undo the first
+                        # lawful purchase or 12 residents' genuine time.
+                        # All owner/provenance/SQLite faults remain fatal.
+                        from app.simulation.b_livelihood_economy_v1 import LivelihoodEconomicError
+                        c.execute("SAVEPOINT core_b_buy_v1")
+                        try:
+                            domain_receipts = self.completion.complete(
+                                c, next_world, actor, action)
+                        except LivelihoodEconomicError as exc:
+                            if str(exc) not in (
+                                "Offer is unavailable, foreign or not local flour.",
+                                "Offer identity or price changed since acceptance.",
+                                "Buyer cannot afford accepted public price.",
+                            ):
+                                raise
+                            c.execute("ROLLBACK TO SAVEPOINT core_b_buy_v1")
+                            c.execute("RELEASE SAVEPOINT core_b_buy_v1")
+                            self.completion.cancel(c, next_world, action)
+                            domain_receipts = ()
+                            market_denial = "signed_market_unavailable"
+                        else:
+                            c.execute("RELEASE SAVEPOINT core_b_buy_v1")
+                    else:
+                        domain_receipts = self.completion.complete(c, next_world, actor, action)
                     if not isinstance(domain_receipts, tuple) or any(
                         not isinstance(v, str) or not v for v in domain_receipts
                     ):
-                        raise ActivityBlocked("Invalid Biology domain receipt.")
+                        raise ActivityBlocked("Invalid domain receipt.")
                     self.physical.rebind_carry(c, next_world, actor)
                     self.store._upsert_character(c, actor)
                     operation_id = "boundary:" + req.boundary_id + ":" + action["action_id"]
                     terminal_identity = _fingerprint({
                         "world_id": req.world_id, "action_id": action["action_id"],
                         "operation_id": operation_id, "at_utc": end.isoformat(),
-                        "outcome": "complete", "version": 1,
-                        "completion": self.completion.contract_version,
+                        "outcome": "cancel" if market_denial else "complete",
+                        "version": 1, "completion": self.completion.contract_version,
                     })
-                    event_id = _event(c, req.world_id, operation_id,
-                                      "activity.completed", end, action["actor_id"],
-                                      {"action_id": action["action_id"],
-                                       "domain_receipt_ids": list(domain_receipts)})
+                    event_id = _event(
+                        c, req.world_id, operation_id,
+                        "activity.blocked" if market_denial else "activity.completed",
+                        end, action["actor_id"],
+                        {"action_id": action["action_id"],
+                         "failure_code": market_denial,
+                         "domain_receipt_ids": list(domain_receipts)})
                     terminal = {"version": 1, "world_id": req.world_id,
                                 "action_id": action["action_id"], "operation_id": operation_id,
-                                "status": "completed", "at_utc": end.isoformat(),
-                                "event_id": event_id,
+                                "status": "cancelled" if market_denial else "completed",
+                                "failure_code": market_denial,
+                                "at_utc": end.isoformat(), "event_id": event_id,
                                 "domain_receipt_ids": list(domain_receipts)}
                     result = c.execute("""UPDATE core_activity_actions_v1 SET
-                        status='completed',terminal_id=?,terminal_fingerprint=?,
+                        status=?,terminal_id=?,terminal_fingerprint=?,
                         terminal_receipt=? WHERE action_id=? AND status='active'""",
-                        (operation_id,terminal_identity,_json(terminal),action["action_id"]))
+                        (terminal["status"],operation_id,terminal_identity,
+                         _json(terminal),action["action_id"]))
                     if result.rowcount != 1:
                         raise ActivityBlocked("Lost terminal occupancy CAS.")
                     completion_receipts.extend(domain_receipts)
