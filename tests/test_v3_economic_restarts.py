@@ -103,13 +103,13 @@ def test_reserved_production_reuses_same_order_after_restart_and_wage(tmp_path, 
         orders = c.execute(
             "SELECT order_id FROM organization_production_orders"
         ).fetchall()
-        wages = c.execute(
-            "SELECT COUNT(*) AS n FROM economic_transactions WHERE world_id=? AND kind='wage_payment'",
+        wage_attributions = c.execute(
+            "SELECT COUNT(*) AS n FROM production_payroll_attributions WHERE world_id=?",
             (f.world.world_id,),
         ).fetchone()["n"]
     assert [x["order_id"] for x in orders] == [active[0]["order_id"]]
     # The Core work validator, not the dispatcher, decides wage eligibility.
-    assert wages >= 0
+    assert wage_attributions == int(completed.status == "committed")
     after = _snapshot(restarted)
     assert runner.economic.run(restarted.store.load_world(f.world.world_id), ap, token) == completed
     assert _snapshot(restarted) == after
