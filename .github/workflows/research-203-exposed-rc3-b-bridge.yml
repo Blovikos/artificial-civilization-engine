@@ -1,0 +1,78 @@
+name: Research 203 - one exposed RC3 B-compat seed77 bridge
+on:
+  push:
+    branches: [research/203-rc3-b-single-seed77]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: research-203-exposed-rc3-b-bridge-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  bounded-seed77-evidence:
+    name: One already-exposed RC3 30-day world, no cohort
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 70
+    steps:
+      - name: Checkout exact unmerged Core 202 candidate
+        uses: actions/checkout@v4
+        with:
+          ref: cda2da2ba5953a2713e73689f1a2346e12d76208
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Enforce executed source and no trial changes
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "cda2da2ba5953a2713e73689f1a2346e12d76208"
+          test "$(git rev-parse HEAD^{tree})" = "310a958bf773dda3dee89aa8b256a149a9001db4"
+          git merge-base --is-ancestor b8f0fb43cb7714c0158d39a8e79af0b5c22127ba HEAD
+          git merge-base --is-ancestor 6c2c9410b7907d8a11ddb06a7da0690bab892e0f HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Replay only historical exposed rested seed77 H12/P20/R6
+        run: python -u scripts/qa_rc3_one_world.py
+      - name: Write sanitized provenance and digest index, including failures
+        if: always()
+        shell: bash
+        env:
+          RESEARCH_SOURCE_SHA: cda2da2ba5953a2713e73689f1a2346e12d76208
+          RESEARCH_SOURCE_TREE: 310a958bf773dda3dee89aa8b256a149a9001db4
+        run: |
+          mkdir -p qa132-rc3-evidence
+          python - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          root = pathlib.Path("qa132-rc3-evidence")
+          records = {}
+          for path in sorted(root.glob("*.json")):
+              records[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+          manifest = {
+              "schema": "ace.research203.one_exposed_rc3_b_bridge.v1",
+              "source_sha": os.environ["RESEARCH_SOURCE_SHA"],
+              "actual_checkout_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "source_tree": os.environ["RESEARCH_SOURCE_TREE"],
+              "actual_checkout_tree": subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+              "workflow_trigger_commit": os.environ.get("GITHUB_SHA"),
+              "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF"),
+              "run_id": os.environ.get("GITHUB_RUN_ID"),
+              "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+              "job_name": os.environ.get("GITHUB_JOB"),
+              "seed": 77, "arm": "V3-P12", "stratum": "rested_E1.0",
+              "dispatched_worlds": 1, "offline": True, "science_cohort_authorized": False,
+              "sha256_of_sanitized_json": records,
+          }
+          (root / "source_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+          (root / "SHA256SUMS").write_text("".join(f"{digest}  {name}\n" for name,digest in records.items()))
+          PY
+      - name: Preserve untouched sanitized positive and negative evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: research203-core202-exposed-seed77-sanitized
+          path: qa132-rc3-evidence/
+          if-no-files-found: warn
+          retention-days: 90
