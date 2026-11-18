@@ -495,11 +495,15 @@ class SQLiteStore:
                 raise ValueError("V3 and harvest preconditions differ.")
 
         with self._connect() as connection:
+            # Serialize the DB-side opt-in gate with legacy writes. A forged
+            # caller world without the B flag cannot downgrade a B snapshot.
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_b_write(connection, world.world_id)
             if harvest_request_identity is not None:
                 # BOTH accepted and rejected harvest attempts reserve one SQLite
                 # writer and verify the *entire* persisted pre-step population.
                 # A legitimate refusal still spends the ordinary rejection tick.
-                connection.execute("BEGIN IMMEDIATE")
+                # BEGIN IMMEDIATE already held for the entire commit_step.
                 saved = connection.execute(
                     "SELECT state_json FROM world_snapshots WHERE world_id=?",
                     (world.world_id,),
@@ -551,7 +555,7 @@ class SQLiteStore:
                 # writer/CAS and day preflight as authoritative extraction.
                 # This protects genuine meal, care and work durations too.
                 from datetime import datetime, timezone, timedelta
-                connection.execute("BEGIN IMMEDIATE")
+                # BEGIN IMMEDIATE already held for the entire commit_step.
                 saved = connection.execute(
                     "SELECT state_json FROM world_snapshots WHERE world_id=?",
                     (world.world_id,),
