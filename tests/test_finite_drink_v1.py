@@ -129,6 +129,7 @@ def test_cancellation_releases_only_reservation_no_stock_or_body():
     assert cancelled["stock_debit_ml"] == 0 and cancelled["thirst_relief"] == 0
     assert world.objects["jug"].properties["water_quantity_ml"] == 500
     assert actor.body.thirst == 0.6
+    world.simulation_time = r.due_at
     with pytest.raises(FiniteDrinkDenied, match="reservation_missing_or_changed"):
         complete_drink(world, actor, r, [])
     new = authorize_drink(world, actor, request(action="new"))
