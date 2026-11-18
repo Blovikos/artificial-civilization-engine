@@ -1,0 +1,269 @@
+"""#231 bounded offline B D30/D90 driver; no LLM, grants during run or science claim.
+
+All fixture preferences are explicit, not autonomous mental decisions. Only
+ResidentActivityLifecycleV1 commits any post-enrollment world transition.
+No standalone edits to bodies, offers, cash, source stock or world clock.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import timedelta
+import json
+from pathlib import Path
+
+from app.domain.models import BodyState, CharacterState, Location, WorldState
+from app.domain.production import ProductionRecipe, ResourceRequirement
+from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.b_livelihood_horizon_v1 import enroll_b_horizon_90_v1
+from app.simulation.causal_time import V3_START_UTC
+from app.simulation.core_b_time_coverage_v1 import certify_b_physical_time_v1
+from app.simulation.economy import EconomicEngine
+from app.simulation.employment import EmploymentEngine
+from app.simulation.enterprise import EnterpriseEngine
+from app.simulation.organizations import OrganizationEngine
+from app.simulation.resident_activity_biology_v1 import BiologyPhysicalTimeAdapterV1
+from app.simulation.resident_activity_economy_v1 import EconomyDueV1
+from app.simulation.resident_activity_lifecycle import (
+    ActivityBoundaryV1, ResidentActivityLifecycleV1,
+    LIFECYCLE_PROPERTY, PHYSICAL_PROPERTY, RESOURCE_PROPERTY, DUE_PROPERTY,
+)
+from app.simulation.resident_livelihood_binding_v1 import (
+    BiologyLivelihoodCompletionV1, BiologyLivelihoodResourcesV1,
+)
+from app.simulation.resident_livelihood_dispatcher_v1 import (
+    ExplicitOfflineLivelihoodFixtureV1, ResidentLivelihoodDispatcherV1,
+)
+
+
+DRIVER_CONTRACT = "core.b_livelihood_offline_d30_d90.v1"
+# Declared fixture endowments; finite/paid, not automatic daily replacement.
+OPENING_TREASURY_MINOR = 2_500
+OPENING_WALLET_MINOR = 100
+OPENING_GRAIN_KG_PER_FIRM = 10
+OPENING_FLOUR_KG_PER_FIRM = 2
+FIRM_COUNT = 6
+
+
+def open_b_livelihood_world_v1(
+    db_path: Path, *, days: int, seed: int = 77,
+    fatigued: bool = False, fault=None,
+):
+    """Build an audited six-firm/12-resident opening using owner APIs only."""
+    if type(days) is not int or days not in (30, 90):
+        raise ValueError("Only exactly 30 or 90 UTC-day B scenarios are supported")
+    if type(seed) is not int or type(fatigued) is not bool:
+        raise ValueError("Seed and fatigue must be explicit typed fixture inputs")
+    if db_path.exists():
+        raise ValueError("Refuse to overwrite persisted B scenario or replay history")
+    store = SQLiteStore(db_path)
+    world = WorldState(
+        world_id=f"b-livelihood-s{seed}-d{days}-{'e015' if fatigued else 'e100'}",
+        name="Explicit bounded B livelihood fixture",
+        simulation_time=V3_START_UTC,
+        locations={f"site-{i}": Location(
+            location_id=f"site-{i}", name=f"Finite firm site {i}",
+        ) for i in range(FIRM_COUNT)},
+        properties={"core_b_offline_driver_v1": DRIVER_CONTRACT},
+    )
+    store.save_world(world)
+    people = []
+    for i in range(12):
+        person = CharacterState(
+            world_id=world.world_id, character_id=f"resident-{i:03d}",
+            name=f"Resident {i}", body=BodyState(
+                location_id=f"site-{i % 6}", energy=0.15 if fatigued else 1.0,
+            ),
+            skills={"milling": 0.8},
+        )
+        store.save_character(person)
+        people.append(person)
+
+    economy = EconomicEngine(store)
+    employment = EmploymentEngine(store, economy)
+    orgs = OrganizationEngine(store)
+    enterprise = EnterpriseEngine(store)
+    opening_source = economy.create_system_account(
+        world.world_id, "explicit-opening-endowments", "RUB",
+    )
+    for person in people:
+        wallet = economy.create_wallet(world.world_id, person.character_id, "RUB")
+        economy._transfer(
+            world.world_id, opening_source.account_id, wallet.account_id,
+            OPENING_WALLET_MINOR, f"b-opening-wallet:{person.character_id}",
+            "system_funding", V3_START_UTC,
+        )
+    for i in range(FIRM_COUNT):
+        manager, worker = people[i], people[i + FIRM_COUNT]
+        site = manager.body.location_id
+        org = orgs.create_organization(
+            world.world_id, manager.character_id, f"Finite mill {i}",
+            "RUB", occurred_at=V3_START_UTC,
+        )
+        from app.domain.organization import OrganizationRole
+        orgs.add_member(
+            org.organization_id, manager.character_id,
+            worker.character_id, OrganizationRole.WORKER, V3_START_UTC,
+        )
+        facility = orgs.register_facility(
+            org.organization_id, manager.character_id, site,
+            f"Mill {i}", "mill", occurred_at=V3_START_UTC,
+        )
+        orgs.issue_resource(
+            org.organization_id, manager.character_id, facility.facility_id,
+            "grain", "Finite opening grain", OPENING_GRAIN_KG_PER_FIRM,
+            "kg", "declared opening resource not regenerated", V3_START_UTC,
+        )
+        flour = orgs.issue_resource(
+            org.organization_id, manager.character_id, facility.facility_id,
+            "flour", "Finite opening flour", OPENING_FLOUR_KG_PER_FIRM,
+            "kg", "declared opening retail stock", V3_START_UTC,
+        )
+        enterprise.post_offer(
+            org.organization_id, manager.character_id, flour.stack_id,
+            OPENING_FLOUR_KG_PER_FIRM, 50, V3_START_UTC,
+            idempotency_key=f"b-opening-offer:{i}",
+        )
+        economy._transfer(
+            world.world_id, opening_source.account_id, org.treasury_account_id,
+            OPENING_TREASURY_MINOR, f"b-opening-capital:{i}",
+            "system_funding", V3_START_UTC,
+        )
+        job = employment.post_job(
+            world, manager.character_id, org.treasury_account_id,
+            f"Miller {i}", 3600, "RUB", required_skills={"milling": 0.5},
+            employer_organization_id=org.organization_id,
+            workplace_location_id=site,
+        )
+        application = employment.apply(
+            world.world_id, worker.character_id, job.job_id, V3_START_UTC,
+        )
+        employment.decide_application(
+            application.application_id, manager.character_id,
+            True, V3_START_UTC,
+        )
+        recipe = ProductionRecipe(
+            recipe_id="flour", name="Flour",
+            inputs=[ResourceRequirement(resource_type="grain", quantity=10, unit="kg")],
+            output_resource_type="flour", output_name="Flour",
+            output_quantity=8, output_unit="kg",
+            duration_seconds=100, required_facility_type="mill",
+        )
+        orgs.start_production(
+            org.organization_id, manager.character_id, facility.facility_id,
+            recipe, required_labor_seconds=100,
+            idempotency_key=f"b-opening-order:{i}", occurred_at=V3_START_UTC,
+        )
+
+    physical = BiologyPhysicalTimeAdapterV1()
+    resource = BiologyLivelihoodResourcesV1()
+    due = EconomyDueV1(store)
+    completion = BiologyLivelihoodCompletionV1(store, manager_fee_minor=20)
+    world.properties.update({
+        LIFECYCLE_PROPERTY: 1,
+        PHYSICAL_PROPERTY: physical.contract_version,
+        RESOURCE_PROPERTY: resource.contract_version,
+        DUE_PROPERTY: due.contract_version,
+        "biology_finite_drink_contract": "biology.finite_drink.v1",
+        "biology_owned_food_contract": "biology.owned_food_eat.v1",
+        "core_resident_livelihood_dispatcher_v1": 1,
+    })
+    store.save_world(world)  # Allowed only before signed Core enrollment.
+    core = ResidentActivityLifecycleV1(
+        store, resource, physical, due, completion, fault=fault,
+    )
+    core.install_schema(world)
+    if days == 90:
+        enroll_b_horizon_90_v1(core, world, people)
+    return store, world, people, core
+
+
+def advance_b_days_v1(store, world, people, core, *, days: int, seed: int = 77,
+                      fatigued: bool = False, source_sha: str = "unprovided"):
+    """Complete exact UTC days with invited offline choices and owner receipts.
+
+    A no-action day is a genuine positive physical interval; the policy never
+    injects food, time, cash, energy, payroll or invented successful actions.
+    """
+    if days not in (30, 90) or world.simulation_time != V3_START_UTC:
+        raise ValueError("Driver requires a fresh B t0 with D30/D90 contract")
+    dispatcher = ResidentLivelihoodDispatcherV1(core)
+    policy = ExplicitOfflineLivelihoodFixtureV1(preference=("eat", "work", "buy"))
+    target = V3_START_UTC + timedelta(days=days)
+    while world.simulation_time < target:
+        # Every invitation is an explicit offline fixture decision with
+        # actor-private observation, never a scripted mandatory action.
+        dispatcher.dispatch_same_head(world, people, policy)
+        request = ActivityBoundaryV1(
+            world.world_id, f"b-offline:{world.simulation_tick}",
+            world.simulation_time, world.simulation_tick, target,
+        )
+        core.advance_to_next_boundary(request, world, people)
+    certified = certify_b_physical_time_v1(
+        store, world.world_id, required_days=days,
+    )
+    if world.simulation_time != target:
+        raise RuntimeError("Authoritative B driver ended at wrong UTC horizon")
+    if len(certified["complete_day_end_checkpoints"]) != days:
+        raise RuntimeError("Incomplete day-end B evidence")
+    if set(certified["charged_seconds_per_resident"].values()) != {days * 86400}:
+        raise RuntimeError("Uncharged or double-charged resident physical time")
+
+    # Read-only opening lineage counts. Research/Economist define scientific
+    # denominators/joins; a Core witness alone is NOT a survival result.
+    with store._connect() as c:
+        c.execute("BEGIN")
+        work = c.execute(
+            "SELECT COUNT(*) FROM core_activity_paid_receipts_v1 WHERE world_id=?",
+            (world.world_id,),
+        ).fetchone()[0]
+        purchases = c.execute(
+            "SELECT COUNT(*) FROM enterprise_purchases WHERE world_id=?",
+            (world.world_id,),
+        ).fetchone()[0]
+        eats = c.execute(
+            "SELECT COUNT(*) FROM economy_b_eat_debits_v1 WHERE world_id=?",
+            (world.world_id,),
+        ).fetchone()[0]
+    return {
+        "driver_contract": DRIVER_CONTRACT,
+        "world_id": world.world_id, "seed": seed,
+        "initial_energy": 0.15 if fatigued else 1.0,
+        "source_sha": source_sha, "declared_virtual_days": days,
+        "actual_elapsed_seconds": days * 86400,
+        "opening_endowments": {
+            "firms": FIRM_COUNT, "wallet_minor_per_resident": OPENING_WALLET_MINOR,
+            "firm_capital_minor": OPENING_TREASURY_MINOR,
+            "grain_kg_per_firm": OPENING_GRAIN_KG_PER_FIRM,
+            "retail_flour_kg_per_firm": OPENING_FLOUR_KG_PER_FIRM,
+            "opening_public_water_ml": 0, "opening_public_bed_slots": 0,
+        },
+        "work_receipts": work, "paid_purchases": purchases, "owned_food_debits": eats,
+        "physical_certificate": certified,
+        "scientific_claim": False,
+        "economist_reporting_status": "owner_226_read_only_join_pending",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Engineering-only signed B30/B90 offline driver")
+    parser.add_argument("--db", type=Path, required=True)
+    parser.add_argument("--days", type=int, choices=(30, 90), required=True)
+    parser.add_argument("--seed", type=int, default=77)
+    parser.add_argument("--fatigued", action="store_true")
+    parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    store, world, people, core = open_b_livelihood_world_v1(
+        args.db, days=args.days, seed=args.seed, fatigued=args.fatigued,
+    )
+    report = advance_b_days_v1(
+        store, world, people, core, days=args.days, seed=args.seed,
+        fatigued=args.fatigued, source_sha=args.source_sha,
+    )
+    if args.output.exists():
+        raise ValueError("Refuse to replace existing source-specific report")
+    args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+
+
+if __name__ == "__main__":
+    main()
