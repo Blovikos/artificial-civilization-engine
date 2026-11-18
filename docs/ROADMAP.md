@@ -249,3 +249,5 @@ CI matrices before an experimental go decision. Details in
 ### Review gate: restartable v3 economic appointments (Economist #151, PR #152)
 
 Opt-in single-slot harvest / prework retail / paid labor / postwork retail now has an implementation candidate with a durable actor decision journal and existing domain receipts. Before integration: demand final-SHA focused/full Python 3.11/3.12 CI, negative crash/restart replay with no repeated money, stock, reservation, food or elapsed seconds, and Lead/independent QA review. No automatic merge and no 80-world cohort. [Contract](specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md).
+
+- **Core #158 / Research RC3 engineering evidence candidate:** opt-in immutable UTC day-end bodies captured with authoritative time in one SQLite transaction; verify 12+360 records, rollback, restart, replay, no extra physiology and quiet terminal cutoff. Pending final 3.11/3.12 fast/full CI, Biology #159, Economist #160, QA #132 and Lead #156 ratification. This is not approval for the 80-world Research series; see `docs/specifications/RESEARCH_V3_AUTHORITATIVE_DAY_EVIDENCE_V1.md`.
