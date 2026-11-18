@@ -359,6 +359,14 @@
     "independent_qa_final_integration": "PENDING",
     "integration_ci_run_id_observed": 44251233070,
     "integration_ci_status_at_initial_review": "IN_PROGRESS_REQUERY_ALL_FOUR_FINAL_SHA_JOBS",
-    "cohort_run_authorization": false
+    "cohort_run_authorization": false,
+    "integration_ci_reverified_status": "COMPLETED_SUCCESS_FOUR_FINAL_CODE_SHA_JOBS",
+    "integration_ci_reverified_sha": "e480d5b4f9ac444e76732816f6562097197632d8",
+    "integration_ci_completed_job_names": [
+      "paid-food-fast (3.11)",
+      "paid-food-fast (3.12)",
+      "test (3.11)",
+      "test (3.12)"
+    ]
   }
 }
