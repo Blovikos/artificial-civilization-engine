@@ -195,7 +195,7 @@ def _source_days(store, manifests, joins, world_id):
         # Jan31 day=30 is a NEXT-day-opening pulse only; do not attribute
         # it to day 29 or day 30 of the study.
         predicted_final = opening[source_id] + regen[(30, source_id)]
-        if predicted_final != physical["available_quantity"]:
+        if predicted_final != physical["closing_quantity"]:
             raise AssertionError("Daily physical waterfall fails terminal source journal")
     return days, {
         "jan31_next_day_opening_pulses": sum((30, r) in regen for r in slots),
