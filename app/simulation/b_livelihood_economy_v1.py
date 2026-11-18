@@ -439,6 +439,23 @@ class EconomyBLivelihoodOwnerV1:
             raise LivelihoodEconomicError("Offer is unavailable, foreign or not local flour.")
         seller = EnterpriseEngine._org(c, offer.seller_organization_id)
         stack = EnterpriseEngine._stack(c, offer.stack_id)
+        org_row = c.execute("""SELECT * FROM organizations
+            WHERE organization_id=? AND world_id=?""",
+            (offer.seller_organization_id, world.world_id)).fetchone()
+        stock_row = c.execute("""SELECT * FROM organization_resources
+            WHERE stack_id=? AND world_id=?""",
+            (offer.stack_id, world.world_id)).fetchone()
+        if (org_row is None or stock_row is None
+                or seller.organization_id != org_row["organization_id"]
+                or seller.world_id != org_row["world_id"]
+                or seller.status.value != org_row["status"]
+                or stack.stack_id != stock_row["stack_id"]
+                or stack.world_id != stock_row["world_id"]
+                or stack.organization_id != stock_row["organization_id"]
+                or stack.location_id != stock_row["location_id"]
+                or stack.resource_type != stock_row["resource_type"]
+                or stack.quantity != stock_row["quantity"]):
+            raise LivelihoodEconomicError("Offer seller or stock SQL/JSON identity mismatch.")
         if (seller.world_id != world.world_id or seller.status.value == "dissolved"
                 or seller.currency != offer.currency
                 or stack.world_id != world.world_id
