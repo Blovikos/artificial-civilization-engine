@@ -172,5 +172,10 @@ all twelve bodies, actual work/payroll/ledger, stock, fee, financial balances,
 same-head loan status and boundary receipt rollback. Original #190/#191/#193
 are unchanged. Opted-out existing worlds, BIology/Economy laws, payment priority,
 and SQLite schema stay unchanged; no additional migration or second writer.
-Final combined exact-SHA four-job CI, bounded offline engineering smoke and
-independent QA #189 are release gates. Until checked, HOLD / NO MERGE.
+Independent QA #197 also supplies the original bounded offline 12-resident
+smoke `tests/test_qa_189_offline_b_twelve_residents.py` (unchanged blob
+`597e509ce8ea7ffd4d279bb9928459090987f88b`): one real 100-second
+shift split into 40s + 60s, all twelve physical receipts per boundary,
+wage/paired ledger, stock, exact-time loan default, save/reload and replay.
+This is bounded engineering evidence, NOT a scientific 30-day cohort.
+Final combined exact-SHA four-job CI and independent QA #189 are release gates. Until checked, HOLD / NO MERGE.
