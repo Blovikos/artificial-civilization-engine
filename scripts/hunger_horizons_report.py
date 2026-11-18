@@ -66,8 +66,8 @@ def _check_report(report: dict, *, days: int, seed: int) -> list[dict]:
         access = row.get("household_access")
         if not isinstance(access, dict):
             raise ValueError("Missing market-time household-access observation.")
-        _integer(access.get("residents"), "market-time residents", POPULATION, POPULATION)
-        _integer(access.get("severe_hunger"), "market severe hunger", 0, POPULATION)
+        market_residents = _integer(access.get("residents"), "market-time residents", 0, POPULATION)
+        _integer(access.get("severe_hunger"), "market severe hunger", 0, market_residents)
     observed = report.get("household_access_summary", {})
     if observed.get("person_days_severe_hunger") != sum(
             d["household_access"]["severe_hunger"] for d in rows):
@@ -82,6 +82,8 @@ def _window(rows: list[dict]) -> dict:
     data = {title: sum(row[key] for row in rows) for title, key in DAY_FIELDS.items()}
     data["market_snapshot_hunger_at_least_0_75"] = sum(
         row["household_access"]["severe_hunger"] for row in rows)
+    data["market_observed_resident_days"] = sum(
+        row["household_access"]["residents"] for row in rows)
     data["resident_days"] = POPULATION * len(rows)
     data["severe_hunger_day_end_percent"] = round(
         100 * data["day_end_severe_hunger_over_0_9"] / data["resident_days"], 2)
@@ -149,7 +151,7 @@ def summarize_horizons(root: Path, *, seed: int, source_sha: str,
         "limitations": [
             "This runner is not the frozen 30-day RC3 12x30 day-evidence protocol.",
             "This runner is not the unmerged Core #212 opt-in B livelihood dispatcher.",
-            "Day-end hunger >0.9 is distinct from market-time hunger >=0.75.",
+            "Day-end hunger >0.9 covers all 12; market-time hunger >=0.75 covers only active household requests, often 6, and has its own denominator.",
             "A 90-day horizon is not a separate treatment; compare windows, not raw totals.",
             "Legacy renewable daily checkpoints are not a certified RC3 all-12 persisted midnight day audit.",
             "One seed and two initial-fatigue arms do not establish population causality.",
