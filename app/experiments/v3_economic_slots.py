@@ -531,6 +531,9 @@ class EconomicSlots:
         if intent["status"] != "consented":
             return self._finish(ap, slot, intent["status"])
         previous = self.store.get_action_result(intent["action_id"])
+        if previous is None and world.simulation_time != datetime.fromisoformat(intent["started_at"]):
+            self._cancel_open_order(ap, slot)
+            return self._finish(ap, slot, "missed_stale_head")
         if previous is None and world.simulation_time + timedelta(seconds=100) > ap.closes:
             self._cancel_open_order(ap, slot)
             return self._finish(ap, slot, "missed_duration")
@@ -600,6 +603,9 @@ class EconomicSlots:
             ).fetchone()
         frozen = json.loads(previous["intent_json"]) if previous else None
         if frozen:
+            if (world.simulation_time != datetime.fromisoformat(frozen["started_at"])
+                    and not self._existing_offer_effect(ap, slot, frozen)):
+                return self._finish(ap, slot, "missed_stale_head")
             choice = EnterpriseDecision.model_validate(frozen["decision"])
             if choice.action in ("reprice", "cancel"):
                 old = self.enterprise.get_offer(choice.offer_id)
@@ -682,6 +688,8 @@ class EconomicSlots:
                                 ))
         if intent["offer_id"] is None:
             return self._finish(ap, slot, "declined")
+        if world.simulation_time != datetime.fromisoformat(intent["started_at"]):
+            return self._finish(ap, slot, "missed_stale_head")
         try:
             purchase = self.enterprise.purchase(
                 intent["offer_id"], buyer, 1,
@@ -717,6 +725,9 @@ class EconomicSlots:
         intent = self._record_intent(world, ap, slot["ordinal"], decide)
         if intent["status"] != "consented":
             return self._finish(ap, slot, intent["status"])
+        if (self.store.get_action_result(intent["action_id"]) is None
+                and world.simulation_time != datetime.fromisoformat(intent["started_at"])):
+            return self._finish(ap, slot, "missed_stale_head")
         duration = world.properties.get("paid_food_duration_seconds", 1800)
         if type(duration) is not int or not 1 <= duration <= 86400:
             raise ValueError("Invalid paid meal duration.")
