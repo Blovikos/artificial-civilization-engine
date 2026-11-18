@@ -34,11 +34,13 @@ class OwnFirmRecoveryProvider:
     """
 
     def __init__(self, history: FirmCashHistory, world_id: str,
-                 output_resource_type: str, initial_price_minor: int=95):
+                 output_resource_type: str, initial_price_minor: int=95,
+                 *, paired_order=None):
         self.history=history
         self.world_id=world_id
         self.markets=OwnCashAdaptiveProvider(
-            history,world_id,output_resource_type,initial_price_minor)
+            history,world_id,output_resource_type,initial_price_minor,
+            paired_order=paired_order)
 
     def _own_closes(self, organization_id: str) -> list[FirmCashClose]:
         with self.history.store._connect() as c:
