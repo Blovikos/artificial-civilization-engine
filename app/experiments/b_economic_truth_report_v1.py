@@ -218,7 +218,8 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
     days = scenario["days"]
     tables = {r["name"] for r in c.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
-    _need(_REQUIRED <= tables, "Incomplete signed economic observer tables")
+    _need(_REQUIRED <= tables,
+          "Incomplete signed economic observer tables: " + repr(sorted(_REQUIRED - tables)))
     _need(coverage.get("contract_version") == CORE_V1
           and (days == 30 or (
               coverage.get("horizon_contract") == "livelihood_b_horizon_90_v1"
