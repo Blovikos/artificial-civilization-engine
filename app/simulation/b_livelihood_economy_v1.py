@@ -662,6 +662,126 @@ class EconomyBLivelihoodOwnerV1:
                         (credit.account_id, tx.amount_minor)))):
             raise LivelihoodEconomicError("Food purchase ledger must reconcile.")
 
+    @staticmethod
+    def _verified_paid_food_origin(
+        c: sqlite3.Connection, world_id: str, actor_id: str,
+        stack: ResourceStack, purchase: EnterprisePurchase,
+    ) -> None:
+        """Bind B sale, signed start, paid receipt and delivered stock identity.
+
+        The purchase JSON alone is NOT an authoritative proof of which stack
+        EnterpriseEngine.purchase created. This check runs both at eat start
+        and at final debit, using the original B settlement receipt.
+        Legacy non-B personal purchases retain their historical paid proof.
+        """
+        offer_row = c.execute(
+            "SELECT * FROM enterprise_offers WHERE offer_id=? AND world_id=?",
+            (purchase.offer_id, world_id),
+        ).fetchone()
+        if offer_row is None:
+            raise LivelihoodEconomicError("Food purchase lacks original local offer.")
+        offer = EnterpriseOffer.model_validate_json(offer_row["offer_json"])
+        if (offer.offer_id != offer_row["offer_id"]
+                or offer.world_id != offer_row["world_id"]
+                or offer.seller_organization_id != offer_row["seller_organization_id"]
+                or offer.stack_id != offer_row["stack_id"]
+                or offer.location_id != offer_row["location_id"]
+                or offer.resource_type != stack.resource_type
+                or offer.unit != stack.unit or offer.resource_type != "flour"
+                or offer.unit != "units"
+                or stack.world_id != purchase.world_id
+                or stack.owner_character_id != actor_id
+                or stack.created_at != purchase.occurred_at
+                or stack.quantity > purchase.quantity
+                or stack.updated_at < stack.created_at):
+            raise LivelihoodEconomicError("Received flour is not the original sold stock.")
+
+        # A second proof referring to either this purchase OR this stack is
+        # ambiguous, even when one of its receipts looks otherwise valid.
+        proofs = []
+        for row in c.execute(
+            "SELECT * FROM economy_b_purchase_receipts_v1 WHERE world_id=?",
+            (world_id,),
+        ):
+            try:
+                data = json.loads(row["receipt_json"])
+                if (not isinstance(data, dict)
+                        or set(data) != {"receipt_id", "purchase_id",
+                                        "transaction_id", "received_stack_id",
+                                        "amount_minor"}):
+                    raise ValueError("Malformed B purchase receipt")
+                receipt = PaidLocalPurchaseV1(**data)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise LivelihoodEconomicError("Unverifiable B purchase receipt.") from exc
+            if (receipt.purchase_id == purchase.purchase_id
+                    or receipt.received_stack_id == stack.stack_id):
+                proofs.append((row, receipt))
+
+        is_b = purchase.idempotency_key.startswith("economy-b-buy:")
+        if not is_b:
+            if proofs:
+                raise LivelihoodEconomicError("B receipt conflicts with legacy purchase.")
+            return
+
+        action_id = purchase.idempotency_key[len("economy-b-buy:"):]
+        if (not action_id or purchase.quantity != 1
+                or len(proofs) != 1):
+            raise LivelihoodEconomicError("B food lacks unique signed paid origin.")
+        row, receipt = proofs[0]
+        if (row["world_id"] != world_id or row["action_id"] != action_id
+                or row["actor_id"] != actor_id
+                or row["offer_id"] != purchase.offer_id
+                or receipt.receipt_id != "economy:b-buy:" + action_id
+                or receipt.purchase_id != purchase.purchase_id
+                or receipt.transaction_id != purchase.transaction_id
+                or receipt.received_stack_id != stack.stack_id
+                or receipt.received_stack_id != purchase.received_stack_id
+                or receipt.amount_minor != purchase.amount_minor):
+            raise LivelihoodEconomicError("Paid B stock differs from original receipt.")
+
+        intent = c.execute(
+            "SELECT * FROM economy_b_purchase_intents_v1 "
+            "WHERE world_id=? AND action_id=?", (world_id, action_id),
+        ).fetchone()
+        action = c.execute(
+            "SELECT * FROM core_activity_actions_v1 "
+            "WHERE world_id=? AND action_id=?", (world_id, action_id),
+        ).fetchone()
+        if (intent is None or action is None
+                or intent["state"] != "completed"
+                or intent["actor_id"] != actor_id
+                or intent["offer_id"] != purchase.offer_id
+                or intent["location_id"] != offer.location_id
+                or intent["duration_contract"] != B_BUY_DURATION_CONTRACT
+                or action["actor_id"] != actor_id or action["kind"] != "buy"
+                or action["status"] not in ("active", "completed")
+                or not action["fingerprint"]
+                or action["fingerprint"] != intent["fingerprint"]
+                or action["started_at"] != intent["started_at"]
+                or action["ends_at"] != intent["ends_at"]):
+            raise LivelihoodEconomicError("B receipt has no signed purchase action.")
+        try:
+            started = datetime.fromisoformat(action["started_at"])
+            ended = datetime.fromisoformat(action["ends_at"])
+            accepted = EnterpriseOffer.model_validate_json(intent["listing_json"])
+        except (ValueError, TypeError) as exc:
+            raise LivelihoodEconomicError("Unverifiable original B purchase terms.") from exc
+        if (started.tzinfo is None or ended.tzinfo is None
+                or ended - started != timedelta(seconds=B_BUY_DURATION_SECONDS)
+                or purchase.occurred_at != ended
+                or accepted.offer_id != purchase.offer_id
+                or accepted.world_id != world_id
+                or accepted.seller_organization_id != offer.seller_organization_id
+                or accepted.stack_id != offer.stack_id
+                or accepted.location_id != offer.location_id
+                or accepted.resource_type != offer.resource_type
+                or accepted.unit != offer.unit
+                or accepted.currency != offer.currency
+                or accepted.unit_price_minor != purchase.amount_minor):
+            # Do not compare today's price/status/remaining stock: the seller
+            # can legitimately reprice, cancel, or sell later.
+            raise LivelihoodEconomicError("B receipt disagrees with original paid sale.")
+
     def _paid_food_source(
         self, c: sqlite3.Connection, world: WorldState, actor: CharacterState,
         stack_id: str,
@@ -699,6 +819,8 @@ class EconomyBLivelihoodOwnerV1:
                     or p.quantity < 1):
                 raise LivelihoodEconomicError("Forged food purchase SQL/JSON title.")
             self._verify_purchase(c, world.world_id, actor.character_id, p)
+            self._verified_paid_food_origin(c, world.world_id, actor.character_id,
+                                            stack, p)
             matches.append(p)
         if len(matches) != 1:
             raise LivelihoodEconomicError("Personal flour lacks unique paid origin.")
