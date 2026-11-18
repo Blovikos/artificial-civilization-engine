@@ -9,8 +9,9 @@ import pytest
 import sqlite3
 
 from app.simulation.b_livelihood_economy_v1 import (
-    BUYER_ORDER_PROPERTY, EconomyBLivelihoodOwnerV1,
-    LivelihoodEconomicError, order_local_buyer_opportunities_v1,
+    BUYER_ORDER_PROPERTY, B_BUY_DURATION_SECONDS, B_BUY_DURATION_CONTRACT,
+    EconomyBLivelihoodOwnerV1, LivelihoodEconomicError,
+    order_local_buyer_opportunities_v1,
 )
 from app.simulation.economy import EconomicEngine
 from app.simulation.enterprise import EnterpriseEngine
@@ -23,13 +24,27 @@ from test_core_economy_integration_v1 import (
 def _active_fixture_row(c, world, actor, action_id, kind):
     """Test-only owner contract harness: Core must provide real B admission."""
     end = world.simulation_time
-    start = end - timedelta(seconds=1)
+    start = end - timedelta(seconds=B_BUY_DURATION_SECONDS if kind == "buy" else 1)
     c.execute("""INSERT INTO core_activity_actions_v1
         (action_id,world_id,actor_id,kind,started_at,ends_at,
          phase_order,status,fingerprint,start_receipt)
         VALUES(?,?,?,?,?, ?,0,'active',?,'{}')""",
         (action_id, world.world_id, actor.character_id, kind,
          start.isoformat(), end.isoformat(), "fixture-fingerprint:" + action_id))
+
+
+def _start_fixture_buy(c, world, actor, owner, offer_id, action_id):
+    """Only a contract unit harness; not real Core dispatcher admission."""
+    start_world = world.model_copy(deep=True)
+    start_world.simulation_time -= timedelta(seconds=B_BUY_DURATION_SECONDS)
+    bound = owner.authorize_purchase_start(
+        c, start_world, actor, action_id=action_id,
+        fingerprint="fixture-fingerprint:" + action_id, offer_id=offer_id,
+        duration_seconds=B_BUY_DURATION_SECONDS)
+    assert bound.duration_contract == B_BUY_DURATION_CONTRACT
+    assert bound.duration_seconds == 300
+    _active_fixture_row(c, world, actor, action_id, "buy")
+    return bound
 
 
 def _paid_opening_flour(tmp_path, *, units=1, price=10):
@@ -107,7 +122,7 @@ def test_paid_buy_remains_uneaten_until_separate_owned_debit(tmp_path):
     # Buyer transfer and inventory transfer are one outer SQL transaction.
     with store._connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        _active_fixture_row(c, world, worker, "b-buy-1", "buy")
+        _start_fixture_buy(c, world, worker, owner, offer.offer_id, "b-buy-1")
         receipt = owner.complete_purchase(
             c, world, worker, action_id="b-buy-1", offer_id=offer.offer_id)
         assert owner.complete_purchase(
@@ -167,10 +182,10 @@ def test_second_buyer_cannot_buy_already_sold_unit(tmp_path):
                    100, "opening-fixture", "system_funding", world.simulation_time)
     with store._connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        _active_fixture_row(c, world, people[1], "b-first", "buy")
+        _start_fixture_buy(c, world, people[1], owner, offer.offer_id, "b-first")
         first = owner.complete_purchase(
             c, world, people[1], action_id="b-first", offer_id=offer.offer_id)
-        _active_fixture_row(c, world, second, "b-second", "buy")
+        _start_fixture_buy(c, world, second, owner, offer.offer_id, "b-second")
         with pytest.raises(LivelihoodEconomicError, match="unavailable"):
             owner.complete_purchase(
                 c, world, second, action_id="b-second", offer_id=offer.offer_id)
@@ -185,7 +200,7 @@ def test_sql_rollback_after_money_move_reverts_purchase_and_stock(tmp_path):
     with pytest.raises(RuntimeError, match="fault after payment"):
         with store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            _active_fixture_row(c, world, people[1], "b-fault", "buy")
+            _start_fixture_buy(c, world, people[1], owner, offer.offer_id, "b-fault")
             owner.complete_purchase(
                 c, world, people[1], action_id="b-fault", offer_id=offer.offer_id)
             raise RuntimeError("fault after payment")
@@ -197,20 +212,98 @@ def test_sql_rollback_after_money_move_reverts_purchase_and_stock(tmp_path):
             WHERE stack_id=?""", (flour.stack_id,)).fetchone()["quantity"] == 1
 
 
-def test_unaffordable_or_nonlisted_food_cannot_create_a_receipt(tmp_path):
+def test_unaffordable_or_nonlisted_food_cannot_start_a_buy(tmp_path):
     data, flour, offer, owner = _paid_opening_flour(tmp_path, price=101)
     store, world, people = data[:3]
     with store._connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        _active_fixture_row(c, world, people[1], "b-no-cash", "buy")
-        with pytest.raises(ValueError, match="Insufficient"):
-            owner.complete_purchase(
-                c, world, people[1], action_id="b-no-cash", offer_id=offer.offer_id)
+        start = world.model_copy(deep=True)
+        start.simulation_time -= timedelta(seconds=B_BUY_DURATION_SECONDS)
+        with pytest.raises(LivelihoodEconomicError, match="cannot afford"):
+            owner.authorize_purchase_start(c, start, people[1],
+                action_id="b-no-cash", fingerprint="a", offer_id=offer.offer_id,
+                duration_seconds=B_BUY_DURATION_SECONDS)
         with pytest.raises(LivelihoodEconomicError, match="No listed"):
-            owner.complete_purchase(
-                c, world, people[1], action_id="b-no-cash", offer_id="not-an-offer")
+            owner.authorize_purchase_start(c, start, people[1],
+                action_id="b-no-offer", fingerprint="a", offer_id="not-an-offer",
+                duration_seconds=B_BUY_DURATION_SECONDS)
+        assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_intents_v1").fetchone()[0] == 0
         assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_receipts_v1").fetchone()[0] == 0
 
+
+def test_buy_duration_swapped_offer_and_forged_core_time_fail_closed(tmp_path):
+    data, flour, offer, owner = _paid_opening_flour(tmp_path)
+    store, world, people = data[:3]
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        start = world.model_copy(deep=True)
+        start.simulation_time -= timedelta(seconds=B_BUY_DURATION_SECONDS)
+        for invalid in (0, -1, 1, 1800, 300.0, True):
+            with pytest.raises(LivelihoodEconomicError, match="300-second"):
+                owner.authorize_purchase_start(
+                    c, start, people[1], action_id="duration-denied",
+                    fingerprint="signed", offer_id=offer.offer_id,
+                    duration_seconds=invalid)
+        _active_fixture_row(c, world, people[1], "unsigned-active", "buy")
+        with pytest.raises(LivelihoodEconomicError, match="signed positive-time"):
+            owner.complete_purchase(
+                c, world, people[1], action_id="unsigned-active", offer_id=offer.offer_id)
+        _start_fixture_buy(c, world, people[1], owner, offer.offer_id, "signed-buy")
+        with pytest.raises(LivelihoodEconomicError, match="signed positive-time"):
+            owner.complete_purchase(c, world, people[1],
+                action_id="signed-buy", offer_id="swapped-offer")
+        c.execute("""UPDATE core_activity_actions_v1 SET fingerprint='forged'
+            WHERE action_id='signed-buy'""")
+        with pytest.raises(LivelihoodEconomicError, match="signed positive-time"):
+            owner.complete_purchase(c, world, people[1],
+                action_id="signed-buy", offer_id=offer.offer_id)
+        assert c.execute("SELECT COUNT(*) FROM enterprise_purchases").fetchone()[0] == 0
+
+
+def test_buy_reprice_cancel_depletion_and_buyer_refusal_produce_no_sale(tmp_path):
+    from app.domain.enterprise import EnterpriseOffer, EnterpriseOfferStatus
+    for change in ("reprice", "cancel", "deplete"):
+        case = tmp_path / change
+        case.mkdir()
+        data, flour, offer, owner = _paid_opening_flour(case)
+        store, world, people = data[:3]
+        with store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            _start_fixture_buy(c, world, people[1], owner, offer.offer_id, "buy-" + change)
+            row = c.execute("SELECT offer_json FROM enterprise_offers WHERE offer_id=?",
+                            (offer.offer_id,)).fetchone()
+            public = EnterpriseOffer.model_validate_json(row["offer_json"])
+            if change == "reprice":
+                newer = public.model_copy(update={"unit_price_minor": public.unit_price_minor + 1})
+            elif change == "cancel":
+                newer = public.model_copy(update={"status": EnterpriseOfferStatus.CANCELLED})
+            else:
+                newer = public.model_copy(update={"status": EnterpriseOfferStatus.SOLD,
+                                                  "remaining_quantity": 0})
+            c.execute("""UPDATE enterprise_offers SET offer_json=?,status=?
+                WHERE offer_id=?""", (newer.model_dump_json(), newer.status.value, offer.offer_id))
+            with pytest.raises(LivelihoodEconomicError):
+                owner.complete_purchase(c, world, people[1],
+                    action_id="buy-" + change, offer_id=offer.offer_id)
+            assert c.execute("SELECT COUNT(*) FROM enterprise_purchases").fetchone()[0] == 0
+            assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_receipts_v1").fetchone()[0] == 0
+
+
+def test_cancel_buy_intent_never_reserves_stock_or_pays(tmp_path):
+    data, flour, offer, owner = _paid_opening_flour(tmp_path)
+    store, world, people = data[:3]
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _start_fixture_buy(c, world, people[1], owner, offer.offer_id, "cancel-b-buy")
+        with pytest.raises(LivelihoodEconomicError):
+            owner.cancel_purchase(c, world, action_id="cancel-b-buy", fingerprint="other")
+        owner.cancel_purchase(c, world, action_id="cancel-b-buy",
+                              fingerprint="fixture-fingerprint:cancel-b-buy")
+        with pytest.raises(LivelihoodEconomicError, match="signed positive-time"):
+            owner.complete_purchase(c, world, people[1],
+                action_id="cancel-b-buy", offer_id=offer.offer_id)
+        assert c.execute("SELECT COUNT(*) FROM enterprise_purchases").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_receipts_v1").fetchone()[0] == 0
 
 
 def test_active_food_hold_blocks_legacy_debit_and_cancel_releases_only_hold(tmp_path):
