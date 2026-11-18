@@ -224,6 +224,10 @@ class EnterpriseEngine:
         credit=self._account(c,credit_id)
         if debit.world_id!=world_id or credit.world_id!=world_id or debit.currency!=credit.currency:
             raise EnterpriseError("Payment accounts must belong to one world and currency.")
+        if not debit.allow_overdraft:
+            from app.simulation.economic_reservations import available_cash_in_transaction
+            if available_cash_in_transaction(c,world_id,debit_id)<amount:
+                raise EnterpriseError("Insufficient unreserved treasury or buyer funds.")
         if debit.balance_minor<amount and not debit.allow_overdraft:
             raise EnterpriseError("Insufficient treasury or buyer funds.")
         if c.execute("SELECT 1 FROM economic_transactions WHERE world_id=? AND idempotency_key=?", (world_id,key)).fetchone():
