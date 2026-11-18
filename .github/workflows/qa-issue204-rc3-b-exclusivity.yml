@@ -1,0 +1,68 @@
+name: QA #204 RC3+B corrupted-marker negative gate
+
+on:
+  push:
+    branches: [qa/204-rc3-b-exclusivity-negatives-cda2da2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-204-negative-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qa-negative-matrix:
+    name: ${{ matrix.lane }} (${{ matrix.python-version }})
+    runs-on: [self-hosted, linux, x64, ace-vps]
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        python-version: ["3.11", "3.12"]
+        lane: ["paid-food-fast", "test"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install project and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Check exact QA code under audit
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor cda2da2ba5953a2713e73689f1a2346e12d76208 HEAD
+      - name: Run original matrix with independent QA #204 negatives
+        shell: bash
+        run: |
+          if [[ "${{ matrix.lane }}" == "paid-food-fast" ]]; then
+            python -m pytest -q -n 4 --dist loadfile --durations=15 \
+              tests/test_economic_bottleneck_audit.py \
+              tests/test_paid_food_world_time.py \
+              tests/test_autonomous_household_economy.py \
+              tests/test_daily_personal_recovery.py \
+              tests/test_household_food_reserve_planning.py \
+              tests/test_strict_study_clock.py \
+              tests/test_research_v3_time_decision.py \
+              tests/test_core_world_intervals.py \
+              tests/test_paid_harvest_economic_audit.py \
+              tests/test_paired_market_opportunities.py \
+              tests/test_six_firm_transactional_time.py \
+              tests/test_v3_economic_slots.py \
+              tests/test_v3_economic_restarts.py \
+              tests/test_v3_day_evidence.py \
+              tests/test_rc3_opening_reference_attestation.py \
+              tests/test_rc3_account_ownership_guard.py \
+              tests/test_rc3_seed77_day_phase_audit.py \
+              tests/test_qa_132_economist_chain.py \
+              tests/test_core_201_rc3_b_isolation.py \
+              tests/test_qa_issue204_rc3_b_corrupted_markers.py
+          else
+            python -m pytest -q -n 4 --dist loadfile --durations=15
+          fi
