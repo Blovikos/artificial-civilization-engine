@@ -1,0 +1,46 @@
+name: Economist #169 one exposed RC3 seed77 causal diagnosis
+
+on:
+  push:
+    branches: [economist/169-rc3-seed77-daily-waterfall, qa/132-economist-chain-3112bfa]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: economist-169-exposed-rc3-seed77-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  seed77-causal-audit:
+    name: One offline exposed E1.0 H12 P20 R6 30-day phase/day auditor
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Assert the exact code under audit
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor b00b3a8584effbaeebf16b8cdb5d0827c6a60dda HEAD
+          test -f docs/specifications/RC3_RAW_OPENING_REFERENCE_PROVENANCE_V1.md
+      - name: Observe exactly one historically exposed seed77 world (no cohort or paid provider)
+        run: python -u scripts/rc3_seed77_causal_diagnosis.py
+      - name: Upload sanitized evidence including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: economist169-rc3-seed77-daily-causal
+          path: rc3-169-evidence/*
+          if-no-files-found: warn

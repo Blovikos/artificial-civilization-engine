@@ -122,6 +122,10 @@ class StudyDispatcher:
         self.care = DailyPersonalRecovery(self.store)
         self.care.engine = self.engine
         self.economic = EconomicSlots(fixture, self.engine)
+        # Versioned, restart-safe enrollment occurs only at the real opening
+        # snapshot. Subsequent Core writers own every day-end record.
+        from app.simulation.v3_day_evidence import enroll_v3_day_evidence
+        enroll_v3_day_evidence(self.store, self.world_id)
 
     def step(self):
         """Process due obligations, then expose the earliest unresolved slot or commit quiet."""

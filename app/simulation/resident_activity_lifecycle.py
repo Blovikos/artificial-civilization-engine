@@ -235,6 +235,17 @@ class ResidentActivityLifecycleV1:
                             (world.world_id,)).fetchone()
             if row is None or row["state_json"] != world.model_dump_json():
                 raise ActivityBlocked("Cannot install on absent/stale world.")
+            # Exclusive with the serial StudyDispatcher evidence writer.
+            # Both registrations serialize under BEGIN IMMEDIATE.
+            v3_marker = c.execute("""
+                SELECT 1 FROM sqlite_master WHERE type='table'
+                AND name='core_v3_day_evidence_enrollment_v1'
+            """).fetchone()
+            if v3_marker is not None and c.execute(
+                "SELECT 1 FROM core_v3_day_evidence_enrollment_v1 WHERE world_id=?",
+                (world.world_id,),
+            ).fetchone() is not None:
+                raise ActivityBlocked("RC3 enrolled world cannot install B lifecycle.")
             c.execute("""CREATE TABLE IF NOT EXISTS core_activity_schema_v1(
                 world_id TEXT PRIMARY KEY, version INTEGER NOT NULL CHECK(version=1))""")
             c.execute("""CREATE TABLE IF NOT EXISTS core_activity_actions_v1(
