@@ -506,3 +506,24 @@ def test_recheck_resource_capacity_at_completion_not_only_start(tmp_path):
             WHERE action_id=?""",(proposal.action_id,)).fetchone()[0]=="active"
     resources.units=1
     assert core.complete_or_cancel(terminal,world,people)["status"]=="completed"
+
+
+def test_forged_legacy_world_cannot_downgrade_installed_b_writer(tmp_path):
+    from app.domain.models import ActionResult
+    store,world,people,core=enabled(tmp_path)
+    # The caller strips the in-memory opt-in property; only the persisted
+    # schema marker can defend an already-migrated B world at commit time.
+    forged = world.model_copy(deep=True)
+    forged.properties.pop(LIFECYCLE_PROPERTY)
+    forged.properties.pop(PHYSICAL_PROPERTY)
+    forged.properties.pop(DUE_PROPERTY)
+    forged.properties.pop(RESOURCE_PROPERTY)
+    before_world=store.load_world(world.world_id)
+    before_bodies=bodies(store,people)
+    with pytest.raises(ValueError,match="atomic Core transaction"):
+        store.commit_step(forged,people[0],[],[],ActionResult(
+            action_id="forged-old-writer", accepted=False, reason="fake fallback"))
+    assert store.load_world(world.world_id)==before_world
+    assert bodies(store,people)==before_bodies
+    with store._connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM action_results").fetchone()[0]==0
