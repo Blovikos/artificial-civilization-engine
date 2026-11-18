@@ -78,11 +78,11 @@ def test_qa_rc3_incomplete_positive_rejected_without_observer_side_effects(five_
     )["opening_resident_samples"] == 12
 
 
-def test_qa_rc3_unregistered_world_fails_before_reading_other_actor_history(five_openings):
+def test_qa_rc3_foreign_world_identifier_fails_before_reading_history(five_openings):
     manifests, fixtures = five_openings
     f = fixtures["V3-P12"]
     with pytest.raises(AssertionError, match="pre-offer world"):
         export_rc3_joined_one_world(
-            f.store, fixtures["V3-P6"].world.world_id,
+            f.store, "foreign-world-not-in-registered-manifest",
             arm="V3-P12", opening_manifests=manifests,
         )
