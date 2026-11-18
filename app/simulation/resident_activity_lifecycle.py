@@ -209,6 +209,26 @@ class ResidentActivityLifecycleV1:
         ):
             raise ActivityBlocked("Incomplete domain completion adapter.")
 
+    @staticmethod
+    def _install_livelihood_schema(c):
+        """Versioned, additive private-decision and B enrollment state."""
+        c.execute("""CREATE TABLE IF NOT EXISTS core_activity_livelihood_decisions_v1(
+            decision_id TEXT PRIMARY KEY,
+            world_id TEXT NOT NULL,actor_id TEXT NOT NULL,
+            head_utc TEXT NOT NULL,expected_tick INTEGER NOT NULL,
+            observation_id TEXT NOT NULL,opportunity_id TEXT NOT NULL,
+            origin TEXT NOT NULL,choice TEXT NOT NULL,
+            action_id TEXT,status TEXT NOT NULL,reason_code TEXT,
+            decision_digest TEXT NOT NULL,
+            UNIQUE(world_id,actor_id,head_utc))""")
+        c.execute("""CREATE TABLE IF NOT EXISTS core_activity_livelihood_enrollments_v1(
+            world_id TEXT PRIMARY KEY,
+            version INTEGER NOT NULL CHECK(version=1),
+            origin TEXT NOT NULL,
+            from_resource TEXT NOT NULL,to_resource TEXT NOT NULL,
+            at_utc TEXT NOT NULL,old_world_sha256 TEXT NOT NULL,
+            new_world_sha256 TEXT NOT NULL)""")
+
     def _fault(self, stage: str) -> None:
         if self.fault is not None:
             self.fault(stage)
@@ -318,17 +338,14 @@ class ResidentActivityLifecycleV1:
                 actor_id TEXT NOT NULL, state_json TEXT NOT NULL,
                 PRIMARY KEY(world_id,day_end_utc,actor_id))""")
             if world.properties.get("core_resident_livelihood_dispatcher_v1") == 1:
-                c.execute("""CREATE TABLE IF NOT EXISTS core_activity_livelihood_decisions_v1(
-                    decision_id TEXT PRIMARY KEY,
-                    world_id TEXT NOT NULL,actor_id TEXT NOT NULL,
-                    head_utc TEXT NOT NULL,expected_tick INTEGER NOT NULL,
-                    observation_id TEXT NOT NULL,
-                    opportunity_id TEXT NOT NULL,
-                    origin TEXT NOT NULL, choice TEXT NOT NULL,
-                    action_id TEXT, status TEXT NOT NULL,
-                    reason_code TEXT,
-                    decision_digest TEXT NOT NULL,
-                    UNIQUE(world_id,actor_id,head_utc))""")
+                self._install_livelihood_schema(c)
+                c.execute("""INSERT OR IGNORE INTO core_activity_livelihood_enrollments_v1
+                    (world_id,version,origin,from_resource,to_resource,at_utc,
+                     old_world_sha256,new_world_sha256) VALUES(?,1,'fresh','',
+                     ?,?,'',?)""",
+                    (world.world_id,self.resources.contract_version,
+                     world.simulation_time.isoformat(),
+                     sha256(world.model_dump_json().encode()).hexdigest()))
             existing = c.execute(
                 "SELECT version FROM core_activity_schema_v1 WHERE world_id=?",
                 (world.world_id,),
@@ -362,6 +379,13 @@ class ResidentActivityLifecycleV1:
                            (world.world_id,)).fetchone()
         if marker is None or marker["version"] != 1:
             raise ActivityBlocked("Lifecycle schema migration missing or unknown.")
+        if world.properties.get("core_resident_livelihood_dispatcher_v1") == 1:
+            enrolled = c.execute("""SELECT version,to_resource
+                FROM core_activity_livelihood_enrollments_v1 WHERE world_id=?""",
+                (world.world_id,)).fetchone()
+            if (enrolled is None or enrolled["version"] != 1
+                    or enrolled["to_resource"] != self.resources.contract_version):
+                raise ActivityBlocked("Missing signed B livelihood enrollment or migration.")
         saved = c.execute("SELECT state_json FROM world_snapshots WHERE world_id=?",
                           (world.world_id,)).fetchone()
         if saved is None or saved["state_json"] != world.model_dump_json():
@@ -529,7 +553,8 @@ class ResidentActivityLifecycleV1:
         if not self.fixture_mode:
             if self.completion is None or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS:
                 raise ActivityBlocked("Unapproved production completion adapter.")
-            if req.kind in ("harvest", "buy", "eat"):
+            if (req.kind in ("harvest", "buy", "eat")
+                    and self.completion.contract_version == "core.biology_livelihood_completion.v1"):
                 if (self.completion.contract_version != "core.biology_livelihood_completion.v1"
                         or self.due.contract_version != "core.economy_due.v1"
                         or self.resources.contract_version != "core.biology_livelihood_resources.v1"
