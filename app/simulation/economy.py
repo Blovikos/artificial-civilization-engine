@@ -296,7 +296,7 @@ class EconomicEngine:
             if not debit.allow_overdraft:
                 from app.simulation.economic_reservations import available_cash_in_transaction
                 if available_cash_in_transaction(connection,world_id,debit_account_id)<amount_minor:
-                    raise EconomicError("Insufficient unreserved funds.")
+                    raise EconomicError("Insufficient funds (reserved claims protected).")
             if debit.balance_minor < amount_minor and not debit.allow_overdraft:
                 raise EconomicError("Insufficient funds.")
             transaction = EconomicTransaction(
@@ -508,7 +508,7 @@ class EconomicEngine:
                 raise EconomicError("Buyer, seller, and offer currencies must match.")
             from app.simulation.economic_reservations import available_cash_in_transaction
             if available_cash_in_transaction(connection,world_id,buyer.account_id)<offer.price_minor:
-                raise EconomicError("Insufficient unreserved funds.")
+                raise EconomicError("Insufficient funds (reserved claims protected).")
             world_row = connection.execute(
                 "SELECT state_json FROM world_snapshots WHERE world_id = ?", (world_id,)
             ).fetchone()
@@ -997,7 +997,7 @@ class EconomicEngine:
                 raise EconomicError("Purchase total exceeds supported monetary range.")
             from app.simulation.economic_reservations import available_cash_in_transaction
             if available_cash_in_transaction(connection,world_id,buyer.account_id)<total:
-                raise EconomicError("Insufficient unreserved funds.")
+                raise EconomicError("Insufficient funds (reserved claims protected).")
             participants = connection.execute(
                 """SELECT character_id, state_json FROM character_snapshots
                    WHERE world_id = ? AND character_id IN (?, ?)""",
