@@ -401,3 +401,7 @@ fail closed before offers on incompatible fixtures. No core clock/body commits,
 schema migrations or replay paths are introduced; event-prefix validation is
 not event-sourced historical state reconstruction. Details:
 `docs/specifications/STRICT_PERSISTED_30_DAY_STUDY_CLOCK_V2.md`.
+
+
+### Research v3 Core quiet-time authority (opt-in, ADR 0005; #137)
+Lead approved a bounded ordinary *non-action* interval (maximum 3600s) for a fully verified quiet period. The existing `WorldSimulationScheduler` may explicitly invoke `CoreWorldIntervalEngine` only with a trusted `TransactionalWorldTimeHooks` event/domain adapter and world opt-in. One SQLite `BEGIN IMMEDIATE` validates the complete 12-resident/world CAS, clips to the earliest due event/UTC midnight/horizon, applies ordinary Biology progression to twelve exactly once, settles time-coupled domain effects in the **same** transaction, and persists actor-less interval event plus durable replay receipt. No offer/decline becomes an action or a 60s denial; no fake sleep/wages/food. Existing action dispatch and legacy databases remain unchanged. The present six-firm experiment lacks a signed-off comprehensive economic event/settlement adapter; **Research v3 is not certified runnable**. See `docs/decisions/0005-opt-in-causal-quiet-world-intervals.md`.
