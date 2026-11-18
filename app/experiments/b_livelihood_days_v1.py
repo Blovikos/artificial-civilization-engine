@@ -20,6 +20,8 @@ from app.simulation.b_livelihood_horizon_v1 import (
 )
 from app.simulation.causal_time import V3_START_UTC
 from app.simulation.core_b_time_coverage_v1 import certify_b_physical_time_v1
+from app.simulation.core_b_physical_effect_v2 import enroll_b_physical_effect_v2
+from app.simulation.core_b_physical_effect_verify_v2 import certify_b_physical_effect_v2
 from app.simulation.economy import EconomicEngine
 from app.simulation.employment import EmploymentEngine
 from app.simulation.enterprise import EnterpriseEngine
@@ -190,6 +192,9 @@ def open_b_livelihood_world_v1(
     core.install_schema(world)
     if days == 90:
         enroll_b_horizon_90_v1(core, world, people)
+    else:
+        # This fixture explicitly selects v2; ordinary historical B30 is unchanged.
+        enroll_b_physical_effect_v2(core, world, people)
     return store, world, people, core
 
 
@@ -239,6 +244,9 @@ def advance_b_days_v1(store, world, people, core, *, days: int, seed: int = 77,
     certified = certify_b_physical_time_v1(
         store, world.world_id, required_days=days,
     )
+    effect_certified = certify_b_physical_effect_v2(
+        store, world.world_id, required_days=days,
+    )
     if world.simulation_time != target:
         raise RuntimeError("Authoritative B driver ended at wrong UTC horizon")
     if len(certified["complete_day_end_checkpoints"]) != days:
@@ -277,6 +285,7 @@ def advance_b_days_v1(store, world, people, core, *, days: int, seed: int = 77,
         },
         "work_receipts": work, "paid_purchases": purchases, "owned_food_debits": eats,
         "physical_certificate": certified,
+        "physical_effect_certificate_v2": effect_certified,
         "scientific_claim": False,
         "economist_reporting_status": "owner_226_read_only_join_pending",
         "economist_bridge_request": {
