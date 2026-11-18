@@ -44,10 +44,14 @@ def five_openings(tmp_path_factory):
                 "harvest_service_agreements_v1", "harvest_service_payments_v1",
                 "renewable_harvests", "enterprise_purchases",
             ):
-                assert c.execute(
-                    f"SELECT COUNT(*) AS n FROM {table} WHERE world_id=?",
-                    (fixture.world.world_id,),
-                ).fetchone()["n"] == 0
+                if table == "renewable_harvests":
+                    count = c.execute("SELECT COUNT(*) AS n FROM renewable_harvests").fetchone()["n"]
+                else:
+                    count = c.execute(
+                        f"SELECT COUNT(*) AS n FROM {table} WHERE world_id=?",
+                        (fixture.world.world_id,),
+                    ).fetchone()["n"]
+                assert count == 0
     return manifests, fixtures
 
 
@@ -169,7 +173,7 @@ def test_authorized_worker_q1_zero_or_balanced_funded_wage_without_free_grain(
         before - (fee if accepted else 0)
     )
     if accepted:
-        assert stages["harvest_receipts"][0]["transaction_id"] is (None if fee == 0 else not None)
+        assert (stages["harvest_receipts"][0]["transaction_id"] is None) == (fee == 0)
 
 
 def test_rc3_committed_harvest_finite_source_firm_stack_and_wage_reopen(tmp_path):
