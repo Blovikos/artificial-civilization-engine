@@ -256,7 +256,7 @@ Opt-in single-slot harvest / prework retail / paid labor / postwork retail now h
 The branch `core/178-activity-lifecycle-v1` introduces a versioned opt-in
 transactional lifecycle writer and adversarial test fixtures, not physical or
 financial B release. Remaining: Biology #181 partition-stable time, Economist
-approved exact-timestamp wages/loans and reservable funds/resources, due-event
+ACKed exact-timestamp ordering integrated with reservable funds/resources, due-event
 and appointment integration, actor-private observation, true owner-domain
 completion receipts, QA #132 and 4/4 final-SHA Python Actions jobs.
 Legacy serialized worlds and ongoing RC3 scientific HOLD/NO-RUN remain intact.
