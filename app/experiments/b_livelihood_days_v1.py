@@ -187,12 +187,20 @@ def advance_b_days_v1(store, world, people, core, *, days: int, seed: int = 77,
     if days not in (30, 90) or world.simulation_time != V3_START_UTC:
         raise ValueError("Driver requires a fresh B t0 with D30/D90 contract")
     dispatcher = ResidentLivelihoodDispatcherV1(core)
-    policy = ExplicitOfflineLivelihoodFixtureV1(preference=("eat", "work", "buy"))
     target = V3_START_UTC + timedelta(days=days)
     while world.simulation_time < target:
         # Every invitation is an explicit offline fixture decision with
         # actor-private observation, never a scripted mandatory action.
-        dispatcher.dispatch_same_head(world, people, policy)
+        # An actor's own hunger can make owned-food preflight lawful;
+        # do not request a completion while Biology says not hungry.
+        for actor in sorted(people, key=lambda p: p.character_id):
+            observation = dispatcher.observe(world, people, actor.character_id)
+            preferences = (("eat", "work", "buy") if observation.own_hunger >= 0.4
+                           else ("work", "buy"))
+            dispatcher.invite(
+                world, people, actor.character_id,
+                ExplicitOfflineLivelihoodFixtureV1(preference=preferences),
+            )
         request = ActivityBoundaryV1(
             world.world_id, f"b-offline:{world.simulation_tick}",
             world.simulation_time, world.simulation_tick, target,
