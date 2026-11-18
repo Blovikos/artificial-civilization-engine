@@ -33,6 +33,48 @@ PAIRS = (
 )
 
 
+# Prospectively copied from Research PR #157 RC3 candidate fixed trial arguments.
+# Different shared laws are NOT a valid "matched" RC3 control.
+RC3_FIXED_POLICY = {
+    "days": 30, "adaptive": True, "individual_households": True,
+    "individual_work_and_harvest": True, "learn_paid_work": False,
+    "learn_livelihood_plans": False, "harvest_feasibility_audit": False,
+    "work_food_pipeline_audit": False, "nutrition_readiness_audit": False,
+    "care_clock_audit": False, "harvest_reserve_batches": 4,
+    "food_capacity_profile": "dense-meals", "recovery_order": "sorted",
+    "enforce_attendance": False, "individual_recovery": True,
+    "finite_community_food": True, "coordinated_labor_market": True,
+    "workforce_departure_day": None, "sequential_care": True,
+    "community_meals_per_location": 0, "paid_morning_care": True,
+    "paid_food_world_time": True, "paid_food_postmeal_rest": False,
+    "afternoon_paid_meals": False, "prework_paid_market": False,
+    "learn_local_food_shortages": False, "prework_flour_listing": False,
+    "keep_afternoon_flour_listing": False, "afternoon_fresh_flour_only": False,
+    "postpayroll_paid_market": False, "household_food_reserve_days": 0,
+    "household_protected_cash_minor": 0, "adaptive_initial_price_minor": 95,
+    "afternoon_purchase_order": "sorted", "afternoon_purchase_role_audit": False,
+    "opening_flour_per_mill": 0, "opening_wallet_minor": 100,
+    "adaptive_flour_price_minor": None, "firm_cash_discipline": True,
+    "firm_crisis_management": False, "strict_persisted_clock": False,
+    "transactional_world_time_setup": True,
+}
+RC3_PROVIDERS = {
+    "resident": {
+        "implementation": "NeedsAwareHarvestProvider + built-in household/care",
+        "configuration": "built-in",
+    },
+    "enterprise": {
+        "implementation": "OwnCashAdaptiveProvider/OwnFirmRecoveryProvider (scenario selected)",
+        "configuration": "built-in",
+    },
+}
+RC3_PHYSICS = {"grain|units": {
+    "seconds_per_unit": 600, "max_duration_seconds": 3600,
+    "labor_intensity": 0.5, "minimum_health": 0.3,
+    "minimum_energy": 0.1, "maximum_hunger": 0.9,
+    "maximum_thirst": 0.9, "maximum_acute_fatigue": 0.9,
+}}
+
 def _hash(data):
     return sha256(json.dumps(data, sort_keys=True, separators=(",", ":"),
                              ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -76,6 +118,26 @@ def _check_arm(arm: str, manifest: dict):
             policy.get("regeneration_per_day"), policy.get("days"),
             policy.get("transactional_world_time_setup")) != (invitations, regen, 30, True):
         raise AssertionError(f"{arm}: unapproved treatment or non-v3 study policy")
+    for field, expected in RC3_FIXED_POLICY.items():
+        difference = (None if field in policy else f"matching.scenario_policy.{field}")
+        if difference is None:
+            difference = _difference(policy[field], expected, f"matching.scenario_policy.{field}")
+        if difference:
+            raise AssertionError(f"{arm}: unapproved RC3 fixed field {difference}")
+    for name, expected in (("providers", RC3_PROVIDERS),):
+        difference = _difference(policy.get(name), expected, f"matching.scenario_policy.{name}")
+        if difference:
+            raise AssertionError(f"{arm}: unapproved RC3 provider {difference}")
+    if type(policy.get("initial_fatigue")) is not bool or type(policy.get("seed")) is not int:
+        raise AssertionError(f"{arm}: missing RC3 blocked seed/body stratum")
+    difference = _difference(canonical.get("timed_physics"), RC3_PHYSICS,
+                             "matching.timed_physics")
+    if difference:
+        raise AssertionError(f"{arm}: unapproved fixed harvest physics at {difference}")
+    if canonical.get("world_state", {}).get("properties", {}).get("paid_flour_hunger_relief") != 0.85:
+        raise AssertionError(
+            f"{arm}: unapproved physical nutrition at matching.world_state.properties.paid_flour_hunger_relief"
+        )
     if (policy.get("timed_harvest_fee_minor") is not None or
             policy.get("paired_market_public_order", {}).get("schema") != POLICY_VERSION):
         # Fee deliberately excluded from canonical policy, not ignored as an uncontrolled flag.
