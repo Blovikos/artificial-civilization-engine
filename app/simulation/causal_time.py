@@ -6,6 +6,8 @@ domain clock adapter. Incomplete adapters fail closed.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -26,6 +28,56 @@ V3_ECONOMIC_TIME_PROPERTY = "v3_transactional_domain_time_v1"
 
 class WorldIntervalBlocked(ValueError):
     """A strict v3 transition cannot be proved or committed."""
+
+
+@dataclass(frozen=True)
+class _CoreEconomicSettlementClaim:
+    """Process-local authority for one in-flight Core SQLite writer.
+
+    The claim is not a persisted clock or an externally supplied receipt.
+    It exists only while Core is executing its own validated time transition.
+    """
+    connection: sqlite3.Connection
+    world_id: str
+    end_utc: datetime
+    seconds: int
+    production_key: str
+
+
+_CORE_SETTLEMENT: ContextVar[_CoreEconomicSettlementClaim | None] = ContextVar(
+    "ace_core_economic_settlement", default=None,
+)
+
+
+@contextmanager
+def _trusted_economic_settlement(
+    connection: sqlite3.Connection, world_id: str,
+    end_utc: datetime, seconds: int, interval_id: str,
+):
+    """Core-only scope; a passed SQLite connection is not sufficient authority."""
+    if not connection.in_transaction:
+        raise WorldIntervalBlocked("Economic settlement requires Core SQLite writer.")
+    claim = _CoreEconomicSettlementClaim(
+        connection, world_id, end_utc, seconds, f"world-interval:{interval_id}",
+    )
+    token = _CORE_SETTLEMENT.set(claim)
+    try:
+        yield
+    finally:
+        _CORE_SETTLEMENT.reset(token)
+
+
+def _is_trusted_production_interval(
+    connection: sqlite3.Connection, world_id: str, end_utc: datetime,
+    seconds: int, idempotency_key: str,
+) -> bool:
+    claim = _CORE_SETTLEMENT.get()
+    return bool(
+        claim is not None and connection.in_transaction
+        and claim.connection is connection and claim.world_id == world_id
+        and claim.end_utc == end_utc and claim.seconds == seconds
+        and claim.production_key == idempotency_key
+    )
 
 
 class TransactionalWorldTimeHooks(Protocol):
@@ -193,10 +245,14 @@ class CoreWorldIntervalEngine:
                         if cached is not None else None)
             if cached is not None:
                 raise WorldIntervalBlocked("New due event at already-drained head.")
-            receipts = self.domain_time.settle_elapsed(
-                connection, original, original.simulation_time, 0,
+            with _trusted_economic_settlement(
+                connection, original.world_id, original.simulation_time, 0,
                 f"head:{original.simulation_time.isoformat()}",
-            )
+            ):
+                receipts = self.domain_time.settle_elapsed(
+                    connection, original, original.simulation_time, 0,
+                    f"head:{original.simulation_time.isoformat()}",
+                )
             if (not isinstance(receipts, tuple)
                     or any(not isinstance(x, str) or not x for x in receipts)):
                 raise WorldIntervalBlocked("Invalid domain head-drain receipts.")
@@ -347,9 +403,12 @@ class CoreWorldIntervalEngine:
             # Writer-visible end clock precedes domain due settlement, but any
             # failure rolls the world snapshot back in this same transaction.
             store._upsert_world(connection, next_world)
-            domain_receipts = self.domain_time.settle_elapsed(
-                connection, original, end, seconds, request.interval_id,
-            )
+            with _trusted_economic_settlement(
+                connection, original.world_id, end, seconds, request.interval_id,
+            ):
+                domain_receipts = self.domain_time.settle_elapsed(
+                    connection, original, end, seconds, request.interval_id,
+                )
             if (not isinstance(domain_receipts, tuple)
                     or any(not isinstance(x, str) or not x for x in domain_receipts)):
                 raise WorldIntervalBlocked("Domain time effects were not fully settled.")

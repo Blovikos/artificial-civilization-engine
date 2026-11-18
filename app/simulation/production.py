@@ -238,6 +238,29 @@ class ProductionEngine:
               else nullcontext(_connection)) as connection:
             if _connection is None:
                 connection.execute("BEGIN IMMEDIATE")
+            # An opted-in v3 world can progress only inside Core's actual
+            # committed interval writer, not through a fresh legacy key or
+            # a caller-supplied connection. Legacy worlds remain unchanged.
+            world_row = connection.execute(
+                "SELECT state_json FROM world_snapshots WHERE world_id=?",
+                (world_id,),
+            ).fetchone()
+            if world_row is not None:
+                persisted_world = WorldState.model_validate_json(world_row["state_json"])
+                from app.simulation.causal_time import (
+                    V3_OPT_IN_PROPERTY, V3_ECONOMIC_TIME_PROPERTY,
+                    _is_trusted_production_interval,
+                )
+                if (persisted_world.properties.get(V3_OPT_IN_PROPERTY) is True
+                        and persisted_world.properties.get(V3_ECONOMIC_TIME_PROPERTY)):
+                    if (_connection is None or persisted_world.simulation_time != occurred_at
+                            or not _is_trusted_production_interval(
+                                connection, world_id, occurred_at, elapsed_seconds,
+                                idempotency_key,
+                            )):
+                        raise ProductionError(
+                            "V3 production progress requires trusted Core interval settlement."
+                        )
             already = connection.execute(
                 "SELECT 1 FROM production_advances WHERE world_id = ? AND idempotency_key = ?",
                 (world_id, idempotency_key),

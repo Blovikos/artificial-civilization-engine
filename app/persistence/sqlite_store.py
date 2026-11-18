@@ -792,10 +792,15 @@ class SQLiteStore:
                 # Every action interval advances ongoing production progress.
                 start_utc = original.simulation_time
                 duration_seconds = int((world.simulation_time - start_utc).total_seconds())
-                receipts = v3_domain_hook.settle_elapsed(
-                    connection, original, world.simulation_time,
+                from app.simulation.causal_time import _trusted_economic_settlement
+                with _trusted_economic_settlement(
+                    connection, world.world_id, world.simulation_time,
                     duration_seconds, f"action:{action_result.action_id}",
-                )
+                ):
+                    receipts = v3_domain_hook.settle_elapsed(
+                        connection, original, world.simulation_time,
+                        duration_seconds, f"action:{action_result.action_id}",
+                    )
                 if (not isinstance(receipts, tuple)
                         or any(not isinstance(item, str) or not item for item in receipts)):
                     raise WorldIntervalBlocked("Invalid economic action time receipts.")
