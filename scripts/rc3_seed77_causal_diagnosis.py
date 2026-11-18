@@ -271,6 +271,11 @@ def main():
                     status = outcome.status
                 else:
                     continue  # A zero-duration due event, not an economic result.
+                if status == "domain_rejected" and getattr(outcome, "action_id", None):
+                    rejected = store.get_action_result(outcome.action_id)
+                    if rejected is None or rejected.accepted:
+                        raise AssertionError("Domain rejection without persisted action result")
+                    facts["domain_failure_code"] = rejected.failure_code
                 slot_events.append({
                     "day": ap.day, "phase": ap.phase,
                     "operation": operation, "actor": actor,

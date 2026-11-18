@@ -256,3 +256,10 @@ Opt-in single-slot harvest / prework retail / paid labor / postwork retail now h
 ### Research v3 RC3 combined integration candidate — Lead #163
 
 A separate draft integration from main@dc132c3 combines Core #158's same-transaction 12+360 historical body evidence, Economist #160's UUID-independent five-arm pre-treatment matching and read-only real economy/paid-meal joins, Biology #159's uncalibrated physical assumption signoff, and Research #157's exposure-aware science candidate. The integration remains **HOLD / NO-RUN** pending a verified finite offline harness/export, exact-final-SHA 3.11/3.12 fast/full CI, Research-owner freeze review and independent QA #132. The historical seed-77 pilot is exposed and cannot count as prospective confirmation; Jan31 day-30 renewal is a next-day opening pulse. No cohort or paid LLM has been authorized. See [Lead Issue #163](https://github.com/Blovikos/artificial-civilization-engine/issues/163), [Core history](specifications/RESEARCH_V3_AUTHORITATIVE_DAY_EVIDENCE_V1.md) and [Economist matching](specifications/RC3_ECONOMIC_OPENING_AND_JOINS_V1.md).
+
+
+### RC3 Economic provenance and source-grounded lockout gate (#168/#169, Nov 2026)
+
+- [ ] P2: accept dedicated PR #170 only after unchanged QA #166 forged raw-reference control, same-world firm/facility/contract/source linkage and opening historical attestation, final-SHA Python 3.11/3.12 focused/full and bounded real seed77 ace-heavy; no retroactive attestations.
+- [ ] P1: review PR #171 observer-only 30-day/5-phase receipts + physiological evidence, separate early spatial economic offer gaps from serial 2h sleep-window lockout; preserve 336/360 severe-hunger negative. Coordinate Core/Biology recovery capacity and Cognitive independent refusal without editing their laws.
+- [ ] Prospectively pre-register with Research + Lead exactly ONE alternative public buyer-queue rule (workers before managers at existing priced/local retail opportunities); prove real stock/wallet consent and source/clock invariants in matched opening worlds, including regressions and worse/no-effect outcomes. No 80-world cohort or physics retuning before scientific freeze approval.
