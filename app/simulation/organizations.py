@@ -203,6 +203,10 @@ class OrganizationEngine:
                     or o.organization_id!=old["organization_id"] or o.facility_id!=old["facility_id"]
                     or o.idempotency_key!=old["idempotency_key"] or o.status.value!=old["status"]
                     or o.organization_id!=oid or o.facility_id!=facility_id or o.recipe!=recipe
+                    or (required_labor_seconds is not None
+                        and o.required_labor_seconds!=required_labor_seconds)
+                    or o.required_skill!=required_skill
+                    or o.minimum_skill_level!=minimum_skill_level
                     or (occurred_at is not None and o.started_at!=at)):
                     raise OrganizationError("Idempotency key reused for a different order.")
                 binding=load_production_starter_in_transaction(
