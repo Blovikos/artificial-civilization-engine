@@ -60,6 +60,7 @@ def _check_report(report: dict, *, days: int, seed: int) -> list[dict]:
         if not isinstance(row, dict) or row.get("day") != number:
             raise ValueError("Noncontiguous day sequence.")
         _integer(row.get("observed_residents"), "observed residents", POPULATION, POPULATION)
+        _integer(row.get("need_updates"), "daily_hunger_checkpoint_updated_residents", 0, POPULATION)
         for title, key in DAY_FIELDS.items():
             max_value = POPULATION if key in ("severe_hunger_residents_12", "paid_eaters_12") else None
             _integer(row.get(key), title, 0, max_value)
@@ -85,6 +86,12 @@ def _window(rows: list[dict]) -> dict:
     data["market_observed_resident_days"] = sum(
         row["household_access"]["residents"] for row in rows)
     data["resident_days"] = POPULATION * len(rows)
+    data["daily_hunger_checkpoint_updates"] = sum(row["need_updates"] for row in rows)
+    data["daily_hunger_checkpoint_expected_for_all12"] = POPULATION * len(rows)
+    data["daily_hunger_checkpoint_only_partial"] = (
+        data["daily_hunger_checkpoint_updates"]
+        < data["daily_hunger_checkpoint_expected_for_all12"])
+    data["all_resident_elapsed_physiology_verified"] = False
     data["severe_hunger_day_end_percent"] = round(
         100 * data["day_end_severe_hunger_over_0_9"] / data["resident_days"], 2)
     data["work_active_days"] = sum(row["work_completed"] > 0 for row in rows)
@@ -154,6 +161,9 @@ def summarize_horizons(root: Path, *, seed: int, source_sha: str,
             "Day-end hunger >0.9 covers all 12; market-time hunger >=0.75 covers only active household requests, often 6, and has its own denominator.",
             "A 90-day horizon is not a separate treatment; compare windows, not raw totals.",
             "Legacy renewable daily checkpoints are not a certified RC3 all-12 persisted midnight day audit.",
+            "The legacy needs checkpoint only advances demand-notice buyers when study_food_invites is absent: this run updates 6 of 12 residents per scheduled day; other actors may receive partial action-time updates, not proven full-day time.",
+            "Observed 12-body day-end hunger shares are STORED-SNAPSHOT COUNTS, not certified full-population severe-hunger exposure. Low values may reflect uncharged inactive residents rather than feeding.",
+            "The nominal 30/90 scheduled days have no certified all-resident 30x/90x 86400-second physical-time ledger in these artifacts. Do not infer physiological survival.",
             "One seed and two initial-fatigue arms do not establish population causality.",
             "Accepted jobs/offer invitations are not actual paid/eaten food; use completed receipts.",
         ],
@@ -162,7 +172,7 @@ def summarize_horizons(root: Path, *, seed: int, source_sha: str,
 
 def format_table(data: dict) -> str:
     cells = [
-        "| Дней | Старт | Голод >0.9 (день) | Доля | Рыночный голод >=0.75 |"
+        "| Дней | Старт | Голод >0.9 (сохранённые тела) | Доля снимков* | Нужды checkpoint | Рыночный голод >=0.75 |"
         " Куплено | Съедено | Работа | Съедено за 10 дн. | Работа за 10 дн. |",
         "|---:|:---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
@@ -173,6 +183,7 @@ def format_table(data: dict) -> str:
             cells.append(
                 f"| {horizon} | {arm} | {total['day_end_severe_hunger_over_0_9']} /"
                 f" {total['resident_days']} | {total['severe_hunger_day_end_percent']}% |"
+                f" {total['daily_hunger_checkpoint_updates']}/{total['daily_hunger_checkpoint_expected_for_all12']} |"
                 f" {total['market_snapshot_hunger_at_least_0_75']} |"
                 f" {total['paid_purchase_orders']} |"
                 f" {total['actual_flour_eaten_portions']} |"
@@ -180,6 +191,14 @@ def format_table(data: dict) -> str:
                 f" {last['actual_flour_eaten_portions']} |"
                 f" {last['completed_work_orders']} |"
             )
+    cells.extend([
+        "",
+        "* НЕ полная оценка физиологического голода: только сохранённые 12-body снимки.",
+        "В legacy-режиме ежедневное начисление потребностей охватывает только участников спроса (6 из 12);",
+        "другие действия могут частично продвигать тела, но полное 24h/человек/день не удостоверено.",
+        "Следовательно, 45.56% и 48.52% НЕЛЬЗЯ интерпретировать как физиологическое выживание.",
+        "Не RC3 и не интеграция Core B; источник проверки: Issue #217.",
+    ])
     return "\n".join(cells)
 
 
