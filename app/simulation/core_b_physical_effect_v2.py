@@ -49,7 +49,7 @@ def canonical_profile_v2(physical=None):
     _require(physical is None or type(physical) is BiologyPhysicalTimeAdapterV1,
              "Noncanonical physical adapter")
     _require(type(engine) is PhysicalTimeEngineV1
-             and engine.biology.needs is engine.needs
+             and engine.biology.needs_engine is engine.needs
              and type(engine.needs.rates) is NeedsRates
              and type(engine.adaptation) is PhysicalAdaptationRates,
              "Unapproved effective Biology engine/profile")
