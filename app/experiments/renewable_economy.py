@@ -87,6 +87,7 @@ class SixFirmTimeFixture:
     sources: list
     invited_buyers: frozenset[str]
     paired_order: PairedMarketOrder
+    harvest_fee_minor: int = 0
 
     def dispatcher(self):
         from app.experiments.v3_dispatch import StudyDispatcher
@@ -643,6 +644,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             jobs=jobs, sources=sources,
             invited_buyers=frozenset(invited_food_buyers),
             paired_order=paired_offer_order,
+            harvest_fee_minor=timed_harvest_fee_minor,
         )
     market=EnterpriseEngine(store)
     firm_history=FirmCashHistory(store) if firm_cash_discipline else None
