@@ -174,7 +174,10 @@ def test_real_local_equal_price_purchase_balances_restarts_and_replays(tmp_path,
         assert priority.key(expected)[1] == "resident-000"
 
         demand = HouseholdDemandMarket(store, offer_order=order)
-        demand.post_notice(world.world_id, buyer, "north", "flour", max_price_minor=95)
+        demand.post_notice(
+            world_id=world.world_id, buyer_id=buyer, location_id="north",
+            resource_type="flour", max_price_minor=95,
+        )
         outcome = demand.fill_day(world.world_id, 0, world.simulation_time)
         assert outcome.fulfilled == 1 and outcome.units == 1
         assert outcome.spent_minor == 95
