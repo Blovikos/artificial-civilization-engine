@@ -102,6 +102,10 @@ class EconomicSlots:
                 world_id TEXT NOT NULL, local_day INTEGER NOT NULL, phase TEXT NOT NULL,
                 ordinal INTEGER NOT NULL, status TEXT NOT NULL, action_id TEXT,
                 receipt_ids_json TEXT NOT NULL, PRIMARY KEY(world_id,local_day,phase,ordinal))""")
+            c.execute("""CREATE TABLE IF NOT EXISTS v3_economic_worker_consents (
+                world_id TEXT NOT NULL, local_day INTEGER NOT NULL, phase TEXT NOT NULL,
+                ordinal INTEGER NOT NULL, consent_json TEXT NOT NULL,
+                PRIMARY KEY(world_id,local_day,phase,ordinal))""")
             existing = [tuple(row) for row in c.execute(
                 """SELECT phase,ordinal,operation,actor_id,organization_id
                    FROM v3_economic_slot_plan WHERE world_id=? ORDER BY phase,ordinal""",
@@ -283,54 +287,93 @@ class EconomicSlots:
             world, actor, proposal=proposal, world_characters=people,
         ).result
 
+    def _worker_consent(self, world, ap, slot, offer, make_consent):
+        """Freeze the independent worker decision only AFTER the real offer."""
+        key = (self.world_id, ap.day, ap.phase, slot["ordinal"])
+        with self.store._connect() as c:
+            old = c.execute(
+                """SELECT consent_json FROM v3_economic_worker_consents
+                   WHERE world_id=? AND local_day=? AND phase=? AND ordinal=?""",
+                key,
+            ).fetchone()
+        if old:
+            consent = json.loads(old["consent_json"])
+        else:
+            consent = make_consent()
+            with self.store._connect() as c:
+                c.execute("BEGIN IMMEDIATE")
+                old = c.execute(
+                    """SELECT consent_json FROM v3_economic_worker_consents
+                       WHERE world_id=? AND local_day=? AND phase=? AND ordinal=?""",
+                    key,
+                ).fetchone()
+                if old:
+                    consent = json.loads(old["consent_json"])
+                else:
+                    from app.experiments.v3_dispatch import next_slot
+                    snapshot = c.execute(
+                        "SELECT state_json FROM world_snapshots WHERE world_id=?",
+                        (self.world_id,),
+                    ).fetchone()
+                    if snapshot is None or snapshot["state_json"] != world.model_dump_json():
+                        raise ValueError("Stale world at offered-worker consent CAS.")
+                    if next_slot(c, self.world_id) != (ap, f"econ:{slot['ordinal']}"):
+                        raise ValueError("Worker consent at obsolete economic slot.")
+                    c.execute(
+                        "INSERT INTO v3_economic_worker_consents VALUES(?,?,?,?,?)",
+                        (*key, _json(consent)),
+                    )
+        if consent["agreement_id"] != offer.agreement_id:
+            raise ValueError("Service agreement changed across worker decision replay.")
+        return consent
+
     def _harvest(self, world, ap, slot):
         job = self.jobs[slot["organization_id"]]
         source_id = self.sources[job.organization_id]
         key = _key(self.world_id, ap.day, ap.phase, slot["ordinal"])
-        def decide():
+
+        def employer_decision():
             source = self.nature.get_source(source_id)
-            data = {"started_at": world.simulation_time.isoformat(),
-                    "action_id": str(uuid5(NAMESPACE_URL, key + ":harvest")),
-                    "quantity": 0, "status": "no_offer"}
+            intent = {
+                "started_at": world.simulation_time.isoformat(),
+                "action_id": str(uuid5(NAMESPACE_URL, key + ":harvest")),
+                "manager_quantity": 0, "status": "manager_no_offer",
+            }
             if source.last_advanced_day != ap.day:
-                data["status"] = "source_day_unavailable"
+                intent["status"] = "source_day_unavailable"
             elif source.available_quantity == 0:
-                data["status"] = "source_empty"
+                intent["status"] = "source_unavailable"
             else:
-                target = job.recipe.inputs[0].quantity * 4
                 manager = self.harvest_policy._opportunity(
-                    actor_id=job.manager_id, source_id=source_id, job=job, target=target,
+                    actor_id=job.manager_id, source_id=source_id,
+                    job=job, target=24,
                 )
-                m = HarvestChoice.model_validate(self.harvest_policy.provider.decide(manager))
-                if m.quantity:
-                    worker = self.harvest_policy._opportunity(
-                        actor_id=job.worker_id, source_id=source_id, job=job, target=target,
-                    )
-                    w = HarvestChoice.model_validate(self.harvest_policy.provider.decide(worker))
-                    data["quantity"] = min(m.quantity, w.quantity, worker.available_quantity, 6)
-                    data["status"] = "accepted_offer" if data["quantity"] else "worker_declined"
-            return data
-        intent = self._record_intent(world, ap, slot["ordinal"], decide)
-        if not intent["quantity"]:
+                choice = HarvestChoice.model_validate(self.harvest_policy.provider.decide(manager))
+                intent["manager_quantity"] = min(choice.quantity, source.available_quantity, 6)
+            return intent
+
+        intent = self._record_intent(world, ap, slot["ordinal"], employer_decision)
+        if not intent["manager_quantity"]:
             return self._finish(ap, slot, intent["status"])
-        quantity = intent["quantity"]
         prior = self.store.get_action_result(intent["action_id"])
-        if prior is None and world.simulation_time + timedelta(seconds=600 * quantity) > ap.closes:
-            return self._finish(ap, slot, "missed_duration")
+        if prior is None and world.simulation_time != datetime.fromisoformat(intent["started_at"]):
+            return self._finish(ap, slot, "missed_stale_head")
         if prior is not None:
-            # A completed action is authoritative even if the original source
-            # or actor is no longer eligible at the new, later head.
+            # The completed action is authoritative after a restart, even if
+            # the physical source has been exhausted by that very action.
             from app.simulation.harvest_compensation import HarvestServiceAgreement
             with self.store._connect() as c:
-                row = c.execute(
+                saved_offer = c.execute(
                     """SELECT agreement_json FROM harvest_service_agreements_v1
                        WHERE world_id=? AND organization_id=? AND source_id=? AND worker_id=?""",
                     (self.world_id, job.organization_id, source_id, job.worker_id),
                 ).fetchone()
-            if row is None:
-                raise AssertionError("Completed harvest has no contract provenance.")
-            offer = HarvestServiceAgreement.model_validate_json(row["agreement_json"])
+            if saved_offer is None:
+                raise AssertionError("Committed harvest has no employment service agreement.")
+            offer = HarvestServiceAgreement.model_validate_json(saved_offer["agreement_json"])
         else:
+            # The employer's offer must be persisted before the worker is asked
+            # for consent; the offer alone creates no wage, stock or elapsed time.
             offer = self.compensation.offer(
                 organization_id=job.organization_id, source_id=source_id,
                 facility_id=job.facility_id, manager_id=job.manager_id,
@@ -338,20 +381,52 @@ class EconomicSlots:
                 fee_minor=self.fee_minor,
                 occurred_at=datetime.fromisoformat(intent["started_at"]),
             )
+
+        def worker_decision():
+            worker = self.harvest_policy._opportunity(
+                actor_id=job.worker_id, source_id=source_id, job=job,
+                target=24,
+            )
+            choice = HarvestChoice.model_validate(
+                self.harvest_policy.provider.decide(worker)
+            )
+            q = min(
+                intent["manager_quantity"], choice.quantity,
+                worker.available_quantity, 6,
+            )
+            return {"agreement_id": offer.agreement_id, "quantity": q,
+                    "status": "consented" if q else "worker_declined"}
+
+        consent = self._worker_consent(world, ap, slot, offer, worker_decision)
+        quantity = consent["quantity"]
+        if quantity <= 0:
+            return self._finish(
+                ap, slot, "worker_declined",
+                receipts=("harvest-agreement:" + offer.agreement_id,),
+            )
+        if prior is None and world.simulation_time + timedelta(seconds=600 * quantity) > ap.closes:
+            return self._finish(
+                ap, slot, "missed_duration",
+                receipts=("harvest-agreement:" + offer.agreement_id,),
+            )
+        if prior is None:
             self.compensation.accept(
                 offer.agreement_id, job.worker_id,
                 datetime.fromisoformat(intent["started_at"]),
             )
-        result = self._action(world, ap, slot, intent, "harvest_renewable", {
-            "source_id": source_id, "organization_id": job.organization_id,
-            "facility_id": job.facility_id, "local_day": ap.day,
-            "quantity": quantity,
-        }, 600 * quantity)
+        result = self._action(
+            world, ap, slot, intent, "harvest_renewable",
+            {"source_id": source_id, "organization_id": job.organization_id,
+             "facility_id": job.facility_id, "local_day": ap.day,
+             "quantity": quantity},
+            600 * quantity,
+        )
         if result is None:
             return self._finish(ap, slot, "missed_duration")
-        receipts = [f"harvest-agreement:{offer.agreement_id}", *(
-            f"event:{i}" for i in result.resulting_event_ids
-        )]
+        receipts = [
+            "harvest-agreement:" + offer.agreement_id,
+            *(f"event:{i}" for i in result.resulting_event_ids),
+        ]
         if result.accepted:
             with self.store._connect() as c:
                 material = c.execute(
@@ -365,9 +440,19 @@ class EconomicSlots:
                     (self.world_id, intent["action_id"]),
                 ).fetchone()
             if material is None or salary is None:
-                raise AssertionError("Harvest action lacks material or wage receipt.")
-            receipts.extend(("renewable-harvest:" + source_id + ":" + str(ap.day),
-                             "harvest-service-payment:" + intent["action_id"]))
+                raise AssertionError("Completed harvest is missing physical/payroll receipts.")
+            from app.simulation.renewable_resources import RenewableHarvest
+            from app.simulation.harvest_compensation import HarvestServicePayment
+            m = RenewableHarvest.model_validate_json(material["harvest_json"])
+            p = HarvestServicePayment.model_validate_json(salary["receipt_json"])
+            if (m.quantity != quantity or p.harvest_id != m.harvest_id
+                    or p.action_id != intent["action_id"]
+                    or p.amount_minor != self.fee_minor):
+                raise AssertionError("Harvest stock or service pay is not causally linked.")
+            receipts.extend(("renewable-harvest:" + m.harvest_id,
+                             "harvest-service-payment:" + p.harvest_id))
+            if p.transaction_id:
+                receipts.append("transaction:" + p.transaction_id)
         return self._finish(
             ap, slot, "committed" if result.accepted else "domain_rejected",
             intent["action_id"], receipts,
