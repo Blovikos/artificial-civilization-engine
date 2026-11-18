@@ -893,3 +893,7 @@ Final test and CI evidence are to be recorded against exact PR head.
   **remain unproven / blocked** pending Lead, Research, Biology and Economist.
 - New candidate SHA and final-head 3.11/3.12 Actions evidence are recorded
   in PR #136 after verification; previous SHA's CI does not certify this patch.
+
+
+### Core #137 — Lead-approved option A, guarded implementation (2026-11-18)
+From `main@7c1319e`, stacked on #136, PR #139 now carries an opt-in `CoreWorldIntervalEngine` plus additive `core_world_intervals_v1` ledger, actor-less interval events and a trusted same-transaction domain hook. One `BEGIN IMMEDIATE` validates whole-world/12-body CAS, next-event/UTC-day/horizon ceilings, once-only Biology progression and event/receipt durability. Existing denial 60s, accepted harvest 600q and voluntary decline 0s remain distinct. ADR 0005 records product decision and limits. **Not yet integrated:** complete six-firm scheduled economic handlers, cross-domain reviews (Biology #130, Economist #131/#138/#140), Research freeze and independent QA #132. Offline isolated fixture, even after CI, does not certify 30 actual days of Research v3. Do not merge or run 80 worlds without Lead gates.
