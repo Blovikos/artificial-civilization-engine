@@ -977,8 +977,9 @@ Core opened experimental opt-in lifecycle implementation in
 single-authority boundary settlement with 12-body CAS, deterministic event and
 receipt replay, cancellation/terminal phase, SQL failure injection and exact
 midnight day rows. Current status **INTEGRATION BLOCKED, NOT RELEASED**:
-Biology #181 physical split invariance and Economist same-head wage/loan,
-manager-pay reservations and transaction hooks unsigned; real body progress,
+Biology #181 partition-stable physical integration and Economist-funded
+reservation/manager-pay transaction hooks pending (the owner ACKed B
+wage-before-loan precedence in #178 comment 6973585997); real body progress,
 physical/finance completion and prospective RC3 study disabled. Legacy
 `WorldSimulationScheduler` unchanged. See
 `docs/specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md` for explicit
