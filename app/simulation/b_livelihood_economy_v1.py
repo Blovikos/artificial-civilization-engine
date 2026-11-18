@@ -434,6 +434,7 @@ class EconomyBLivelihoodOwnerV1:
                 or offer.location_id != actor.body.location_id
                 or offer.resource_type != "flour" or offer.unit != "units"
                 or offer.status != EnterpriseOfferStatus.ACTIVE
+                or offer.created_at > world.simulation_time
                 or offer.remaining_quantity < 1 or offer.unit_price_minor <= 0):
             raise LivelihoodEconomicError("Offer is unavailable, foreign or not local flour.")
         seller = EnterpriseEngine._org(c, offer.seller_organization_id)
@@ -468,8 +469,9 @@ class EconomyBLivelihoodOwnerV1:
                 or not offer_id or type(duration_seconds) is not int
                 or duration_seconds != B_BUY_DURATION_SECONDS):
             raise LivelihoodEconomicError("B buy requires signed 300-second owner duration.")
-        if world.simulation_time.tzinfo is None:
-            raise LivelihoodEconomicError("B buy needs timezone-aware UTC start.")
+        if (world.simulation_time.tzinfo is None
+                or world.simulation_time.utcoffset() != timedelta(0)):
+            raise LivelihoodEconomicError("B buy needs authoritative UTC start.")
         _signed_person(c, world, actor)
         started = world.simulation_time.isoformat()
         ends = (world.simulation_time + timedelta(seconds=B_BUY_DURATION_SECONDS)).isoformat()
