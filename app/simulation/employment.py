@@ -612,6 +612,13 @@ def record_work_in_transaction(
         raise LaborError("Reserved payroll must use the exact Core action identity and fingerprint.")
     engine = object.__new__(EmploymentEngine)
     engine.store = store
+    if reservation_action_id is not None:
+        # Settlement must recheck the SQL registry even if a valid claim was
+        # created earlier. An intervening status/worker/world forgery cannot
+        # turn the reserved money into payable wages.
+        from app.simulation.economic_reservations import _signed_employment_contract
+        _signed_employment_contract(
+            connection, contract_id, engine._world_for_contract(connection, contract_id))
     existing = connection.execute(
         "SELECT record_json FROM work_records WHERE world_id = ? AND idempotency_key = ?",
         (engine._world_for_contract(connection, contract_id), idempotency_key),

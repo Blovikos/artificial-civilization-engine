@@ -254,3 +254,14 @@ Opt-in single-slot harvest / prework retail / paid labor / postwork retail now h
 ## Economist #186 — pre-funded B claims owner implementation candidate (NO MERGE)
 
 A separate Economist PR proposes persistent, SQL-protected cash/material claims for preaccepted voluntary paid actions, existing account/stock debit-path protection, idempotent same-writer payroll and conditional management receipts. Core #178 must bind action fingerprints and all-twelve-body CAS; Biology #181 and independent QA remain gates. The signed tie order remains completed funded wages → existing discrete loans → new opportunities, with default allowed. [Interface specification](specifications/ATOMIC_ECONOMIC_ACTION_CLAIMS_V1.md). This is an engineering PR, **not** a new research regime or an approved 80-world run.
+
+
+### Unmerged P1 engineering gate — #186 / #188 / Core #192
+
+QA #189 identified manager-pay attribution forgery in the separate
+Economist writer; the owner fix binds paid labor to real payroll transactions,
+work/contribution identity and double-entry ledger, strengthens employment
+SQL/JSON checks and on-site material claims. It is not a scientific result or
+an approved combined release; Core must reimport the final owner SHA,
+independent QA must rerun #191, and four jobs on the **new combined** SHA
+must pass before merge.

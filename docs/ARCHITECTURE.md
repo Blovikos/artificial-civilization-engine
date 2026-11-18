@@ -468,3 +468,14 @@ does not confer write authority or establish scientific conclusions.
 ## Proposed Economist #186 — B owner claims (integration HOLD)
 
 Economist's additive `economic_action_claims_v1` and `economic_action_materials_v1` live in the *existing* SQLite economic authority. Pledged money stays in the signed account until genuine payroll; triggers constrain all wallet/treasury debit writers. Organization/personal stock claims block conflicting material changes. `record_work_in_transaction` consumes a matching claim; `settle_verified_manager_service_in_transaction` emits conditional paid/no-fee evidence inside the same Core writer. See [atomic economic action claims](specifications/ATOMIC_ECONOMIC_ACTION_CLAIMS_V1.md). Core #178 owns action/body/world CAS, physical completion adapters and virtual time. This branch does **not** enable opt-in overlapping paid actions or certify Biology / QA.
+
+
+### Economist Core-B manager-pay provenance gate (unmerged #186)
+
+The conditional management fee is a single-writer settlement following
+committed work and production. Attribution metadata is not payment authority:
+the domain writer verifies employment registry/job, work record, physical
+contribution, wage transaction and balanced ledger legs, with all checks in
+the same transaction that may post the manager fee or an immutable no-fee
+receipt. Material claims stay on-site and SQL/JSON provenance is reconciled.
+Core owns time/actor authorization, not a second ledger writer.
