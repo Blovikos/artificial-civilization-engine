@@ -583,6 +583,8 @@ class SQLiteStore:
             # caller world without the B flag cannot downgrade a B snapshot.
             connection.execute("BEGIN IMMEDIATE")
             self._reject_direct_b_write(connection, world.world_id)
+            from app.simulation.v3_day_evidence import assert_rc3_enrollment
+            assert_rc3_enrollment(connection, world.world_id)
             if harvest_request_identity is not None:
                 # BOTH accepted and rejected harvest attempts reserve one SQLite
                 # writer and verify the *entire* persisted pre-step population.
