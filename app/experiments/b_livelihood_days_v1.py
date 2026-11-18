@@ -9,17 +9,22 @@ from __future__ import annotations
 import argparse
 from datetime import timedelta
 import json
+import re
 from pathlib import Path
 
 from app.domain.models import BodyState, CharacterState, Location, WorldState
 from app.domain.production import ProductionRecipe, ResourceRequirement
 from app.persistence.sqlite_store import SQLiteStore
-from app.simulation.b_livelihood_horizon_v1 import enroll_b_horizon_90_v1
+from app.simulation.b_livelihood_horizon_v1 import (
+    enroll_b_horizon_90_v1, authoritative_b_horizon_end_v1,
+)
 from app.simulation.causal_time import V3_START_UTC
 from app.simulation.core_b_time_coverage_v1 import certify_b_physical_time_v1
 from app.simulation.economy import EconomicEngine
 from app.simulation.employment import EmploymentEngine
 from app.simulation.enterprise import EnterpriseEngine
+from app.simulation.harvest_compensation import HarvestCompensationEngine
+from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.organizations import OrganizationEngine
 from app.simulation.resident_activity_biology_v1 import BiologyPhysicalTimeAdapterV1
 from app.simulation.resident_activity_economy_v1 import EconomyDueV1
@@ -64,7 +69,13 @@ def open_b_livelihood_world_v1(
         locations={f"site-{i}": Location(
             location_id=f"site-{i}", name=f"Finite firm site {i}",
         ) for i in range(FIRM_COUNT)},
-        properties={"core_b_offline_driver_v1": DRIVER_CONTRACT},
+        properties={
+            "core_b_offline_driver_v1": DRIVER_CONTRACT,
+            "core_b_offline_scenario_v1": {
+                "seed": seed, "days": days,
+                "initial_condition": "fatigued" if fatigued else "rested",
+            },
+        },
     )
     store.save_world(world)
     people = []
@@ -83,6 +94,10 @@ def open_b_livelihood_world_v1(
     employment = EmploymentEngine(store, economy)
     orgs = OrganizationEngine(store)
     enterprise = EnterpriseEngine(store)
+    # Register owner-observable empty finite-source/service ledgers. This
+    # creates schema only, never harvests or replenishes one resource.
+    RenewableResourceEngine(store)
+    HarvestCompensationEngine(store)
     opening_source = economy.create_system_account(
         world.world_id, "explicit-opening-endowments", "RUB",
     )
@@ -185,8 +200,22 @@ def advance_b_days_v1(store, world, people, core, *, days: int, seed: int = 77,
     A no-action day is a genuine positive physical interval; the policy never
     injects food, time, cash, energy, payroll or invented successful actions.
     """
-    if days not in (30, 90) or world.simulation_time != V3_START_UTC:
-        raise ValueError("Driver requires a fresh B t0 with D30/D90 contract")
+    if (type(days) is not int or days not in (30, 90)
+            or type(seed) is not int or type(fatigued) is not bool
+            or world.simulation_time != V3_START_UTC):
+        raise ValueError("Driver requires typed D30/D90 and fresh B UTC t0")
+    initial_condition = "fatigued" if fatigued else "rested"
+    if world.properties.get("core_b_offline_scenario_v1") != {
+        "seed": seed, "days": days, "initial_condition": initial_condition,
+    }:
+        raise ValueError("Scenario provenance differs from signed opening world")
+    if not isinstance(source_sha, str) or re.fullmatch(r"[0-9a-f]{40}", source_sha) is None:
+        raise ValueError("Source SHA must be a full exact 40-hex code commit")
+    expected_end = V3_START_UTC + timedelta(days=days)
+    with store._connect() as c:
+        c.execute("BEGIN")
+        if authoritative_b_horizon_end_v1(c, world) != expected_end:
+            raise ValueError("Driver horizon does not match enrolled world")
     dispatcher = ResidentLivelihoodDispatcherV1(core)
     target = V3_START_UTC + timedelta(days=days)
     while world.simulation_time < target:
@@ -250,6 +279,16 @@ def advance_b_days_v1(store, world, people, core, *, days: int, seed: int = 77,
         "physical_certificate": certified,
         "scientific_claim": False,
         "economist_reporting_status": "owner_226_read_only_join_pending",
+        "economist_bridge_request": {
+            "world_id": world.world_id, "source_sha": source_sha,
+            "scenario": {
+                "family": "B", "version": "livelihood_b_v1",
+                "initial_condition": initial_condition,
+                "seed": seed, "days": days,
+            },
+            "report_contract": "economy.b_economic_truth_report.v1",
+            "observer_provenance_status": "external_checkout_attestation_required",
+        },
     }
 
 
