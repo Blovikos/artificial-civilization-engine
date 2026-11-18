@@ -45,7 +45,13 @@ def test_only_fee_changes_before_first_offer_and_observer_is_reproducible(
     a = p0["pre_offer_matching"]
     b = p20["pre_offer_matching"]
     assert compare_fee_arms(a, b)["matched"]
-    assert a["schema"] == "ace.paired_harvest_pre_offer.v2"
+    assert a["schema"] == "ace.paired_harvest_pre_offer.v3"
+    assert a["matching"]["scenario_policy"]["paired_market_public_order"]["schema"] == (
+        "ace.paired_public_offer_order.v1"
+    )
+    assert a["matching"]["pre_treatment_offer_opportunities"] == []
+    assert compare_fee_arms(a, b)["future_equal_price_offer_tie_break_parity_verified"]
+    assert not compare_fee_arms(a, b)["future_opportunity_stock_or_purchase_parity_claimed"]
     assert a["matching"]["world_state"]["properties"]["paid_flour_hunger_relief"] == 0.85
     assert a["matching"]["scenario_policy"]["providers"]["resident"]["configuration"] == "built-in"
     assert all("private_control_sha256" in actor for actor in a["matching"]["residents"])
