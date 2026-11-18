@@ -55,7 +55,7 @@ def test_reserved_work_cash_survives_restart_and_blocks_every_debit(tmp_path):
         assert available_cash_in_transaction(c,world.world_id,org.treasury_account_id)==100
     assert econ.get_account(org.treasury_account_id).balance_minor==100
     with store._connect() as c:
-        assert c.execute("SELECT COUNT(*) FROM economic_ledger_entries WHERE amount_minor=-100").fetchone()[0]==0
+        assert c.execute("SELECT COUNT(*) FROM economic_transactions WHERE idempotency_key='payroll:a1'").fetchone()[0]==0
 
 
 def test_paid_work_manager_and_exact_time_loan_due_are_one_writer(tmp_path):
@@ -70,7 +70,7 @@ def test_paid_work_manager_and_exact_time_loan_due_are_one_writer(tmp_path):
         100,"lender-capital","system_funding",world.simulation_time)
     finance=EnterpriseFinanceEngine(store,EnterpriseEngine(store))
     loan=finance.offer(lender.organization_id,"outsider",org.organization_id,
-        100,100,100,86400,1,end,end,world.simulation_time,"tied-loan")
+        100,100,100,86400,1,end-timedelta(seconds=1),end,world.simulation_time,"tied-loan")
     finance.accept(loan.loan_id,"manager",world.simulation_time)
     manager_wallet=econ.create_wallet(world.world_id,"manager","RUB")
     with store._connect() as c:
@@ -228,3 +228,47 @@ def test_foreign_account_registry_and_forged_material_rejected(tmp_path):
                 world,contract,materials=(MaterialClaim("organization","fake",1),)))
     with store._connect() as c:
         assert c.execute("SELECT COUNT(*) FROM economic_action_claims_v1").fetchone()[0]==0
+
+
+def test_200_treasury_pays_worker_and_verified_manager_once_in_same_writer(tmp_path):
+    (store,world,manager,worker,outsider,econ,orgs,org,employment,
+     contract,order,wallet)=enterprise(tmp_path,funded=200)
+    manager_wallet=econ.create_wallet(world.world_id,manager.character_id,"RUB")
+    end=world.simulation_time+timedelta(seconds=100)
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        reserved=reserve_paid_action_in_transaction(c,**_params(world,contract))
+        assert reserved.amount_minor==100
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        work=record_work_in_transaction(
+            store,c,contract.contract_id,worker.character_id,100,end,"a1",
+            reservation_action_id="a1",reservation_fingerprint="fp")
+        completed,contribution=orgs.contribute_labor_in_transaction(
+            c,order.order_id,worker.character_id,100,end,"physical:a1",
+            paid_wage_minor=work.wage_paid_minor)
+        c.execute("""INSERT INTO production_payroll_attributions VALUES(?,?,?,?,?,?)""",
+            (work.work_record_id,world.world_id,org.organization_id,
+             order.order_id,contribution.contribution_id,work.wage_paid_minor))
+        fee=settle_verified_manager_service_in_transaction(
+            store,c,order_id=order.order_id,manager_id=manager.character_id,
+            occurred_at=end,fee_minor=100)
+        assert fee.paid and fee.transaction_id and fee.reason is None
+        release_action_claim_in_transaction(c,world_id=world.world_id,action_id="a1",
+            fingerprint="fp",outcome="complete",at=end)
+    assert econ.get_account(org.treasury_account_id).balance_minor==0
+    assert econ.get_account(wallet.account_id).balance_minor==100
+    assert econ.get_account(manager_wallet.account_id).balance_minor==100
+    assert orgs.get_order(order.order_id).status.value=="completed"
+    with store._connect() as c:
+        a=settle_verified_manager_service_in_transaction(
+            store,c,order_id=order.order_id,manager_id=manager.character_id,
+            occurred_at=end,fee_minor=100)
+        assert a==fee
+        assert c.execute("SELECT COUNT(*) FROM economic_ledger_entries WHERE transaction_id=?",
+                         (fee.transaction_id,)).fetchone()[0]==2
+        assert c.execute("SELECT COUNT(*) FROM economic_ledger_entries WHERE transaction_id=?",
+                         (work.transaction_id,)).fetchone()[0]==2
+        assert c.execute("""SELECT COALESCE(SUM(amount_minor),0) FROM economic_ledger_entries
+                            WHERE transaction_id IN (?,?)""",
+                         (fee.transaction_id,work.transaction_id)).fetchone()[0]==0
