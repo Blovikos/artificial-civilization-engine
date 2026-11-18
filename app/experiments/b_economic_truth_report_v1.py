@@ -220,6 +220,10 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
         "SELECT name FROM sqlite_master WHERE type='table'")}
     _need(_REQUIRED <= tables, "Incomplete signed economic observer tables")
     _need(coverage.get("contract_version") == CORE_V1
+          and (days == 30 or (
+              coverage.get("horizon_contract") == "livelihood_b_horizon_90_v1"
+              and _at(coverage.get("exclusive_horizon_utc"))
+              == datetime(2035, 4, 1, tzinfo=timezone.utc)))
           and coverage.get("world_id") == world_id
           and coverage.get("source_writer") == "signed_livelihood_b_v1"
           and coverage.get("measurement_status") ==
@@ -699,6 +703,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
             "source_sha_authenticity": "external_runner_attestation_required",
             "world_id": world_id,
             "core_coverage_contract": coverage["contract_version"],
+            "core_horizon_contract": coverage.get("horizon_contract") or "signed_b_30_v1",
             "biology_physical_contract": coverage.get("biology_contract"),
             "world_checkpoint_utc": head.isoformat(),
             "economy_record_policy": "strict_read_only_verified_joins",
@@ -735,23 +740,20 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
 
 def certify_b_economic_report_v1(store: SQLiteStore, world_id: str, *,
                                  source_sha: str, scenario: dict) -> dict:
-    """Strict public API. Do NOT accept observer-generated coverage as evidence.
+    """Strict public API. Do NOT accept observer-generated coverage.
 
-    Current Core PR #229 covers only B <=30 days; a B90 report must wait for
-    Core #231's authoritative 90-day witness, not a fabricated 90d counter.
+    Core #229 signs <=30 days; #231/PR #232 additionally signs B90 with an
+    immutable opt-in horizon. No coverage -> no report, even at day90.
     """
     days = scenario.get("days") if isinstance(scenario, dict) else None
     _need(type(days) is int and days in (30, 90), "Unsupported B horizon")
-    if days == 90:
-        raise BEconomicReportUnverified(
-            "B90 Core #231 signed clock and coverage API not yet integrated")
     try:
         from app.simulation.core_b_time_coverage_v1 import (
             certify_b_physical_time_v1,
         )
     except ImportError as exc:
         raise BEconomicReportUnverified(
-            "Core #229 signed 12-body physical-time witness not integrated") from exc
+            "Core #229/#231 signed 12-body physical-time witness not integrated") from exc
     try:
         coverage = certify_b_physical_time_v1(store, world_id, required_days=days)
     except (ValueError, KeyError) as exc:
