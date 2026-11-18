@@ -4,7 +4,7 @@ on:
   push:
     # Stacked PR #152 targets a non-main integration branch; only this opt-in
     # feature branch is temporarily included for four exact-SHA CI jobs.
-    branches: [main, economist/151-restartable-v3-slots, economist/168-rc3-raw-preoffer-binding]
+    branches: [main, economist/151-restartable-v3-slots, economist/168-rc3-raw-preoffer-binding, economist/169-rc3-seed77-daily-waterfall]
   pull_request:
     branches: [main, integration/143-v3-dispatch]
     types: [opened, synchronize, reopened, ready_for_review]
