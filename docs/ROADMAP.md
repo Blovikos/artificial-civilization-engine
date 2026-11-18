@@ -1,6 +1,6 @@
 # Artificial Civilization Engine roadmap
 
-> **QA HOLD — Economist #194 (unmerged):** P1 manager-fee redirect via mutable production start event JSON is mitigated by an order-bound, versioned SQL starter record plus independent fee-writer validation. Unbound historical orders do not receive retrospectively inferred manager fees. Core #178 integration, independent QA and four exact-SHA CI jobs remain mandatory. [Contract](specifications/AUTHORITATIVE_PRODUCTION_STARTER_V1.md).
+> **QA HOLD — Economist #194/#197 (unmerged):** P1 manager-fee redirect via mutable production start event JSON is mitigated by an order-bound, versioned SQL starter record plus independent fee-writer validation. Unbound historical orders do not receive retrospectively inferred manager fees. A typed V1.1 owner recovery must replace Core #195's independent digest-only fallback, preserving the strict duplicate-start check and full rollback for mixed corruption. Core #195 integration, independent QA and four exact-SHA CI jobs remain mandatory. [Contract](specifications/AUTHORITATIVE_PRODUCTION_STARTER_V1.md).
 
 
 **Status reviewed on 2026-11-18** against [main engineering merge 28ec0035](https://github.com/Blovikos/artificial-civilization-engine/commit/28ec0035502bdf6f3376de08659ca25e41d6f99b). Prior issue-by-issue entries are historical checkpoints, not the current merge status.
