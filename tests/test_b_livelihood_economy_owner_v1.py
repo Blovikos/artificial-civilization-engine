@@ -67,6 +67,10 @@ def _paid_opening_flour(tmp_path, *, units=1, price=10):
         org.organization_id, manager.character_id, flour.stack_id,
         units, price, world.simulation_time,
         idempotency_key="b-livelihood-test-offer")
+    # Owner-only completion boundary harness: begin a B buy at the real
+    # listing timestamp and project its end exactly 300 seconds later.
+    # This is NOT Core 12-body clock execution or an integrated witness.
+    world.simulation_time += timedelta(seconds=B_BUY_DURATION_SECONDS)
     owner = EconomyBLivelihoodOwnerV1(store)
     with store._connect() as c:
         c.execute("BEGIN IMMEDIATE")
