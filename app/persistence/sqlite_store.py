@@ -377,6 +377,7 @@ class SQLiteStore:
         timed_harvest=None,
         harvest_request_identity: str | None = None,
         harvest_preconditions=None,
+        v3_preconditions=None,
     ) -> WorldEvent | None:
         """Atomically persist one completed step, including optional work and payroll.
 
@@ -416,6 +417,17 @@ class SQLiteStore:
                 raise ValueError("Accepted timed harvest requires authoritative settlement.")
         elif harvest_preconditions is not None:
             raise ValueError("Harvest CAS preconditions require a harvest request identity.")
+        if world.properties.get("research_v3_core_idle_v1") is True:
+            if (v3_preconditions is None
+                    or set(ids) != set(v3_preconditions.expected_characters)):
+                raise ValueError("V3 steps need full world/population CAS.")
+        elif v3_preconditions is not None:
+            raise ValueError("V3 CAS is not allowed in a legacy world.")
+        if v3_preconditions is not None and harvest_request_identity is not None:
+            if (harvest_preconditions is None
+                    or harvest_preconditions.expected_world_json != v3_preconditions.expected_world_json
+                    or harvest_preconditions.expected_characters != v3_preconditions.expected_characters):
+                raise ValueError("V3 and harvest preconditions differ.")
 
         with self._connect() as connection:
             if harvest_request_identity is not None:
@@ -469,6 +481,48 @@ class SQLiteStore:
                             seconds=duration)
                         or action_result.completed_at != world.simulation_time):
                     raise ValueError("Timed harvest must advance exactly one shared interval.")
+            if v3_preconditions is not None and harvest_request_identity is None:
+                # Non-harvest actions in the strict fixture require the SAME
+                # writer/CAS and day preflight as authoritative extraction.
+                # This protects genuine meal, care and work durations too.
+                from datetime import datetime, timezone, timedelta
+                connection.execute("BEGIN IMMEDIATE")
+                saved = connection.execute(
+                    "SELECT state_json FROM world_snapshots WHERE world_id=?",
+                    (world.world_id,),
+                ).fetchone()
+                if (saved is None
+                        or saved["state_json"] != v3_preconditions.expected_world_json):
+                    raise ValueError("V3 world changed after action preflight.")
+                stored_people = connection.execute(
+                    "SELECT character_id,state_json FROM character_snapshots WHERE world_id=?",
+                    (world.world_id,),
+                ).fetchall()
+                if ({row["character_id"]: row["state_json"] for row in stored_people}
+                        != v3_preconditions.expected_characters):
+                    raise ValueError("V3 population changed after action preflight.")
+                original = WorldState.model_validate_json(saved["state_json"])
+                start = original.simulation_time
+                delta = (world.simulation_time - start).total_seconds()
+                if (original.properties.get("research_v3_core_idle_v1") is not True
+                        or original.tick_duration_seconds != 60
+                        or start.tzinfo is None
+                        or start.utcoffset().total_seconds() != 0
+                        or start.microsecond != 0
+                        or not datetime(2035,1,1,tzinfo=timezone.utc)
+                               <= start < datetime(2035,1,31,tzinfo=timezone.utc)
+                        or not delta.is_integer() or delta <= 0
+                        or world.simulation_tick != original.simulation_tick + 1
+                        or action_result.completed_at != world.simulation_time):
+                    raise ValueError("Invalid authoritative v3 action clock transition.")
+                midnight = datetime.combine(
+                    (start + timedelta(days=1)).date(),
+                    datetime.min.time(), tzinfo=timezone.utc,
+                )
+                if world.simulation_time > min(
+                    midnight, datetime(2035,1,31,tzinfo=timezone.utc)
+                ):
+                    raise ValueError("V3 action crosses next UTC day/cutoff.")
             existing = connection.execute(
                 "SELECT 1 FROM action_results WHERE action_id = ?",
                 (action_result.action_id,),
