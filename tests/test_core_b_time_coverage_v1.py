@@ -29,10 +29,17 @@ def progress(core, world, people, seconds):
 
 
 def test_all_twelve_idle_bodies_real_two_days_and_read_only_restart(tmp_path):
-    data, core, _ = upgraded(tmp_path)
+    data, core, dispatcher = upgraded(tmp_path)
     store, world, people = data[:3]
     start = world.simulation_time
     ages = {p.character_id: p.body.age_days for p in people}
+    # A genuinely paid 100-s shift clears the opening production order;
+    # everyone (including eleven never offered work) ages for that interval.
+    started = dispatcher.invite(world, people, people[1].character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
+    assert started["status"] == "active"
+    progress(core, world, people, 100)
+    # Then 48h with no resident actions or scripted grants.
     progress(core, world, people, 2 * 86400)
     result = certify_b_physical_time_v1(store, world.world_id, required_days=2)
     assert result["contract_version"] == B_TIME_COVERAGE_CONTRACT_V1
@@ -42,10 +49,10 @@ def test_all_twelve_idle_bodies_real_two_days_and_read_only_restart(tmp_path):
     assert set(result["charged_seconds_per_resident"]) == {
         p.character_id for p in people
     }
-    assert set(result["charged_seconds_per_resident"].values()) == {172800}
-    assert result["physical_person_seconds"] == 172800 * 12
+    assert set(result["charged_seconds_per_resident"].values()) == {172900}
+    assert result["physical_person_seconds"] == 172900 * 12
     assert len(result["complete_day_end_checkpoints"]) == 2
-    assert all(p.body.age_days == pytest.approx(ages[p.character_id] + 2)
+    assert all(p.body.age_days == pytest.approx(ages[p.character_id] + 172900 / 86400)
                for p in people)
     with store._connect() as c:
         before = (c.execute("SELECT COUNT(*) FROM core_activity_boundaries_v1").fetchone()[0],
@@ -84,8 +91,12 @@ def test_paid_action_and_uninvited_11_share_exact_same_clock(tmp_path):
     "gap_boundary", "mixed_rc3",
 ])
 def test_corrupted_receipts_or_body_or_day_cannot_certify(tmp_path, attack):
-    data, core, _ = upgraded(tmp_path)
+    data, core, dispatcher = upgraded(tmp_path)
     store, world, people = data[:3]
+    started = dispatcher.invite(world, people, people[1].character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
+    assert started["status"] == "active"
+    progress(core, world, people, 100)
     progress(core, world, people, 86400)
     assert certify_b_physical_time_v1(store, world.world_id, required_days=1)
     with store._connect() as c:
@@ -139,8 +150,12 @@ def test_injected_sql_failure_leaves_previous_proof_and_full_bodies(tmp_path):
     def fail(stage):
         if signal["on"] and stage == "after_body_sql":
             raise RuntimeError("partial SQL before rollback")
-    data, core, _ = upgraded(tmp_path, fault=fail)
+    data, core, dispatcher = upgraded(tmp_path, fault=fail)
     store, world, people = data[:3]
+    started = dispatcher.invite(world, people, people[1].character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
+    assert started["status"] == "active"
+    progress(core, world, people, 100)
     progress(core, world, people, 7200)
     before = certify_b_physical_time_v1(store, world.world_id)
     bodies = [p.model_dump_json() for p in people]
@@ -154,7 +169,7 @@ def test_injected_sql_failure_leaves_previous_proof_and_full_bodies(tmp_path):
     signal["on"] = False
     progress(core, world, people, 3600)
     after = certify_b_physical_time_v1(store, world.world_id)
-    assert set(after["charged_seconds_per_resident"].values()) == {10800}
+    assert set(after["charged_seconds_per_resident"].values()) == {10900}
 
 
 def test_legacy_world_is_not_promoted_by_reading_it(tmp_path):
