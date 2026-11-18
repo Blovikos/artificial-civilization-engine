@@ -240,6 +240,25 @@ class EconomicSlots:
             planned = json.loads(intent["intent_json"]) if intent else {}
             action_id = planned.get("action_id")
             operation = slot["operation"]
+            if operation == "harvest" and intent and not planned.get("manager_quantity", 0):
+                return self._finish(appointment, slot, planned["status"])
+            if operation == "harvest" and intent:
+                with self.store._connect() as c:
+                    consent = c.execute(
+                        """SELECT consent_json FROM v3_economic_worker_consents
+                           WHERE world_id=? AND local_day=? AND phase=? AND ordinal=?""",
+                        (self.world_id, appointment.day, appointment.phase, ordinal),
+                    ).fetchone()
+                if consent and json.loads(consent["consent_json"])["quantity"] == 0:
+                    return self._finish(appointment, slot, "worker_declined")
+            if operation == "work" and intent and planned["status"] != "consented":
+                return self._finish(appointment, slot, planned["status"])
+            if operation == "buy" and intent and planned["offer_id"] is None:
+                return self._finish(appointment, slot, "declined")
+            if operation == "eat" and intent and planned["status"] != "consented":
+                return self._finish(appointment, slot, planned["status"])
+            if operation == "list" and intent and planned["decision"]["action"] == "no_action":
+                return self._finish(appointment, slot, "no_offer")
             if action_id and self.store.get_action_result(action_id):
                 pass  # Recover through the original action and its receipt.
             elif operation == "buy" and self._existing_purchase(appointment, slot):
