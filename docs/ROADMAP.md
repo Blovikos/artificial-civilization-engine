@@ -1,5 +1,8 @@
 # Artificial Civilization Engine roadmap
 
+> **QA HOLD — Economist #194 (unmerged):** P1 manager-fee redirect via mutable production start event JSON is mitigated by an order-bound, versioned SQL starter record plus independent fee-writer validation. Unbound historical orders do not receive retrospectively inferred manager fees. Core #178 integration, independent QA and four exact-SHA CI jobs remain mandatory. [Contract](specifications/AUTHORITATIVE_PRODUCTION_STARTER_V1.md).
+
+
 **Status reviewed on 2026-11-18** against [main engineering merge 28ec0035](https://github.com/Blovikos/artificial-civilization-engine/commit/28ec0035502bdf6f3376de08659ca25e41d6f99b). Prior issue-by-issue entries are historical checkpoints, not the current merge status.
 
 ACE is a persistent simulation of people and their societies. An inhabitant's body, memories, beliefs, goals, emotions, and relationships should shape their choices over time. The developer sets initial conditions and rules. Inhabitants' actions and interactions determine what happens next. The [product charter](PRODUCT_CHARTER.md) describes the full ambition, the [architecture](ARCHITECTURE.md) defines system boundaries, and [PROGRESS.md](../PROGRESS.md) records implementation history.
