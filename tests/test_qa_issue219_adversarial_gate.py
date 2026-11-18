@@ -227,3 +227,71 @@ def test_qa219_atomic_buy_rollback_all_twelve_and_sql_then_real_replay(tmp_path,
         assert c.execute("SELECT COUNT(*) FROM enterprise_purchases").fetchone()[0] == 1
         assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_receipts_v1").fetchone()[0] == 1
         assert c.execute("SELECT SUM(amount_minor) FROM economic_ledger_entries").fetchone()[0] == 0
+
+
+def test_qa219_forged_purchase_json_must_not_launder_unpaid_flour(tmp_path):
+    """A genuine paid transaction cannot be recycled as proof for an invented stack.
+
+    Attack: keep the real sale, two ledger postings and its authentic paid
+    stack unchanged; inject one unpaid personal stack and change only the
+    purchase's JSON received_stack_id. No new payment or sale exists.
+    """
+    from app.domain.enterprise import EnterprisePurchase
+    from app.domain.inventory import ResourceStack
+    from app.simulation.b_livelihood_economy_v1 import (
+        EconomyBLivelihoodOwnerV1, LivelihoodEconomicError,
+    )
+
+    preinstalled, _, _ = sourced_funded_world(tmp_path, capital=100, competition=True)
+    data, core, gateway = upgraded(tmp_path, preinstalled_data=preinstalled)
+    store, world, people = data[:3]
+    worker = people[1]
+    gateway.invite(world, people, worker.character_id,
+                   ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
+    core.advance_to_next_boundary(boundary(world, "qa219-provenance-wage", 1000),
+                                  world, people)
+    started = gateway.invite(world, people, worker.character_id,
+                             ExplicitOfflineLivelihoodFixtureV1(preference=("buy",)))
+    assert started["kind"] == "buy"
+    completed = core.advance_to_next_boundary(
+        boundary(world, "qa219-provenance-buy", 1000), world, people)
+    assert completed["elapsed_seconds"] == 300
+    with store._connect() as c:
+        row = c.execute("SELECT purchase_id,purchase_json FROM enterprise_purchases "
+                        "WHERE world_id=?", (world.world_id,)).fetchone()
+        assert row is not None
+        paid = EnterprisePurchase.model_validate_json(row["purchase_json"])
+        actual_stock = c.execute(
+            "SELECT stack_id FROM resource_stacks WHERE stack_id=?",
+            (paid.received_stack_id,)).fetchone()
+        assert actual_stock is not None
+        fake = ResourceStack(
+            world_id=world.world_id, location_id=worker.body.location_id,
+            resource_type="flour", name="UNPAID QA219 SOURCE", quantity=1,
+            unit="units", owner_character_id=worker.character_id,
+            is_carried=True, created_at=world.simulation_time,
+            updated_at=world.simulation_time)
+        c.execute("""INSERT INTO resource_stacks
+            (stack_id,world_id,location_id,owner_character_id,is_carried,
+             resource_type,quantity,stack_json) VALUES(?,?,?,?,?,?,?,?)""",
+            (fake.stack_id, fake.world_id, fake.location_id,
+             fake.owner_character_id, 1, fake.resource_type, fake.quantity,
+             fake.model_dump_json()))
+        modified = paid.model_copy(update={"received_stack_id": fake.stack_id})
+        c.execute("UPDATE enterprise_purchases SET purchase_json=? WHERE purchase_id=?",
+                  (modified.model_dump_json(), paid.purchase_id))
+        assert c.execute("SELECT COUNT(*) FROM enterprise_purchases").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_receipts_v1").fetchone()[0] == 1
+        assert c.execute("SELECT SUM(amount_minor) FROM economic_ledger_entries").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM resource_stacks WHERE stack_id IN (?,?)",
+                         (fake.stack_id, paid.received_stack_id)).fetchone()[0] == 2
+
+    # The immutable Core purchase receipt still names the *real* paid stack.
+    # Economy must reject the substituted JSON, not authorize fake food from
+    # an unrelated authentic cash payment.
+    with store._connect() as c:
+        c.execute("BEGIN")
+        with pytest.raises(LivelihoodEconomicError):
+            EconomyBLivelihoodOwnerV1(store)._paid_food_source(
+                c, world, worker, fake.stack_id)
+        c.rollback()
