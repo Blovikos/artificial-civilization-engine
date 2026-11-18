@@ -573,6 +573,25 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
         _need(cost is not None and cost["world_id"] == world_id
               and cost["organization_id"] == o.organization_id
               and bool(cost["output_stack_id"]), "Completed output missing production provenance")
+        events = c.execute(
+            "SELECT * FROM world_events WHERE world_id=? AND event_type=? AND occurred_at=?",
+            (world_id, EventType.ORGANIZATION_PRODUCTION_COMPLETED.value,
+             o.completed_at.isoformat())).fetchall()
+        matched = []
+        for event_row in events:
+            event = WorldEvent.model_validate_json(event_row["event_json"])
+            _need(event.event_id == event_row["event_id"]
+                  and event.world_id == world_id
+                  and event.event_type == EventType.ORGANIZATION_PRODUCTION_COMPLETED
+                  and event.occurred_at == o.completed_at,
+                  "Production completion event SQL/JSON mismatch")
+            if event.payload.get("order_id") == o.order_id:
+                matched.append(event)
+        _need(len(matched) == 1
+              and matched[0].payload.get("output_stack_id") == cost["output_stack_id"]
+              and matched[0].payload.get("quantity") == o.recipe.output_quantity
+              and matched[0].payload.get("resource_type") == o.recipe.output_resource_type,
+              "Production output absent or forged completion event")
         count = o.recipe.output_quantity
         day_for(o.completed_at)["completed_production_orders"] += 1
         day_for(o.completed_at)["produced_output_units"] += count
