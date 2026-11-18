@@ -1044,3 +1044,10 @@ Scientific HOLD/NO-RUN and no-merge remain intact.
 ## Core #201 — RC3/B compatibility integration (NOT YET RELEASED)
 
 Import exact RC3 PR #185 `6c2c9410b7907d8a11ddb06a7da0690bab892e0f` on main PR #200 `b8f0fb43cb7714c0158d39a8e79af0b5c22127ba`. Serial RC3 day-evidence and opt-in B activity are mutually exclusive Core SQLite writers, with dual enrollment rejected under BEGIN IMMEDIATE. QA #132 and B #190/#191/#193/#197/#199 remain unmodified; final SHA CI/Lead/QA review required. No RC3 cohort or merge authorized.
+
+
+### Core #206 — RC3/B writer identity hardening (2026-11-18, PR #202 revised candidate; QA HOLD pending)
+
+- QA #204 / independent test-only PR #205 at `b76b39ddb06fbbd11f933102cb4375464acf1c8e` exposed six red trust boundaries against prior integration source `cda2da2ba5953a2713e73689f1a2346e12d76208`; prior CI 4/4 predates these negatives and is not a release pass.
+- New Core candidate retains the original QA file byte-identical and protects B live/replay writer checks, RC3 fail-closed enrollment, read-only export, and public world/character/event writes. An independent durable enrollment obligation is inserted atomically; old explicitly enrolled stores migrate additively via `initialize()` with no fake day history. Non-enrolled legacy v3 and unrelated worlds remain unmodified.
+- Regression additions cover marker loss after restart, SQL fault rollback, explicit migration, B cached replay, cross-world identity and direct writer bypass. Original 12-body CAS, event/receipt provenance, SQLite rollback and Economist/Biology contracts remain authoritative; **4/4 final-SHA Python CI and independent QA #204 are still required**. No Research seed77 rerun or prospective cohort, no paid providers, no main merge. See `docs/specifications/CORE_RC3_B_DAY_EVIDENCE_COMPATIBILITY_V1.md`.
