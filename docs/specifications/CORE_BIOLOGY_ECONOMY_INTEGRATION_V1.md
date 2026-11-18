@@ -105,27 +105,36 @@ based on Core #192 `a6b43670206a5859b32f4ceab5af3ba17452fdd7`.
 This candidate remains **HOLD / NO MERGE** pending fresh integrated CI and QA #189.
 
 **Problem/invariants:** a mutable `world_events.event_json.actor_character_id` is
-not a manager entitlement. Core `_starter` now uses the Economist version-1
+not a manager entitlement. Core `_starter` uses the Economist version-1
 order-starter binding via `load_production_starter_in_transaction` and
-`verify_production_starter_in_transaction` on the already-open Core
-`BEGIN IMMEDIATE` connection. No second writer, generated wage, choice, event,
+`classify_production_starter_in_transaction` on the already-open Core
+`BEGIN IMMEDIATE` connection. The classification invokes strict verification
+and shares all owner event predicates, including duplicate start rejection. No second writer, generated wage, choice, event,
 resource, clock or biology policy is introduced. The worker's real payroll,
 attributed labor, flour output, twelve body carries and same-head loan due
 remain causally independent of an **actor-only tamper** of the start-event JSON.
 
-**Tampered actor:** the strict verifier fails; Core allows the narrow
-work-preserving case only if the SQL event ID/world/type/time still match the
-binding AND restoring precisely the bound actor to the altered JSON reproduces
-the original recorded event digest. Core passes that independent bound starter
-to the owner writer. The writer strictly re-verifies and commits a
-`paid=False, reason=unverified_start_provenance` fee receipt, original manager
-ID and zero fee ledger transfer, alongside the genuine worker wage/output.
-Core does not use the forged JSON actor to identify any beneficiary.
+**Tampered actor:** the strict verifier fails; the *Economist owner*
+classifier (PR #198 @ `82325b9b0aa1fb4add562b2411b1c32e86406d77`)
+accepts only an exact canonical JSON-actor-only alteration whose reconstructed
+original digest and **full original owner start-event predicate** pass, including
+duplicate-start exclusion, SQL/JSON event identity/time/world/order/recipe/
+labor/location and binding/idempotency key. Core does **not** catch or
+reinterpret a `ProductionStarterProvenanceError`. On a genuine actor-only
+attack, Core passes the authoritative bound starter to the owner fee writer:
+the writer independently rejects management entitlement, durably recording
+`paid=False, reason=unverified_start_provenance` for the real starter with no
+fee transfer; independently valid paid work, materials and 12-body time commit.
+The substituted event actor never becomes a beneficiary.
 
 **Other corruption:** invalid order/facility/binding, changed SQL event
-identity, digest-only corruption, other JSON field tamper or duplicate event
-fails the boundary transaction instead of suppressing a world/financial CAS
-error. A missing V1 binding is an unbound historical order, **not** a recovered
+identity, digest-only corruption, other JSON field tamper, duplicate event,
+or **actor-only tamper combined with a duplicate event** raises the owner's
+`ProductionStarterProvenanceError` inside the original shared writer. The
+transaction fails without any partial world clock, twelve physical carries,
+paid work, wage ledger, grain-to-flour conversion, manager receipt, cash
+reservation release or same-head loan default; all remain at the pre-boundary
+SQL snapshot. No Core alternative verifier is permitted. A missing V1 binding is an unbound historical order, **not** a recovered
 manager. The owner writer requires a nonempty manager argument: Core passes an
 explicit `unbound-legacy-order:<order_id>` audit marker (not a character identity).
 Owner writes `unbound_legacy_order` unpaid; there is no retrospective
@@ -146,7 +155,22 @@ reinterpret unknown old orders as eligible.
 attack with a second eligible manager, original manager/worker identity,
 full 12-body time, physical stock conversion, ledger wage, unpaid fee,
 legacy unbound, SQL/binding/digest tamper rollback, paid-fee later tamper,
-fault restart and replay. Independent original QA #190, #191, #193 files
+fault restart and replay. Independent original QA #190, #191, #193 and newly imported #197 files
 remain byte-identical; their results, full pytest matrices on Python
 3.11/3.12 and the independent QA #189 verdict must be checked against the
 new final SHA, not predecessor or owner-only runs. No RC3 cohort.
+
+## Core #195 — QA #197 mixed-provenance closure (2026-11-18)
+
+Signed Economist owner API PR #198 SHA `82325b9b0aa1fb4add562b2411b1c32e86406d77`
+was stacked directly on Core #192 `6142d1172e42f890fb87ce20e5b99ef806a11807`.
+Core imports the owner commits unchanged, replaces its partial digest fallback
+with the owner typed classification, and imports independent QA #197 exact
+blob `7b9eb9f63d92a1fc27312053c2ed045e32f0c68b` without edits. QA #197
+combines actor-only forgery plus duplicate start; the negative checks clock,
+all twelve bodies, actual work/payroll/ledger, stock, fee, financial balances,
+same-head loan status and boundary receipt rollback. Original #190/#191/#193
+are unchanged. Opted-out existing worlds, BIology/Economy laws, payment priority,
+and SQLite schema stay unchanged; no additional migration or second writer.
+Final combined exact-SHA four-job CI, bounded offline engineering smoke and
+independent QA #189 are release gates. Until checked, HOLD / NO MERGE.
