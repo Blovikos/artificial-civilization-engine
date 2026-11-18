@@ -237,8 +237,23 @@ class SQLiteStore:
                 )
             """)
 
+    @staticmethod
+    def _reject_direct_b_write(connection: sqlite3.Connection, world_id: str) -> None:
+        # Once a B world is installed, standalone snapshot/event writes cannot
+        # bypass the exclusive all-12 lifecycle transaction. Initial world
+        # setup is still allowed before explicit installation.
+        if connection.execute("""
+            SELECT 1 FROM sqlite_master WHERE type='table'
+            AND name='core_activity_schema_v1'
+        """).fetchone() is not None and connection.execute(
+            "SELECT 1 FROM core_activity_schema_v1 WHERE world_id=?",
+            (world_id,),
+        ).fetchone() is not None:
+            raise ValueError("B lifecycle world requires atomic Core transaction.")
+
     def save_world(self, world: WorldState) -> None:
         with self._connect() as connection:
+            self._reject_direct_b_write(connection, world.world_id)
             self._upsert_world(connection, world)
 
     @staticmethod
@@ -272,6 +287,13 @@ class SQLiteStore:
 
     def save_character(self, character: CharacterState) -> None:
         with self._connect() as connection:
+            self._reject_direct_b_write(connection, character.world_id)
+            original = connection.execute(
+                "SELECT world_id FROM character_snapshots WHERE character_id=?",
+                (character.character_id,),
+            ).fetchone()
+            if original is not None:
+                self._reject_direct_b_write(connection, original["world_id"])
             self._upsert_character(connection, character)
 
     @staticmethod
@@ -303,6 +325,7 @@ class SQLiteStore:
 
     def append_event(self, event: WorldEvent) -> None:
         with self._connect() as connection:
+            self._reject_direct_b_write(connection, event.world_id)
             self._insert_event(connection, event)
 
     @staticmethod
