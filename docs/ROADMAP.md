@@ -5,6 +5,9 @@
 ACE is a persistent simulation of people and their societies. An inhabitant's body, memories, beliefs, goals, emotions, and relationships should shape their choices over time. The developer sets initial conditions and rules. Inhabitants' actions and interactions determine what happens next. The [product charter](PRODUCT_CHARTER.md) describes the full ambition, the [architecture](ARCHITECTURE.md) defines system boundaries, and [PROGRESS.md](../PROGRESS.md) records implementation history.
 
 
+**Review candidate (Economist #160 / Research RC3, not merged):** five independent pre-treatment U12/P12/U6/P6/P12-R0 fixture prescreen and read-only economic source/payment/food joins are proposed in the separate Economist branch; see [RC3 economic opening and joins](specifications/RC3_ECONOMIC_OPENING_AND_JOINS_V1.md). This does **not** authorize the 80-world cohort or establish Core's 360 historical body samples. Scientific HOLD remains in force.
+
+
 ## Latest accepted milestone — Research v3 engineering dispatcher
 
 **MERGED in main:** Lead PR #146 (main merge `28ec0035`), incorporating

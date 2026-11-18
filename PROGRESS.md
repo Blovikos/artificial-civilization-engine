@@ -4,6 +4,8 @@
 > Last verified against GitHub `main`: **2026-11-18**, engineering v3 merge `28ec0035502bdf6f3376de08659ca25e41d6f99b`. Earlier milestone snapshots below are historical.
 > Repository: https://github.com/Blovikos/artificial-civilization-engine
 
+> **Economist #160 RC3 review candidate (separate branch, not merged):** fail-closed five-arm P/H/R opening comparisons and read-only audited finite-source, wage, purchase and timed-food links are under review. Core #158 still owns immutable day-end 12×30 history; scientific HOLD / NO-RUN remains. See docs/specifications/RC3_ECONOMIC_OPENING_AND_JOINS_V1.md.
+
 ## 1. What this project is
 
 **Artificial Civilization Engine (ACE)** is a long-term research and engineering project for a persistent simulated world populated by autonomous artificial individuals. The objective is not to generate a scripted story or a collection of chatbots: it is to build the mechanisms from which individual lives, relationships, organizations, economies, cultures, institutions, and eventually civilizations can emerge.
