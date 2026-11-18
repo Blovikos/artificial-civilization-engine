@@ -326,10 +326,16 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
                      "B90 opening bodies disagree with original horizon commitment")
         records = c.execute("""SELECT boundary_id,receipt_json FROM
             core_activity_boundaries_v1 WHERE world_id=?""", (world_id,)).fetchall()
-        ordered = sorted(((_obj(r["receipt_json"]), r["boundary_id"]) for r in records),
-                         key=lambda item: item[0].get("start_utc", ""))
+        ordered = sorted(((_obj(r["receipt_json"]), r["boundary_id"],
+                           r["fingerprint"]) for r in c.execute(
+            """SELECT boundary_id,fingerprint,receipt_json FROM
+                core_activity_boundaries_v1 WHERE world_id=?""", (world_id,))),
+            key=lambda item: item[0].get("start_utc", ""))
         v2boundaries = c.execute(f"SELECT * FROM {BOUNDARY_TABLE} WHERE world_id=?",
                                  (world_id,)).fetchall()
+        _require(c.execute("""SELECT COUNT(*) FROM core_activity_physical_receipts_v1
+            WHERE world_id=?""", (world_id,)).fetchone()[0] == 12 * len(ordered),
+                 "Orphaned or duplicated underlying Biology v1 receipts")
         evidence_rows = c.execute(f"SELECT * FROM {RECEIPT_TABLE} WHERE world_id=?",
                                   (world_id,)).fetchall()
         _require(len(v2boundaries) == len(ordered)
@@ -345,12 +351,13 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
         seconds_per_actor = {aid: 0 for aid in sorted(V3_RESIDENTS)}
         day_ends = []
         tick = None
-        for boundary, bid in ordered:
+        for boundary, bid, fingerprint in ordered:
             start, end = _utc(boundary.get("start_utc")), _utc(boundary.get("end_utc"))
             duration = int((end - start).total_seconds())
             midnight = datetime.combine(start.date() + timedelta(days=1),
                                         datetime.min.time(), tzinfo=timezone.utc)
-            _require(start == cursor and start < end <= midnight and end <= horizon
+            _require(boundary.get("fingerprint") == fingerprint
+                     and start == cursor and start < end <= midnight and end <= horizon
                      and duration == boundary.get("elapsed_seconds")
                      and boundary.get("boundary_id") == bid
                      and boundary.get("world_id") == world_id
@@ -365,6 +372,25 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
                      "World state changed outside signed boundary")
             world_before = WorldState.model_validate_json(previous_world)
             world_after = WorldState.model_validate_json(v2boundary["world_after_json"])
+            _require(world_before.world_id == world_id
+                     and world_after.world_id == world_id,
+                     "Foreign world in physical v2 evidence")
+            event = _row(c, """SELECT kind,at_utc,cause_id,event_json FROM
+                core_activity_events_v1 WHERE world_id=? AND event_id=?""",
+                (world_id, boundary.get("event_id")), "Core causal boundary event")
+            event_json = _obj(event["event_json"])
+            details = event_json.get("details", {})
+            _require(event["kind"] == "activity.boundary"
+                     and event["cause_id"] == bid
+                     and event["at_utc"] == end.isoformat()
+                     and event_json.get("event_id") == boundary.get("event_id")
+                     and event_json.get("world_id") == world_id
+                     and event_json.get("cause_id") == bid
+                     and isinstance(details, dict)
+                     and details.get("start") == start.isoformat()
+                     and details.get("end") == end.isoformat()
+                     and details.get("elapsed_seconds") == duration,
+                     "Unauthenticated causal Core boundary event")
             _require(world_before.simulation_time == start
                      and world_after.simulation_time == end
                      and world_after.simulation_tick == boundary["new_tick"],
