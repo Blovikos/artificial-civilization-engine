@@ -11,6 +11,11 @@ import json
 import sqlite3
 
 from app.domain.models import WorldEvent, EventType
+from app.simulation.production_starter import (
+    load_production_starter_in_transaction,
+    verify_production_starter_in_transaction,
+    ProductionStarterProvenanceError,
+)
 from app.domain.labor import WorkRecord
 from app.domain.economy import EconomicTransaction, EconomicLedgerEntry, EconomicAccountType
 from app.domain.organization import (
@@ -179,17 +184,6 @@ def settle_verified_manager_service_in_transaction(
         order_id TEXT PRIMARY KEY, world_id TEXT NOT NULL,
         manager_id TEXT NOT NULL, fee_minor INTEGER NOT NULL,
         outcome_json TEXT NOT NULL)""")
-    prior = c.execute("SELECT * FROM verified_manager_fee_results_v1 WHERE order_id=?",
-                      (order_id,)).fetchone()
-    if prior is not None:
-        receipt=ManagerFeeOutcome(**{
-            **json.loads(prior["outcome_json"]),
-            "occurred_at":datetime.fromisoformat(
-                json.loads(prior["outcome_json"])["occurred_at"])})
-        if (receipt.manager_id != manager_id or receipt.fee_minor != fee_minor
-            or receipt.occurred_at != occurred_at or receipt.world_id != prior["world_id"]):
-            raise ActionReservationError("Manager receipt replay changed terms.")
-        return receipt
     row=c.execute("""SELECT * FROM organization_production_orders
         WHERE order_id=?""",(order_id,)).fetchone()
     if row is None:
@@ -203,24 +197,46 @@ def settle_verified_manager_service_in_transaction(
     if (order.status != OrganizationProductionStatus.COMPLETED or order.completed_at is None
         or order.completed_at > occurred_at):
         raise ActionReservationError("Management fee requires completed physical production.")
+    # V1 binding is minted only at the accepted start; a historical order
+    # cannot obtain a binding by trusting its unprotected event JSON.
+    binding=load_production_starter_in_transaction(
+        c,world_id=order.world_id,order_id=order_id)
+    proven_manager_id=binding.starter_character_id if binding is not None else manager_id
+    reason=None
+    if binding is None:
+        reason="unbound_legacy_order"
+    else:
+        try:
+            verify_production_starter_in_transaction(
+                c,world_id=order.world_id,order_id=order_id)
+        except ProductionStarterProvenanceError:
+            # Retain real starter identity for a durable *unpaid* audit receipt.
+            # Never substitute the event actor (which Core may have supplied).
+            reason="unverified_start_provenance"
+        else:
+            if manager_id != proven_manager_id:
+                raise ActionReservationError("Requested manager is not the accepted production starter.")
+    prior=c.execute("SELECT * FROM verified_manager_fee_results_v1 WHERE order_id=?",
+                    (order_id,)).fetchone()
+    if prior is not None:
+        saved=json.loads(prior["outcome_json"])
+        receipt=ManagerFeeOutcome(**{
+            **saved,"occurred_at":datetime.fromisoformat(saved["occurred_at"])})
+        if (receipt.manager_id != proven_manager_id or receipt.fee_minor != fee_minor
+            or receipt.occurred_at != occurred_at or receipt.world_id != prior["world_id"]
+            or receipt.order_id != order_id
+            or (manager_id != proven_manager_id
+                and reason != "unverified_start_provenance")):
+            raise ActionReservationError("Manager receipt replay changed terms or provenance.")
+        return receipt
     org=OrganizationEngine._org(c,order.organization_id)
     if org.world_id != order.world_id:
         raise ActionReservationError("Manager claim has foreign-world organization.")
-    # An order's actual starter, NOT any founder, must be the beneficiary.
-    starter=False
-    for e in c.execute("""SELECT event_json FROM world_events
-        WHERE world_id=? AND event_type=?""",
-        (order.world_id,EventType.ORGANIZATION_PRODUCTION_STARTED.value)):
-        event=WorldEvent.model_validate_json(e["event_json"])
-        if event.payload.get("order_id")==order_id and event.actor_character_id==manager_id:
-            starter=True
-            break
-    if not starter:
-        raise ActionReservationError("Manager did not personally start this production order.")
-    reason=None
+    # Sender is now the authoritative accepted manager, never mutable event JSON.
+    manager_id=proven_manager_id
     wages=_verified_production_wages(
         c,order,org.treasury_account_id,org.currency)
-    if wages<fee_minor:
+    if reason is None and wages<fee_minor:
         reason="unverified_paid_labor"
     if reason is None:
         try:
