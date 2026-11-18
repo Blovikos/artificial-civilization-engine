@@ -417,6 +417,11 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         # The legacy scenario retains its historical tick and day driver.
         world.tick_duration_seconds = 60
         world.properties[V3_OPT_IN_PROPERTY] = True
+        # Explicitly require a same-writer domain clock for ALL v3 actions.
+        # A bare SimulationEngine cannot bypass economic due events.
+        world.properties["v3_transactional_domain_time_v1"] = (
+            "ace.six_firm_transactional_time.v1"
+        )
         store.save_world(world)
     paired_offer_order = (
         PairedMarketOrder({job.organization_id: job.manager_id for job in jobs})

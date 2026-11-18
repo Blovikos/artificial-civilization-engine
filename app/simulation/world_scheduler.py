@@ -87,6 +87,14 @@ class WorldSimulationScheduler:
             raise ValueError("Quiet interval and action dispatch must share one SQLiteStore.")
         return self.quiet_interval_engine.commit(request, world, characters)
 
+    def run_due_events(self, world: WorldState, characters: list[CharacterState]):
+        """Event-first zero-second recovery, also safe after SQLite restart."""
+        if self.quiet_interval_engine is None:
+            raise ValueError("Opt-in causal event coordinator is not configured.")
+        if self.quiet_interval_engine.engine.store is not self.engine.store:
+            raise ValueError("Due drain and action dispatch must share one SQLiteStore.")
+        return self.quiet_interval_engine.drain_due_at_head(world, characters)
+
     def run_tick(self, world: WorldState, characters: list[CharacterState]) -> WorldTickResult:
         # Existing domain runners commit after the actor step in separate SQLite
         # transactions. Never attach them to opted-in v3; use the Core-owned

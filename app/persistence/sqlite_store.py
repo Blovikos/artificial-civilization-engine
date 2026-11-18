@@ -1,4 +1,5 @@
 """Small SQLite persistence adapter for the first ACE prototype."""
+import json
 import sqlite3
 from pathlib import Path
 
@@ -192,6 +193,32 @@ class SQLiteStore:
                     PRIMARY KEY(world_id, interval_id)
                 )
             """)
+            # Additive event-time receipts: ordinary actions and zero-second
+            # head drains retain provenance without altering old snapshots.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_action_time_settlements_v1 (
+                    action_id TEXT PRIMARY KEY,
+                    world_id TEXT NOT NULL,
+                    start_utc TEXT NOT NULL,
+                    end_utc TEXT NOT NULL,
+                    duration_seconds INTEGER NOT NULL CHECK(duration_seconds > 0),
+                    domain_receipts_json TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_world_due_drains_v1 (
+                    world_id TEXT NOT NULL,
+                    head_utc TEXT NOT NULL,
+                    receipt_json TEXT NOT NULL,
+                    PRIMARY KEY(world_id, head_utc)
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_v3_economic_action_identities_v1 (
+                    action_id TEXT PRIMARY KEY,
+                    request_fingerprint TEXT NOT NULL
+                )
+            """)
             # Additive v1 ledger, compatible with pre-existing snapshot schemas.
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS timed_harvest_requests_v1 (
@@ -337,6 +364,14 @@ class SQLiteStore:
             return None
         return ActionResult.model_validate_json(row["result_json"])
 
+    def get_v3_economic_action_identity(self, action_id: str) -> str | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT request_fingerprint FROM core_v3_economic_action_identities_v1 "
+                "WHERE action_id=?", (action_id,),
+            ).fetchone()
+            return row["request_fingerprint"] if row is not None else None
+
     def get_timed_harvest_attempt_identity(self, action_id: str) -> str | None:
         with self._connect() as connection:
             if connection.execute("""
@@ -378,6 +413,8 @@ class SQLiteStore:
         harvest_request_identity: str | None = None,
         harvest_preconditions=None,
         v3_preconditions=None,
+        v3_domain_time=None,
+        v3_action_identity: str | None = None,
     ) -> WorldEvent | None:
         """Atomically persist one completed step, including optional work and payroll.
 
@@ -523,6 +560,39 @@ class SQLiteStore:
                     midnight, datetime(2035,1,31,tzinfo=timezone.utc)
                 ):
                     raise ValueError("V3 action crosses next UTC day/cutoff.")
+            # All opted-in actions (including malformed/rejected harvests)
+            # consult the exact same domain due queue under the CAS writer.
+            # Do not trust a caller-side preflight or a quiet authorization.
+            v3_domain_hook = None
+            if v3_preconditions is not None:
+                from app.simulation.causal_time import (
+                    V3_ECONOMIC_TIME_PROPERTY, WorldIntervalBlocked, _utc_second,
+                )
+                required_domain = original.properties.get(V3_ECONOMIC_TIME_PROPERTY)
+                if required_domain is not None:
+                    if (not isinstance(required_domain, str) or not required_domain
+                            or v3_domain_time is None
+                            or getattr(v3_domain_time, "contract_version", None) != required_domain
+                            or getattr(v3_domain_time, "world_id", None) != world.world_id
+                            or getattr(getattr(v3_domain_time, "store", None),
+                                       "database_path", None) != self.database_path):
+                        raise WorldIntervalBlocked("V3 economic action requires the exact same-store clock adapter.")
+                    due = v3_domain_time.next_due_at(connection, original)
+                    if due is not None and (
+                            not _utc_second(due) or due <= original.simulation_time):
+                        raise WorldIntervalBlocked("Pending economic event must be drained at head before action.")
+                    if due is not None and world.simulation_time > due:
+                        raise WorldIntervalBlocked("V3 action crosses the next economic due event.")
+                    v3_domain_hook = v3_domain_time
+                elif v3_domain_time is not None:
+                    raise WorldIntervalBlocked("Unregistered economic clock adapter on a v3 world.")
+            if v3_domain_hook is not None:
+                if (not isinstance(v3_action_identity, str)
+                        or len(v3_action_identity) != 64
+                        or any(c not in "0123456789abcdef" for c in v3_action_identity)):
+                    raise ValueError("V3 economic action requires immutable proposal fingerprint.")
+            elif v3_action_identity is not None:
+                raise ValueError("V3 proposal fingerprint requires registered economic clock.")
             existing = connection.execute(
                 "SELECT 1 FROM action_results WHERE action_id = ?",
                 (action_result.action_id,),
@@ -715,6 +785,37 @@ class SQLiteStore:
                                        WHERE stack_id = ?""",
                                     (stack.location_id, stack.model_dump_json(), stack.stack_id),
                                 )
+            if v3_domain_hook is not None:
+                # End clock was staged above. The action's own validated
+                # material/payroll/food writes precede deterministic domain
+                # settlement at an exact tie; nothing can cross a due event.
+                # Every action interval advances ongoing production progress.
+                start_utc = original.simulation_time
+                duration_seconds = int((world.simulation_time - start_utc).total_seconds())
+                receipts = v3_domain_hook.settle_elapsed(
+                    connection, original, world.simulation_time,
+                    duration_seconds, f"action:{action_result.action_id}",
+                )
+                if (not isinstance(receipts, tuple)
+                        or any(not isinstance(item, str) or not item for item in receipts)):
+                    raise WorldIntervalBlocked("Invalid economic action time receipts.")
+                remaining_due = v3_domain_hook.next_due_at(connection, world)
+                if remaining_due is not None and remaining_due <= world.simulation_time:
+                    raise WorldIntervalBlocked("Action left a due event unprocessed at its head.")
+                connection.execute("""
+                    INSERT INTO core_action_time_settlements_v1(
+                        action_id,world_id,start_utc,end_utc,duration_seconds,domain_receipts_json
+                    ) VALUES(?,?,?,?,?,?)
+                """, (
+                    action_result.action_id, world.world_id,
+                    start_utc.isoformat(), world.simulation_time.isoformat(),
+                    duration_seconds, json.dumps(receipts),
+                ))
+                connection.execute("""
+                    INSERT INTO core_v3_economic_action_identities_v1(
+                        action_id,request_fingerprint
+                    ) VALUES(?,?)
+                """, (action_result.action_id, v3_action_identity))
             for event in events:
                 self._insert_event(connection, event)
             if scheduler_next_character_id is not None:

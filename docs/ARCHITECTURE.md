@@ -409,3 +409,18 @@ Lead approved a bounded ordinary *non-action* interval (maximum 3600s) for a ful
 
 ### Opt-in v3 economic time hook (#141)
 `app/simulation/six_firm_transactional_time.py` implements Core `TransactionalWorldTimeHooks` for the six-firm `renewable_trial(transactional_world_time_setup=True)` fixture. Core stages its end-world snapshot **inside** the same writer before domain settlement so existing validated services can read its virtual clock; any error rolls back all world/body/stock/ledger/events. No other clock, automatic labor, or legacy post-commit scheduler is enabled for this opt-in path. See the [economic time contract](specifications/SIX_FIRM_TRANSACTIONAL_ECONOMIC_TIME_V1.md).
+
+
+## Core #144 — event boundaries on transactional v3 actions
+
+A six-firm v3 snapshot explicitly names its versioned domain-time adapter.
+`SimulationEngine` accepts the same-writer adapter through DI; `SQLiteStore`
+checks its world/DB/version under full-population `BEGIN IMMEDIATE` CAS and
+refuses due-at-head or crossing actions. At an exact action/delivery tie, action
+effects and deterministic economic settlement share one transaction and a
+per-action receipt. All committed actions advance the economic adapter's
+elapsed-time progress. `WorldSimulationScheduler.run_due_events` drains an
+already-due exact-head event with no new world seconds or body effects, including
+after SQLite reopen. A past-head event is a blocked historical inconsistency,
+not permission to backdate. Quiet intervals still require trusted prospective
+attestation; see `SIX_FIRM_TRANSACTIONAL_ECONOMIC_TIME_V1.md`.

@@ -19,3 +19,59 @@ The adapter fails closed for unknown or omitted active services, missing trusted
 ## Limits
 
 This is integration evidence, not a claimed 30-day completed six-firm v3 run. Clock-active services must be explicitly inventoried when new domains are installed. A time action following a quiet interval still needs Core action preflight; no post-commit economic scheduler is permitted in opt-in mode. The historical non-v3 scheduling path is preserved. Research, Biology, Core and QA approvals remain independent gates.
+
+
+## Core #144: event-first action boundary and recoverable due-at-head (amendment)
+
+**Input baseline:** #142 at `8248f9b6fe29c4a810adecd074129511f511166b`.
+The old `CoreWorldIntervalEngine` bounded quiet intervals only. Source-level and
+real Python 3.12 Actions regression on `ecbf03d` demonstrated sixteen committed
+60-second denials advancing to virtual 00:16:00 while a 00:15:00 shipment
+remained in transit (1 failed, 110 passed; run 44234100798).
+
+For the six-firm fixture the persisted world now opts into
+`v3_transactional_domain_time_v1 = ace.six_firm_transactional_time.v1`.
+Every `SimulationEngine.step`, including rejected/malformed harvest and direct
+work/meal/care/movement/exercise, must be supplied that exact Core-validated
+same-connection hook. Absence, different world/DB, or different contract
+version fails closed under `BEGIN IMMEDIATE`. Other v3 fixtures without this
+explicit economic marker retain their existing non-economic contract.
+
+After **full persisted world + twelve resident CAS** and independent duplicate
+action check, Core queries the Economist next-due queue under that writer.
+`due <= start` blocks the new action until event-first head recovery.
+`start < due < action_end` blocks the entire requested action (no shortened
+duration, no earned seconds, no material, no new receipt). `due == action_end`
+is allowed: Core stages the final world clock, applies the action's validated
+material/accounting effects, and invokes Economist `settle_elapsed` on the
+*same* SQLite connection; domain order remains production → shipping →
+freight → loans → renewable. All actions settle elapsed economic progress,
+even when there is no immediate due event. A remaining due at end aborts.
+The new `core_action_time_settlements_v1` action-ID ledger records interval
+start/end/duration and ordered domain event IDs in the same transaction.
+Action result replay cannot trigger a second settlement.
+
+`WorldSimulationScheduler.run_due_events` exposes Core
+`drain_due_at_head`: after persisted CAS it invokes the same Economist
+adapter with **zero elapsed seconds** only when `next_due == head`, stores a
+`core_world_due_drains_v1` receipt, and changes no tick, world time or body.
+It does not require an action-free/quiet attestation: a due event is an
+obligation. SQLite restart and identical repeated drain return the durable
+receipt. An event strictly *past* head is not backdated; incompatible
+historical overrun is BLOCKED until explicitly repaired/audited. A new due at
+an already recorded head is blocked rather than silently double-settled.
+
+Schema migration is additive (`initialize()` uses CREATE TABLE IF NOT EXISTS)
+with no rewrite of legacy snapshots, harvest ledgers or existing action results.
+The old default scheduler, quiet attestation boundary and Research prospective
+dispatch remain unchanged; **this does not authorize a cohort run**. New
+economic-event services require Economist agreement and a new reviewed adapter
+version. No pretend production, salaries, sleep, food or actor decisions are
+introduced.
+
+Action replay safety: `core_v3_economic_action_identities_v1` stores a
+SHA-256 of the canonical actor/world/action-type/typed-parameters envelope,
+excluding provider rationale and request wall time. Identical ID/payload
+returns the same durable action result; a changed payload fails closed before
+any extra clock, body or domain effect. A missing identity on an economic
+opt-in replay is not assumed to be a match.

@@ -134,29 +134,34 @@ class SixFirmTransactionalWorldTime(TransactionalWorldTimeHooks):
         # only a verified employee contribution can move or finish their output.
         return sorted(due, key=lambda e: (e[0], e[1], e[2]))
 
-    def require_quiet(self, connection, world) -> None:
+    def _require_covered_world(self, connection, world) -> None:
+        # Shared event-queue validation is NOT a quiet-attestation check:
+        # committed actions and zero-second head drains must use this queue.
         if world.world_id != self.world_id:
             raise WorldIntervalBlocked("Foreign world supplied to economic time hook.")
-        if self.store.database_path is None or not self.quiet_authorized():
-            raise WorldIntervalBlocked("No verified action-free interval authorization.")
-        # Legacy buyer-needs accounting would duplicate Core's all-12 metabolism.
+        if self.store.database_path is None:
+            raise WorldIntervalBlocked("No same-store economic time connection.")
         if self._exists(connection, "household_daily_needs") and connection.execute(
             "SELECT 1 FROM household_daily_needs WHERE world_id=? LIMIT 1",
             (world.world_id,),
         ).fetchone():
             raise WorldIntervalBlocked("Legacy household daily-needs writer is active.")
-        # If an event is already due, process it before proposing more elapsed time.
+
+    def require_quiet(self, connection, world) -> None:
+        self._require_covered_world(connection, world)
+        if not self.quiet_authorized():
+            raise WorldIntervalBlocked("No verified action-free interval authorization.")
         if any(t <= world.simulation_time for t, _, _ in self._due(connection, world)):
             raise WorldIntervalBlocked("Pending economic event must be dispatched first.")
 
     def next_due_at(self, connection, world) -> datetime | None:
-        self.require_quiet(connection, world)
+        self._require_covered_world(connection, world)
         due = self._due(connection, world)
         return due[0][0] if due else None
 
     def settle_elapsed(self, connection, world, end_utc, seconds, interval_id) -> tuple[str, ...]:
         if (world.world_id != self.world_id
-                or type(seconds) is not int or seconds <= 0
+                or type(seconds) is not int or seconds < 0
                 or end_utc != world.simulation_time + timedelta(seconds=seconds)):
             raise WorldIntervalBlocked("Economic time settlement is not the authorized interval.")
         # Core staged the end clock in this same SQLite writer; never open another.
@@ -167,7 +172,7 @@ class SixFirmTransactionalWorldTime(TransactionalWorldTimeHooks):
             "SELECT COALESCE(MAX(rowid),0) AS n FROM world_events WHERE world_id=?",
             (self.world_id,),
         ).fetchone()["n"]
-        if self._exists(connection, "production_orders") and connection.execute(
+        if seconds > 0 and self._exists(connection, "production_orders") and connection.execute(
             "SELECT 1 FROM production_orders WHERE world_id=? AND status='active' LIMIT 1",
             (self.world_id,),
         ).fetchone():

@@ -21,6 +21,7 @@ V3_END_UTC = datetime(2035, 1, 31, tzinfo=timezone.utc)
 V3_MAX_INTERVAL_SECONDS = 3600
 V3_RESIDENTS = frozenset(f"resident-{i:03d}" for i in range(12))
 V3_OPT_IN_PROPERTY = "research_v3_core_idle_v1"
+V3_ECONOMIC_TIME_PROPERTY = "v3_transactional_domain_time_v1"
 
 
 class WorldIntervalBlocked(ValueError):
@@ -94,6 +95,25 @@ class CoreWorldIntervalReceiptV1:
         return cls(**data)
 
 
+@dataclass(frozen=True)
+class CoreWorldDueDrainReceiptV1:
+    """Zero elapsed seconds, no population mutation or invented action."""
+    world_id: str
+    head_utc: str
+    tick: int
+    domain_receipt_ids: tuple[str, ...]
+    version: int = 1
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
+
+    @classmethod
+    def from_json(cls, encoded: str) -> CoreWorldDueDrainReceiptV1:
+        data = json.loads(encoded)
+        data["domain_receipt_ids"] = tuple(data["domain_receipt_ids"])
+        return cls(**data)
+
+
 def _body_hash(people: list[CharacterState]) -> str:
     bodies = [(person.character_id, person.body.model_dump(mode="json"))
               for person in sorted(people, key=lambda person: person.character_id)]
@@ -120,6 +140,80 @@ class CoreWorldIntervalEngine:
                 raise WorldIntervalBlocked(f"Missing mandatory domain clock hook: {method}")
         self.engine = engine
         self.domain_time = domain_time
+
+    def drain_due_at_head(
+        self, world: WorldState, characters: list[CharacterState],
+    ) -> CoreWorldDueDrainReceiptV1 | None:
+        """Recover an already-due event, including after restart, without time.
+
+        Domain SQL and the receipt share one BEGIN IMMEDIATE. No quiet
+        attestation is needed: delivery is an obligation, not a resident choice.
+        A past-due event is not backdated onto an illegally advanced clock.
+        """
+        if (len(characters) != 12
+                or {p.character_id for p in characters} != V3_RESIDENTS
+                or any(p.world_id != world.world_id for p in characters)):
+            raise WorldIntervalBlocked("Due drain requires all 12 unique residents.")
+        store = self.engine.store
+        with store._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            saved = connection.execute(
+                "SELECT state_json FROM world_snapshots WHERE world_id=?",
+                (world.world_id,),
+            ).fetchone()
+            if saved is None or saved["state_json"] != world.model_dump_json():
+                raise WorldIntervalBlocked("Stale world at due drain.")
+            original = WorldState.model_validate_json(saved["state_json"])
+            if (original.properties.get(V3_OPT_IN_PROPERTY) is not True
+                    or original.properties.get(V3_ECONOMIC_TIME_PROPERTY)
+                       != self.domain_time.contract_version
+                    or original.tick_duration_seconds != 60
+                    or not _utc_second(original.simulation_time)
+                    or not V3_START_UTC <= original.simulation_time < V3_END_UTC):
+                raise WorldIntervalBlocked("Due drain requires opted-in v3 economic time.")
+            rows = connection.execute(
+                "SELECT character_id,state_json FROM character_snapshots WHERE world_id=?",
+                (world.world_id,),
+            ).fetchall()
+            expected = {p.character_id: p.model_dump_json() for p in characters}
+            if {r["character_id"]: r["state_json"] for r in rows} != expected:
+                raise WorldIntervalBlocked("Stale or incomplete population at due drain.")
+            due = self.domain_time.next_due_at(connection, original)
+            cached = connection.execute(
+                "SELECT receipt_json FROM core_world_due_drains_v1 WHERE world_id=? AND head_utc=?",
+                (world.world_id, original.simulation_time.isoformat()),
+            ).fetchone()
+            if due is None:
+                return (CoreWorldDueDrainReceiptV1.from_json(cached["receipt_json"])
+                        if cached is not None else None)
+            if not _utc_second(due) or due < original.simulation_time:
+                raise WorldIntervalBlocked("Overdue past-head economic event cannot be backdated.")
+            if due > original.simulation_time:
+                return (CoreWorldDueDrainReceiptV1.from_json(cached["receipt_json"])
+                        if cached is not None else None)
+            if cached is not None:
+                raise WorldIntervalBlocked("New due event at already-drained head.")
+            receipts = self.domain_time.settle_elapsed(
+                connection, original, original.simulation_time, 0,
+                f"head:{original.simulation_time.isoformat()}",
+            )
+            if (not isinstance(receipts, tuple)
+                    or any(not isinstance(x, str) or not x for x in receipts)):
+                raise WorldIntervalBlocked("Invalid domain head-drain receipts.")
+            remaining = self.domain_time.next_due_at(connection, original)
+            if remaining is not None and remaining <= original.simulation_time:
+                raise WorldIntervalBlocked("Head drain left an unprocessed due event.")
+            receipt = CoreWorldDueDrainReceiptV1(
+                world_id=world.world_id,
+                head_utc=original.simulation_time.isoformat(),
+                tick=original.simulation_tick,
+                domain_receipt_ids=receipts,
+            )
+            connection.execute(
+                "INSERT INTO core_world_due_drains_v1(world_id,head_utc,receipt_json) VALUES(?,?,?)",
+                (world.world_id, receipt.head_utc, receipt.to_json()),
+            )
+        return receipt
 
     def commit(self, request: CoreWorldIntervalRequestV1, world: WorldState,
                characters: list[CharacterState]) -> CoreWorldIntervalReceiptV1:
