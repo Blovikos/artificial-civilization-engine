@@ -386,6 +386,116 @@ class ResidentActivityLifecycleV1:
     def _check_id(value: str) -> bool:
         return isinstance(value, str) and 0 < len(value) <= 200
 
+    @staticmethod
+    def _write_livelihood_decision(c, decision, action_id, status):
+        if c.execute("""SELECT 1 FROM core_activity_livelihood_decisions_v1
+            WHERE world_id=? AND actor_id=? AND head_utc=?""",
+            (decision.world_id,decision.actor_id,
+             decision.observed_head_utc)).fetchone() is not None:
+            previous = c.execute("""SELECT * FROM core_activity_livelihood_decisions_v1
+                WHERE world_id=? AND actor_id=? AND head_utc=?""",
+                (decision.world_id,decision.actor_id,
+                 decision.observed_head_utc)).fetchone()
+            if (previous["decision_id"] != decision.decision_id
+                    or previous["decision_digest"] != _fingerprint(asdict(decision))
+                    or previous["action_id"] != action_id
+                    or previous["status"] != status):
+                raise ActivityBlocked("A resident already made a different same-head decision.")
+            return
+        c.execute("""INSERT INTO core_activity_livelihood_decisions_v1
+            (decision_id,world_id,actor_id,head_utc,expected_tick,
+             observation_id,opportunity_id,origin,choice,
+             action_id,status,reason_code,decision_digest)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (decision.decision_id,decision.world_id,decision.actor_id,
+             decision.observed_head_utc,decision.expected_world_tick,
+             decision.observation_id,decision.opportunity_id,
+             decision.origin,decision.choice,action_id,status,
+             decision.reason_code,_fingerprint(asdict(decision))))
+
+    def _validate_livelihood_proposal(self, c, world, actor, req, decision):
+        from app.simulation.resident_livelihood_dispatcher_v1 import (
+            build_actor_observation_v1, validate_decision,
+        )
+        view = build_actor_observation_v1(c, world, actor)
+        selected = validate_decision(decision, view)
+        if selected is None or view.occupied:
+            raise ActivityBlocked("No affirmative, unoccupied local B consent.")
+        expected_action_id = "b:" + decision.decision_id.removeprefix("decision:")
+        if (req.action_id != expected_action_id
+                or req.actor_id != view.actor_id
+                or req.world_id != view.world_id
+                or req.started_at.isoformat() != view.head_utc
+                or req.kind != selected.kind
+                or req.duration_seconds != selected.duration_seconds):
+            raise ActivityBlocked("B proposal changed accepted opportunity or signed clock.")
+        if selected.kind in ("harvest","buy","eat"):
+            if (req.livelihood != selected.terms or req.paid_work is not None
+                    or req.claims):
+                raise ActivityBlocked("Economic B source no longer matches actor-visible intent.")
+        elif selected.kind == "work":
+            if (req.livelihood is not None or req.claims
+                    or req.paid_work != PaidWorkTermsV1(
+                        selected.terms.contract_id,selected.handle)):
+                raise ActivityBlocked("Work proposal changed own signed employment.")
+        elif selected.kind == "sleep":
+            if (req.livelihood is not None or req.paid_work is not None
+                    or req.claims != (ResourceClaimV1("bed:"+selected.handle,1),)):
+                raise ActivityBlocked("Sleep proposal changed actual local bed.")
+        elif selected.kind == "drink":
+            if (req.livelihood is not None or req.paid_work is not None
+                    or len(req.claims) != 1
+                    or req.claims[0].resource_key != "water:"+selected.handle):
+                raise ActivityBlocked("Drink proposal changed actual local source.")
+            from app.simulation.finite_drink_v1 import (
+                FiniteDrinkRequestV1, authorize_drink,
+            )
+            expected = authorize_drink(
+                world,actor,FiniteDrinkRequestV1(
+                    world_id=world.world_id,actor_id=actor.character_id,
+                    action_id=req.action_id,source_object_id=selected.handle),
+                self._reservations(c,world),self._grants(c,world))
+            if req.claims[0].units != expected.volume_ml:
+                raise ActivityBlocked("Drink proposal changed Biology-owned volume.")
+        else:
+            raise ActivityBlocked("Unapproved local kind.")
+
+    def record_livelihood_decision(self, decision, world, people, *, blocked=False):
+        """Persist voluntary refusal/defer or a benign denied invitation, no clock.
+
+        Never store a provider trace or other residents' private context.
+        """
+        from app.simulation.resident_livelihood_dispatcher_v1 import (
+            ResidentVoluntaryDecisionV1, build_actor_observation_v1,
+            validate_decision,
+        )
+        if (self.fixture_mode
+                or type(decision) is not ResidentVoluntaryDecisionV1
+                or self.completion.contract_version != "core.biology_livelihood_completion.v1"):
+            raise ActivityBlocked("No production B private-decision writer.")
+        self._gate(world)
+        with self.store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            residents = self._cas(c,world,people)
+            actor = residents.get(decision.actor_id)
+            if actor is None:
+                raise ActivityBlocked("Unknown private decision actor.")
+            view = build_actor_observation_v1(c,world,actor)
+            selected = validate_decision(decision,view)
+            if blocked:
+                if selected is None:
+                    raise ActivityBlocked("Only a genuinely offered action can be blocked.")
+                status = "blocked"
+            else:
+                if selected is not None:
+                    raise ActivityBlocked("Proposed action must use Core start, not refusal.")
+                status = decision.choice.lower()
+            self._write_livelihood_decision(c,decision,None,status)
+            receipt={"world_id":world.world_id,"actor_id":actor.character_id,
+                     "decision_id":decision.decision_id,
+                     "status":status,"elapsed_seconds":0}
+        return receipt
+
     def start(self, req: ActivityStartV1, world: WorldState,
               people: list[CharacterState], *,
               decision=None) -> dict:
