@@ -105,7 +105,7 @@ def test_harvest_receipts_one_payment_and_600_seconds_after_reopen(tmp_path, fee
     )
     restored = restarted_fixture.dispatcher()
     restored.economic.harvest_policy.provider = RejectUnexpectedDecision()
-    same = restored.economic.run(restored_fixture.world, ap, token)
+    same = restored.economic.run(restarted_fixture.world, ap, token)
     assert same == result
     assert _snapshot(restarted_fixture) == after
 
