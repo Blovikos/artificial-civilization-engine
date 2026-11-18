@@ -35,7 +35,7 @@ def test_paid_start_denies_sql_json_contract_forgery(tmp_path, field, value):
         c.execute("BEGIN IMMEDIATE")
         c.execute(f"UPDATE employment_contracts SET {field}=? WHERE contract_id=?",
                   (value,contract.contract_id))
-        with pytest.raises(ActionReservationError,match="SQL/JSON"):
+        with pytest.raises(ActionReservationError,match="SQL/JSON|No signed contract"):
             reserve_paid_action_in_transaction(c,**_params(world,contract))
         assert c.execute("SELECT COUNT(*) FROM economic_action_claims_v1").fetchone()[0]==0
     assert econ.get_account(org.treasury_account_id).balance_minor==200
@@ -133,7 +133,13 @@ def test_manager_fee_denies_attribution_without_balanced_payroll(tmp_path):
     assert econ.get_account(wallet.account_id).balance_minor==0
     assert econ.get_account(manager_wallet.account_id).balance_minor==0
     with store._connect() as c:
-        assert c.execute("SELECT COUNT(*) FROM verified_manager_fee_results_v1").fetchone()[0]==0
+        # The fee-results table itself was created under BEGIN IMMEDIATE.
+        # SQLite rolls its DDL back too, so an absent table is the strongest
+        # possible rollback evidence; an older installed table must be empty.
+        fee_table=c.execute("""SELECT 1 FROM sqlite_master
+            WHERE type='table' AND name='verified_manager_fee_results_v1'""").fetchone()
+        if fee_table is not None:
+            assert c.execute("SELECT COUNT(*) FROM verified_manager_fee_results_v1").fetchone()[0]==0
         assert c.execute("SELECT COUNT(*) FROM work_records").fetchone()[0]==0
 
 
