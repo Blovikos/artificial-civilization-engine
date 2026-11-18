@@ -243,3 +243,64 @@ class BiologyActivityCompletionV1:
             if len(matches) != 1:
                 raise ValueError("Cannot cancel unknown drink claim")
             cancel_drink(matches[0], active)
+
+
+class BiologyResourcesV1:
+    """Source-backed sleep capacity; no fictional beds or claim for bare sleep."""
+
+    contract_version = "core.biology_resources.v1"
+
+    def authorize(self, c: sqlite3.Connection, world: WorldState,
+                  actor: CharacterState, kind: str, claims) -> None:
+        if actor.world_id != world.world_id or actor.body.location_id not in world.locations:
+            raise ValueError("Actor absent from lawful physical location")
+        if kind == "drink":
+            raise ValueError("Drink access must use finite Biology reservation")
+        if kind != "sleep":
+            raise ValueError("No economic activity authorized by Biology resources")
+        for claim in claims:
+            self._bed(world, actor, claim.resource_key)
+            if claim.units != 1:
+                raise ValueError("One sleeper must occupy exactly one bed slot")
+
+    @staticmethod
+    def _bed(world: WorldState, actor: CharacterState, key: str):
+        if not key.startswith("bed:") or not key[4:]:
+            raise ValueError("Unknown sleep resource")
+        source = world.objects.get(key[4:])
+        if source is None or source.location_id != actor.body.location_id:
+            raise ValueError("Bed not present at actor location")
+        if source.properties.get("sleep_asset_type") != "bed":
+            raise ValueError("Claimed resource is not a verified bed")
+        if (source.owner_character_id != actor.character_id and not (
+                source.owner_character_id is None
+                and source.properties.get("sleep_access_policy") == "public")):
+            raise ValueError("Owned bed requires lawful access")
+        capacity = source.properties.get("sleep_capacity_slots")
+        if type(capacity) is not int or not 1 <= capacity <= 100:
+            raise ValueError("No trusted bed slot capacity")
+        return capacity
+
+    def capacity(self, c: sqlite3.Connection, world: WorldState,
+                 actor: CharacterState, resource_key: str) -> int:
+        return self._bed(world, actor, resource_key)
+
+
+class BiologyNoDueV1:
+    """ONLY isolated, finance-free opt-in physical worlds, not an economic runner."""
+
+    contract_version = "core.biology_no_due.v1"
+
+    def next_due_at(self, c: sqlite3.Connection, world: WorldState):
+        return None
+
+    def next_opportunity_at(self, c: sqlite3.Connection, world: WorldState):
+        return None
+
+    def settle_progress(self, c: sqlite3.Connection, world: WorldState,
+                        end_utc: datetime, seconds: int, boundary_id: str):
+        return ()
+
+    def settle_due(self, c: sqlite3.Connection, world: WorldState,
+                   end_utc: datetime, boundary_id: str):
+        return ()
