@@ -88,11 +88,14 @@ def test_actor_only_recovery_cannot_mask_duplicate_production_start_event(tmp_pa
                 "WHERE order_id=?", (order.order_id,)).fetchone()
             work_count = c.execute("SELECT COUNT(*) FROM work_records "
                                    "WHERE idempotency_key='real-work'").fetchone()[0]
+            paid_row = c.execute(
+                "SELECT receipt_json FROM core_activity_paid_receipts_v1 "
+                "WHERE action_id='real-work'").fetchone()
+            paid = json.loads(paid_row[0]) if paid_row else None
             ledger_legs = c.execute(
-                "SELECT COUNT(*) FROM economic_ledger_entries e "
-                "JOIN economic_transactions t USING(transaction_id) "
-                "WHERE t.kind='wage_payment' AND t.world_id=?",
-                (world.world_id,)).fetchone()[0]
+                "SELECT COUNT(*) FROM economic_ledger_entries "
+                "WHERE transaction_id=?",
+                (paid["transaction_id"],)).fetchone()[0] if paid else 0
         pytest.fail(
             "P1 mixed-provenance recovery committed despite duplicate start: "
             f"clock_delta={(after.simulation_time-before.simulation_time).total_seconds()}s; "
