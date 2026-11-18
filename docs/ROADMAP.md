@@ -206,3 +206,10 @@ CI matrices before an experimental go decision. Details in
 
 
 - Economist #141 / PR #142: opt-in six-firm Core #139 event-time integration candidate stacked with #140 deterministic offers. Atomic 900-second economic boundary, replay/rollback and H6/H12 tests; pending final four Python CI jobs, Core/Research review and independent QA. Not a certified 30-day v3 run.
+
+
+- [ ] **Core #144 / Lead #143 integration gate:** consume versioned same-writer
+  six-firm action-boundary receipts and zero-time due-at-head drains before
+  research v3 voluntary opportunities. Independently verify Biology all-12
+  midnight and QA replay/fault evidence; prospective quiet authorization and
+  appointments remain Lead-owned. No 80-world cohort before sign-off.

@@ -1065,9 +1065,12 @@ class SimulationEngine:
         employment_engine=None,
         shift_engine=None,
         timed_harvest_authority: TimedHarvestAuthority | None = None,
+        v3_domain_time=None,
     ):
         self.store = store
         self.timed_harvest_authority = timed_harvest_authority
+        # Explicit same-writer economic clock dependency for opted-in worlds.
+        self.v3_domain_time = v3_domain_time
         self.perception = perception or PerceptionEngine()
         self.decision_policy = decision_policy or SimpleDecisionPolicy()
         self.executor = executor or ActionExecutor()
@@ -1612,6 +1615,7 @@ class SimulationEngine:
         harvest_commit_kwargs = {}
         if v3_preconditions is not None:
             harvest_commit_kwargs["v3_preconditions"] = v3_preconditions
+            harvest_commit_kwargs["v3_domain_time"] = self.v3_domain_time
         if selected_proposal.action_type == "harvest_renewable":
             harvest_commit_kwargs["harvest_request_identity"] = attempt_identity(
                 selected_proposal

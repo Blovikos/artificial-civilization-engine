@@ -901,3 +901,14 @@ From `main@7c1319e`, stacked on #136, PR #139 now carries an opt-in `CoreWorldIn
 
 ### Economist #141 (integration PR #142, open draft)
 Stack: Core #139 `8ea2553` + Economist #140 `9b34cc7`, no merge. New opt-in six-firm persisted entry-point fixture and `SixFirmTransactionalWorldTime` domain time queue use one Core SQLite writer for production progress, shipments, freight, loans, and finite source checkpoints. Matched pre-offer policies remain #140; daily legacy buyer-needs is prohibited. The 900-second shipment, 12 bodies, restart/replay and injected SQL rollback are under CI review; no v3 full cohort or Research certification. See `docs/specifications/SIX_FIRM_TRANSACTIONAL_ECONOMIC_TIME_V1.md`.
+
+
+### 2026-11-18 — Core #144 stacked event-boundary correction
+
+Separate branch on Economist #142 at `8248f9b`. Reproduction commit
+`ecbf03d`: actual paid-food-fast Python 3.12 Actions run 44234100798,
+110 passed / 1 failed, 900s arrival bypassed by 16×60s denials.
+Core's versioned same-connection action/economic queue and due-at-head recovery
+are scoped to the six-firm opt-in marker, with SQLite receipts and rollback tests.
+No Research v3 prospective dispatcher, verified quiet attestation or cohort
+approval is claimed. Current final commit/CI evidence is recorded in #145/#143.
