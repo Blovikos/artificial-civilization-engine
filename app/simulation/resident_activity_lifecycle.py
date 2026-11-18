@@ -21,11 +21,11 @@ LIFECYCLE_PROPERTY = "core_resident_activity_lifecycle_v1"
 PHYSICAL_PROPERTY = "core_activity_physical_contract_v1"
 DUE_PROPERTY = "core_activity_due_contract_v1"
 RESOURCE_PROPERTY = "core_activity_resource_contract_v1"
-KINDS = frozenset(("sleep", "eat", "drink", "work", "harvest", "travel"))
+KINDS = frozenset(("sleep", "eat", "drink", "work", "harvest", "travel", "buy"))
 # Until the domain owners sign and implement their adapters, real time and
 # completion are deliberately disabled. Tests use explicit fixture mode.
 APPROVED_PHYSICAL_CONTRACTS: frozenset[str] = frozenset(('biology.physical_time.v1',))
-APPROVED_COMPLETION_CONTRACTS: frozenset[str] = frozenset(('biology.activity_completion.v1', 'core.biology_economy_completion.v1'))
+APPROVED_COMPLETION_CONTRACTS: frozenset[str] = frozenset(('biology.activity_completion.v1', 'core.biology_economy_completion.v1', 'core.biology_livelihood_completion.v1'))
 
 
 class ActivityBlocked(ValueError):
@@ -46,6 +46,19 @@ class PaidWorkTermsV1:
 
 
 @dataclass(frozen=True)
+class LivelihoodTermsV1:
+    """Frozen Core intent: handles only, never prices, wages, calories or duration."""
+    offer_id: str | None = None
+    stack_id: str | None = None
+    source_id: str | None = None
+    organization_id: str | None = None
+    facility_id: str | None = None
+    contract_id: str | None = None
+    quantity: int | None = None
+    local_day: int | None = None
+
+
+@dataclass(frozen=True)
 class ActivityStartV1:
     world_id: str
     action_id: str
@@ -57,6 +70,7 @@ class ActivityStartV1:
     claims: tuple[ResourceClaimV1, ...] = ()
     version: int = 1
     paid_work: PaidWorkTermsV1 | None = None
+    livelihood: LivelihoodTermsV1 | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +152,9 @@ def _start_fingerprint(req: ActivityStartV1) -> str:
     # Old opt-in physical-only action IDs have exactly their previous hash.
     if req.paid_work is None:
         payload.pop("paid_work", None)
+    # Old action ids retain their original immutable start hashes.
+    if req.livelihood is None:
+        payload.pop("livelihood", None)
     return _fingerprint({
         **payload, "started_at": req.started_at.isoformat(),
         "claims": [asdict(x) for x in sorted(req.claims, key=lambda c: c.resource_key)],
@@ -207,9 +224,13 @@ class ResidentActivityLifecycleV1:
                 BiologyEconomyCompletionV1, BiologyEconomyResourcesV1,
                 EconomyDueV1,
             )
+            from app.simulation.resident_livelihood_binding_v1 import (
+                BiologyLivelihoodCompletionV1, BiologyLivelihoodResourcesV1,
+            )
             if (type(self.physical) is not BiologyPhysicalTimeAdapterV1
                     or type(self.completion) not in (
-                        BiologyActivityCompletionV1, BiologyEconomyCompletionV1)
+                        BiologyActivityCompletionV1, BiologyEconomyCompletionV1,
+                        BiologyLivelihoodCompletionV1)
                     or self.physical.contract_version not in APPROVED_PHYSICAL_CONTRACTS
                     or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS):
                 raise ActivityBlocked("Unapproved production lifecycle adapter.")
@@ -217,6 +238,14 @@ class ResidentActivityLifecycleV1:
                     and (type(self.resources) is not BiologyEconomyResourcesV1
                          or type(self.due) is not EconomyDueV1)):
                 raise ActivityBlocked("Economy requires approved shared-writer due and resources.")
+            if type(self.completion) is BiologyLivelihoodCompletionV1:
+                if (type(self.resources) is not BiologyLivelihoodResourcesV1
+                        or type(self.due) is not EconomyDueV1
+                        or type(world.properties.get("core_resident_livelihood_dispatcher_v1")) is not int
+                        or world.properties["core_resident_livelihood_dispatcher_v1"] != 1):
+                    raise ActivityBlocked("Production livelihood requires exact B opt-in and owner gates.")
+            elif type(self.resources) is BiologyLivelihoodResourcesV1:
+                raise ActivityBlocked("Livelihood resources require matching approved completion.")
         if (type(world.properties.get(LIFECYCLE_PROPERTY)) is not int
                 or world.properties[LIFECYCLE_PROPERTY] != 1
                 or world.properties.get(PHYSICAL_PROPERTY) != self.physical.contract_version
