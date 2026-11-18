@@ -295,6 +295,23 @@ def test_buy_reprice_cancel_depletion_and_buyer_refusal_produce_no_sale(tmp_path
             assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_receipts_v1").fetchone()[0] == 0
 
 
+def test_buy_start_rejects_forged_seller_stock_sql_identity(tmp_path):
+    data, flour, offer, owner = _paid_opening_flour(tmp_path)
+    store, world, people = data[:3]
+    start = world.model_copy(deep=True)
+    start.simulation_time -= timedelta(seconds=B_BUY_DURATION_SECONDS)
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("""UPDATE organization_resources SET location_id='forged-remote'
+            WHERE stack_id=?""", (offer.stack_id,))
+        with pytest.raises(LivelihoodEconomicError, match="SQL/JSON"):
+            owner.authorize_purchase_start(c, start, people[1],
+                action_id="buy-forged-stock", fingerprint="trusted",
+                offer_id=offer.offer_id, duration_seconds=B_BUY_DURATION_SECONDS)
+        assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_intents_v1").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM enterprise_purchases").fetchone()[0] == 0
+
+
 def test_cancel_buy_intent_never_reserves_stock_or_pays(tmp_path):
     data, flour, offer, owner = _paid_opening_flour(tmp_path)
     store, world, people = data[:3]
