@@ -53,6 +53,7 @@ class WorldSimulationScheduler:
         supply_chain_engine: SupplyChainEngine | None = None,
         freight_engine: FreightEngine | None = None,
         finance_engine: EnterpriseFinanceEngine | None = None,
+        quiet_interval_engine=None,
     ):
         self.engine = engine
         self.social_scheduler = social_scheduler
@@ -65,12 +66,24 @@ class WorldSimulationScheduler:
         self.supply_chain_engine = supply_chain_engine
         self.freight_engine = freight_engine
         self.finance_engine = finance_engine
+        # Opt-in Research v3 only. Existing action dispatch remains unchanged.
+        self.quiet_interval_engine = quiet_interval_engine
         if labor_scheduler is not None:
             labor_scheduler.simulation_engine = engine
             engine.employment_engine = labor_scheduler.employment
             engine.shift_engine = labor_scheduler.shift_engine
         self._next_character_id_by_world: dict[str, str | None] = {}
         self._loaded_world_ids: set[str] = set()
+
+    def run_quiet_interval(self, request, world: WorldState, characters: list[CharacterState]):
+        """Trusted scheduler dispatch after no eligible action and no event due.
+
+        The injected Core coordinator rechecks that claim inside BEGIN IMMEDIATE.
+        This cannot turn a resident's voluntary refusal into a rejected action.
+        """
+        if self.quiet_interval_engine is None:
+            raise ValueError("Opt-in causal idle-time coordinator is not configured.")
+        return self.quiet_interval_engine.commit(request, world, characters)
 
     def run_tick(self, world: WorldState, characters: list[CharacterState]) -> WorldTickResult:
         if not characters:
