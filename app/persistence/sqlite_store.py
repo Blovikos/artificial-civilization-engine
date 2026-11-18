@@ -421,6 +421,11 @@ class SQLiteStore:
         The optional return is a committed material event for the timed-harvest
         gateway; legacy steps preserve their historical None return.
         """
+        # An opted-in B world has exactly one Core lifecycle writer. Never
+        # let the legacy serial action path advance that world in parallel.
+        # Unknown gate values fail closed rather than falling back to v3.
+        if "core_resident_activity_lifecycle_v1" in world.properties:
+            raise ValueError("B lifecycle world cannot use legacy commit_step.")
         if world.world_id != character.world_id:
             raise ValueError("World and character snapshots must belong together.")
         if action_result.action_id in {""}:
