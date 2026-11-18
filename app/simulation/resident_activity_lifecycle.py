@@ -25,7 +25,7 @@ KINDS = frozenset(("sleep", "eat", "drink", "work", "harvest", "travel"))
 # Until the domain owners sign and implement their adapters, real time and
 # completion are deliberately disabled. Tests use explicit fixture mode.
 APPROVED_PHYSICAL_CONTRACTS: frozenset[str] = frozenset(('biology.physical_time.v1',))
-APPROVED_COMPLETION_CONTRACTS: frozenset[str] = frozenset(('biology.activity_completion.v1',))
+APPROVED_COMPLETION_CONTRACTS: frozenset[str] = frozenset(('biology.activity_completion.v1', 'core.biology_economy_completion.v1'))
 
 
 class ActivityBlocked(ValueError):
@@ -39,6 +39,13 @@ class ResourceClaimV1:
 
 
 @dataclass(frozen=True)
+class PaidWorkTermsV1:
+    """Signed owner contract reference; never provider-asserted payroll amounts."""
+    contract_id: str
+    production_order_id: str | None = None
+
+
+@dataclass(frozen=True)
 class ActivityStartV1:
     world_id: str
     action_id: str
@@ -49,6 +56,7 @@ class ActivityStartV1:
     phase_order: int = 0
     claims: tuple[ResourceClaimV1, ...] = ()
     version: int = 1
+    paid_work: PaidWorkTermsV1 | None = None
 
 
 @dataclass(frozen=True)
@@ -287,16 +295,28 @@ class ResidentActivityLifecycleV1:
                        or type(x.units) is not int or x.units <= 0
                        for x in req.claims)
                 or len({x.resource_key for x in req.claims}) != len(req.claims)
-                or req.world_id != world.world_id):
+                or req.world_id != world.world_id
+                or (req.paid_work is not None and (
+                    not isinstance(req.paid_work, PaidWorkTermsV1)
+                    or not self._check_id(req.paid_work.contract_id)
+                    or (req.paid_work.production_order_id is not None
+                        and not self._check_id(req.paid_work.production_order_id))))):
             raise ActivityBlocked("Malformed typed activity proposal.")
-        if not self.fixture_mode and (
-            req.kind not in ("sleep", "drink")
-            or self.completion is None
-            or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS
-        ):
-            raise ActivityBlocked("Work, wages and unsupported actions remain blocked.")
+        if not self.fixture_mode:
+            if self.completion is None or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS:
+                raise ActivityBlocked("Unapproved production completion adapter.")
+            if req.kind == "work":
+                if (self.completion.contract_version != "core.biology_economy_completion.v1"
+                        or req.paid_work is None or req.claims):
+                    raise ActivityBlocked("Paid work requires signed Economic completion; no unsourced Core stock claim.")
+            elif req.kind not in ("sleep", "drink") or req.paid_work is not None:
+                raise ActivityBlocked("Unsupported paid or physical activity.")
+        fingerprint_payload = asdict(req)
+        # Existing Biology-only action identities remain replay-compatible.
+        if req.paid_work is None:
+            fingerprint_payload.pop("paid_work", None)
         identity = _fingerprint({
-            **asdict(req), "started_at": req.started_at.isoformat(),
+            **fingerprint_payload, "started_at": req.started_at.isoformat(),
             "claims": [asdict(x) for x in sorted(req.claims, key=lambda c: c.resource_key)],
         })
         with self.store._connect() as c:
@@ -445,11 +465,11 @@ class ResidentActivityLifecycleV1:
             if seconds <= 0:
                 raise ActivityBlocked("No positive interval may be committed.")
             ending = [a for a in active if a["ends_at"] == end.isoformat()]
-            # Financial completions stay disabled; lawful Biology completion
-            # precedes a same-head due in this one authoritative transaction.
+            # One shared writer: prepaid completed payroll precedes same-head
+            # discrete credit due; unsupported owners still fail closed.
             if ending and due == end and not self.fixture_mode and any(
                 a["kind"] not in ("sleep", "drink") for a in ending
-            ):
+            ) and self.completion.contract_version != "core.biology_economy_completion.v1":
                 raise ActivityBlocked("Economic completion/due not integrated.")
             clones = [p.model_copy(deep=True) for p in
                       sorted(people, key=lambda p: p.character_id)]
