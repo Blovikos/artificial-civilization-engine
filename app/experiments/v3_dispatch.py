@@ -135,6 +135,9 @@ class StudyDispatcher:
             raise WorldIntervalBlocked("Incomplete persisted study population.")
         if not V3_START_UTC <= world.simulation_time < V3_END_UTC:
             raise WorldIntervalBlocked("Study head outside dispatch horizon.")
+        from app.simulation.v3_day_evidence import assert_rc3_enrollment
+        with self.store._connect() as connection:
+            assert_rc3_enrollment(connection, self.world_id, required=True)
         self.core.drain_due_at_head(world, people)
         with self.store._connect() as connection:
             first, actor = next_slot(connection, self.world_id)
@@ -146,6 +149,7 @@ class StudyDispatcher:
                 # opportunity carries zero seconds and never fabricates a refusal.
                 with self.store._connect() as connection:
                     connection.execute("BEGIN IMMEDIATE")
+                    assert_rc3_enrollment(connection, self.world_id, required=True)
                     persisted = connection.execute(
                         "SELECT state_json FROM world_snapshots WHERE world_id=?", (self.world_id,)
                     ).fetchone()
