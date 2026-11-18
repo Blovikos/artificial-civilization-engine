@@ -297,6 +297,9 @@ class ResidentActivityLifecycleV1:
             residents = self._cas(c, world, people)
             if req.actor_id not in residents or req.started_at != world.simulation_time:
                 raise ActivityBlocked("Wrong actor or stale start head.")
+            due = self.due.next_due_at(c, world)
+            if due is not None and (not _utc_second(due) or due <= world.simulation_time):
+                raise ActivityBlocked("Settle due obligations before new action admission.")
             if req.started_at + timedelta(seconds=req.duration_seconds) > V3_END_UTC:
                 raise ActivityBlocked("Action exceeds exclusive study horizon.")
             if c.execute("SELECT 1 FROM action_results WHERE action_id=?",
