@@ -200,6 +200,25 @@ class SQLiteStore:
                     start_utc TEXT NOT NULL
                 )
             """)
+            # Independent, durable enrollment obligation: deleting the mutable
+            # enrollment row must not silently downgrade an already-enrolled
+            # RC3 world into an unobserved legacy writer. No day data is made up.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_v3_day_evidence_obligation_v1 (
+                    world_id TEXT PRIMARY KEY,
+                    contract_version TEXT NOT NULL,
+                    start_utc TEXT NOT NULL
+                )
+            """)
+            # Additive migration of pre-#206 RC3 databases only: copy explicit
+            # EXISTING enrollment claims, never guess from a generic v3 flag
+            # or backfill a missing day/body record.
+            connection.execute("""
+                INSERT OR IGNORE INTO core_v3_day_evidence_obligation_v1
+                    (world_id,contract_version,start_utc)
+                SELECT world_id,contract_version,start_utc
+                FROM core_v3_day_evidence_enrollment_v1
+            """)
             # Research v3 only: 0=opening and 1..30=real UTC day-end.
             # Append-only records are written by the SAME action/quiet SQLite
             # writer; historical worlds and snapshot schemas remain untouched.
@@ -296,9 +315,27 @@ class SQLiteStore:
         ).fetchone() is not None:
             raise ValueError("B lifecycle world requires atomic Core transaction.")
 
+    @staticmethod
+    def _reject_direct_snapshot_write(connection: sqlite3.Connection, world_id: str) -> None:
+        """Public one-row writers cannot bypass either opt-in Core authority."""
+        SQLiteStore._reject_direct_b_write(connection, world_id)
+        for table in (
+            "core_v3_day_evidence_enrollment_v1",
+            "core_v3_day_evidence_obligation_v1",
+            "core_v3_day_boundaries_v1",
+        ):
+            if connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (table,),
+            ).fetchone() is not None and connection.execute(
+                f"SELECT 1 FROM {table} WHERE world_id=? LIMIT 1", (world_id,),
+            ).fetchone() is not None:
+                raise ValueError("RC3 enrolled world requires an atomic Core writer.")
+
     def save_world(self, world: WorldState) -> None:
         with self._connect() as connection:
-            self._reject_direct_b_write(connection, world.world_id)
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_snapshot_write(connection, world.world_id)
             self._upsert_world(connection, world)
 
     @staticmethod
@@ -332,13 +369,14 @@ class SQLiteStore:
 
     def save_character(self, character: CharacterState) -> None:
         with self._connect() as connection:
-            self._reject_direct_b_write(connection, character.world_id)
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_snapshot_write(connection, character.world_id)
             original = connection.execute(
                 "SELECT world_id FROM character_snapshots WHERE character_id=?",
                 (character.character_id,),
             ).fetchone()
             if original is not None:
-                self._reject_direct_b_write(connection, original["world_id"])
+                self._reject_direct_snapshot_write(connection, original["world_id"])
             self._upsert_character(connection, character)
 
     @staticmethod
@@ -370,7 +408,8 @@ class SQLiteStore:
 
     def append_event(self, event: WorldEvent) -> None:
         with self._connect() as connection:
-            self._reject_direct_b_write(connection, event.world_id)
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_snapshot_write(connection, event.world_id)
             self._insert_event(connection, event)
 
     @staticmethod
