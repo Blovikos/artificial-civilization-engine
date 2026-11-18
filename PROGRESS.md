@@ -966,3 +966,35 @@ Historical QA #117 negative tests remain unchanged.
 pre-registration, independently matched P0/P20 and H6/H12/R0/R6 arms across
 seeds/fatigue, privacy and intermediate physiology evidence remain separate
 scientific requirements. No paid LLM use or 80-world launch is authorized.
+
+
+## Biology domain proposal #181 — 2026-11-18 (PR review gate; not merged)
+
+Source main at branch creation: `dc132c3285b065a96fc47d2e2625f143c475aac5`.
+Domain-only opt-in `biology.physical_time.v1` adds an analytic passive-time
+law rather than reusing split-sensitive legacy `PhysicalAdaptationEngine` and
+`PhysicalDevelopmentEngine` for Core #178 overlap. Keeps existing rates,
+models pending fatigue/stimuli, health/needs-limited growth and a persisted
+per-actor deferred-muscle-mass carry so a mass cap does not depend on scheduler
+cuts. No legacy auto-migration; Core must atomically initialize and persist
+12 carry records under full-population CAS for explicitly opting-in worlds.
+
+The separate `biology.finite_drink.v1` accepts only existing local water
+objects with a typed positive millilitre quantity/capacity/portion, explicit
+origin receipt and duration/relief, plus public/owner or authoritative
+revocable third-party grant. Biology preflight reserves but does not debit;
+completion after real passive time consumes exactly the reserved volume and
+then relieves thirst; cancellation releases without effect. This module is
+**not** a durable reservation/transaction engine and does not replace Core's
+writer, ownership-grant registry, action fingerprint/replay gate or scheduling.
+Frozen Research RC3 remains without injected drinking water. Existing legacy
+`drink` must not be routed to new private water.
+
+Specification:
+`docs/specifications/PARTITION_STABLE_PHYSICAL_TIME_AND_FINITE_DRINK_V1.md`.
+Unit tests are in `tests/test_physical_time_v1.py` and
+`tests/test_finite_drink_v1.py`. Until final-SHA CI and independent QA
+conclude, this is an **implementation candidate**, not accepted overlap,
+science or long-run survival. Core #178 must validate full 12-body plus carry,
+finite-water SQL reservations, end-of-interval rest/drink effects, rollback,
+replay, ownership, due/ties and restart. No 80-world cohort or paid run.
