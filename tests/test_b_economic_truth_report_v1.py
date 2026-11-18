@@ -48,8 +48,7 @@ def completed_world(tmp_path_factory):
     existing, _, _ = sourced_funded_world(folder, capital=100)
     data, core, dispatcher = upgraded(folder, preinstalled_data=existing)
     store, world, people = data[:3]
-    start = world.simulation_time
-    worker = people[1]
+    # WARNING: synthetic *internal unit* witness at midnight. Real Core B\n    # enrollment starts 06:00 in this fixture, so the public API must REJECT\n    # it as a full physical-time certificate. Only receipt joins are tested.\n    start = world.simulation_time.replace(hour=0)\n    worker = people[1]
     status = dispatcher.invite(
         world, people, worker.character_id,
         ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
