@@ -1,6 +1,6 @@
 # Economist #194 — authoritative production-starter binding V1
 
-**Status:** owner candidate on Core #192 `a6b43670206a5859b32f4ceab5af3ba17452fdd7`, **NO MERGE / QA HOLD** until independent review and exact-head 4/4 CI. This is additive to the signed #188 C1/E1 writer and does not change Core/Biology files, wages, production yields, fee amounts, resident decisions or time physics.
+**Status:** #194 V1 signed owner binding plus V1.1 read-only actor-only classification stacked on Core #192 `6142d1172e42f890fb87ce20e5b99ef806a11807`. **NO MERGE / QA HOLD** until Core #195 imports V1.1, final combined 4/4 and independent QA #189. This is additive to the signed #188 C1/E1 writer and does not change Core/Biology files, wages, production yields, fee amounts, resident decisions or time physics.
 
 ## Provenance and schema
 
@@ -41,6 +41,64 @@ fee = settle_verified_manager_service_in_transaction(
 ```
 
 This independently verifies the binding regardless of the Core caller. Verified caller identity must match the accepted starter, else it raises. Corrupted event provenance yields an explicit `paid=False, reason="unverified_start_provenance"` receipt tagged with the **SQL-bound original starter**, never a transfer or an inferred substitute. Missing historical binding yields `paid=False, reason="unbound_legacy_order"`. A previous paid receipt is not replayed as valid if starter provenance is subsequently corrupted. Real completed production, eligible manager, real same-worker work record/contribution, matching signed contract/job/payroll transaction and exactly two balanced wage ledger legs are **still required**; wage sum below fee, missing wallet or free cash produce the previous no-fee outcomes.
+
+## V1.1 signed owner actor-only classification (QA #197 / Core #195)
+
+The schema, strict verifier and fee-writer rules above are **not relaxed**. In
+particular `verify_production_starter_in_transaction` still raises for any
+changed original event JSON, including actor-only changes. Core must replace
+its independent digest-only exception with the new **owner-only** typed API:
+
+```python
+from app.simulation.production_starter import (
+    ProductionStarterRecoveryKind, ProductionStarterRecoveryV1,
+    ProductionStarterProvenanceError,
+    classify_production_starter_in_transaction,
+)
+# In the existing Core BEGIN IMMEDIATE. For historical unbound orders, retain
+# load_production_starter_in_transaction(...) is None -> unpaid legacy marker.
+result: ProductionStarterRecoveryV1 = classify_production_starter_in_transaction(
+    c, world_id=world.world_id, order_id=order.order_id)
+starter_id = result.starter_character_id  # Always the ORIGINAL SQL-bound actor.
+if result.kind is ProductionStarterRecoveryKind.VERIFIED:
+    # Standard fee writer still independently validates work, wage and authority.
+    pass
+elif result.kind is ProductionStarterRecoveryKind.ACTOR_ONLY_EVENT_JSON_CORRUPTION:
+    # Still call owner fee writer with starter_id. It records durable
+    # paid=False, reason="unverified_start_provenance"; never transfer a fee.
+    pass
+```
+
+Both statuses are immutable dataclass/str-Enum results, not payment authority.
+The classifier **first invokes the unmodified strict verifier**. If it fails,
+only an event with a different JSON `actor_character_id` in the exact original
+canonical JSON serialization is considered. Replacing that one field in memory
+must reproduce the recorded original start-event SHA-256; the owner then runs
+**the identical full strict event predicate** against that reconstructed JSON,
+checking the persisted SQL event ID/world/type/time, JSON ID/world/type/time,
+order/organization/recipe/labor fields, bound facility/location, and exclusion
+of any other production-start event in the same world claiming that order.
+The versioned binding, order SQL/JSON, facility SQL/JSON and replay key are
+revalidated via `load_production_starter_in_transaction` on the same connection.
+No event is rewritten, no independent transaction or clock is created, and a
+historical unbound order cannot be classified into a new manager.
+
+If corruption includes a duplicate start (QA #197's actor+duplicate case),
+non-actor field, changed SQL or digest, mismatched order/facility/replay key,
+foreign world, invalid/missing binding or anything beyond the single actor
+field, the API raises `ProductionStarterProvenanceError`; Core must roll back
+the **whole** 12-body completion including payroll, output, due finance and time.
+Only a proven actor-only altered event can preserve valid worker consequences
+with an explicit *unpaid* management receipt. The independently strict manager
+fee writer is unchanged. A caller must not implement a partial local recovery
+or use `kind` as authorization to bypass the writer.
+
+QA #197's independent full-boundary test remains unchanged and must be imported
+by Core for the combined gate. Owner tests cover healthy, actor-only, duplicate
+alone, actor+duplicate, SQL/JSON/event/binding/order variants, wrong manager,
+foreign world, restart/read-only behavior and historical missing binding. The
+owner API is a metadata consistency proof, not a cryptographic signature
+against someone able to rewrite all authoritative SQL records and hashes.
 
 ## Replay, tamper model and limits
 
