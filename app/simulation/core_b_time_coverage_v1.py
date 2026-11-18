@@ -100,10 +100,12 @@ def certify_b_physical_time_v1(
                 ).fetchone() is None, "Mixed RC3/B authoritative writers")
         _require(world.properties.get("research_v3_core_idle_v1") is None,
                  "Mixed serial v3/B world clock")
-        _require(c.execute(
+        schema = c.execute(
             "SELECT version FROM core_activity_schema_v1 WHERE world_id=?",
             (world_id,),
-        ).fetchone()["version"] == 1, "Unknown lifecycle schema")
+        ).fetchone()
+        _require(schema is not None and schema["version"] == 1,
+                 "Unknown or absent lifecycle schema")
         enrollment = c.execute(
             "SELECT * FROM core_activity_livelihood_enrollments_v1 WHERE world_id=?",
             (world_id,),
@@ -140,7 +142,10 @@ def certify_b_physical_time_v1(
         for row in carries:
             _require(row["contract_version"] == PHYSICAL_TIME_CONTRACT_V1,
                      "Unknown Biology carry contract")
-            PhysicalTimeCarryV1.model_validate_json(row["carry_json"])
+            try:
+                PhysicalTimeCarryV1.model_validate_json(row["carry_json"])
+            except ValueError as exc:
+                raise BTimeCoverageBlocked("Invalid persisted Biology carry") from exc
             _require(row["body_snapshot_sha256"] ==
                      _sha(by_actor[row["actor_id"]].model_dump_json()),
                      "Persisted body/carry CAS mismatch")
@@ -189,12 +194,24 @@ def certify_b_physical_time_v1(
                      and (tick is None or old_tick == tick),
                      "Nonconsecutive authoritative B tick")
             event = c.execute(
-                "SELECT at_utc,kind,cause_id FROM core_activity_events_v1 "
+                "SELECT at_utc,kind,cause_id,event_json FROM core_activity_events_v1 "
                 "WHERE world_id=? AND event_id=?", (world_id, b.get("event_id")),
             ).fetchone()
             _require(event is not None and event["at_utc"] == ending.isoformat()
                      and event["kind"] == "activity.boundary"
                      and event["cause_id"] == bid, "Missing causal Core event")
+            event_body = _json(event["event_json"])
+            details = event_body.get("details")
+            _require(event_body.get("world_id") == world_id
+                     and event_body.get("event_id") == b.get("event_id")
+                     and event_body.get("cause_id") == bid
+                     and event_body.get("kind") == "activity.boundary"
+                     and event_body.get("at_utc") == ending.isoformat()
+                     and isinstance(details, dict)
+                     and details.get("start") == beginning.isoformat()
+                     and details.get("end") == ending.isoformat()
+                     and details.get("elapsed_seconds") == elapsed,
+                     "Core event JSON disagrees with committed interval")
             ids = set()
             for actor_id in sorted(V3_RESIDENTS):
                 receipt = receipt_lookup.get((bid, actor_id))
@@ -216,7 +233,14 @@ def certify_b_physical_time_v1(
                     _require(isinstance(value, str) and len(value) == 64
                              and all(d in "0123456789abcdef" for d in value),
                              "Invalid physical body digest")
-                PhysicalTimeCarryV1.model_validate(receipt.get("carry_after"))
+                carry = receipt.get("carry_after")
+                _require(isinstance(carry, dict) and
+                         carry.get("contract_version") == PHYSICAL_TIME_CONTRACT_V1,
+                         "Missing Biology carry version in physical receipt")
+                try:
+                    PhysicalTimeCarryV1.model_validate(carry)
+                except ValueError as exc:
+                    raise BTimeCoverageBlocked("Invalid physical receipt carry") from exc
                 ids.add(rid)
                 seconds[actor_id] += elapsed
             _require(set(b.get("physical_receipt_ids", ())) == ids
