@@ -707,11 +707,12 @@ def record_work_in_transaction(
                 fingerprint=reservation_fingerprint,contract_id=contract_id,
                 worker_id=worker_character_id,amount_minor=wage_due,occurred_at=occurred_at)
         elif (not employer_account.allow_overdraft and
+              employer_account.balance_minor < wage_due):
+            raise EconomicError("Employer has insufficient funds for payroll.")
+        elif (not employer_account.allow_overdraft and
               available_cash_in_transaction(connection,contract.world_id,
                                             employer_account.account_id)<wage_due):
             raise EconomicError("Employer has insufficient unreserved funds for payroll.")
-        if employer_account.balance_minor < wage_due and not employer_account.allow_overdraft:
-            raise EconomicError("Employer has insufficient funds for payroll.")
         transaction_key = f"payroll:{idempotency_key}"
         prior_tx = connection.execute(
             "SELECT 1 FROM economic_transactions WHERE world_id = ? AND idempotency_key = ?",
