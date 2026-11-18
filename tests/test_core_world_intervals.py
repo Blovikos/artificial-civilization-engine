@@ -1,9 +1,10 @@
 """#137: Core ordinary-time implementation; no Research v3 outcomes generated."""
 from datetime import timedelta
+from math import exp
 
 import pytest
 
-from app.domain.models import EventType
+from app.domain.models import EventType, PhysicalConditionState
 from app.experiments.strict_study_clock import (
     DAY_SECONDS, STUDY_START_UTC, StrictStudyClock,
 )
@@ -340,3 +341,35 @@ def test_v3_non_harvest_denial_requires_all_twelve_and_authoritative_day_preflig
     assert store.load_world(world.world_id) == before
     assert _snapshots(store, people) == bodies
     assert store.get_action_result(blocked.action_id) is None
+
+
+def test_midnight_ordinary_physiology_is_charged_once_for_all_twelve(tmp_path):
+    store, world, people, scheduler, _ = _enabled(tmp_path)
+    start = STUDY_START_UTC + timedelta(hours=23, minutes=30)
+    world.simulation_time = start
+    store.save_world(world)
+    assert len(people) == 12
+    for person in people:
+        body = person.body
+        body.hunger, body.thirst, body.energy = 0.20, 0.10, 0.15
+        body.age_days = 6570
+        body.physical_condition = PhysicalConditionState(
+            skeletal_muscle_mass_kg=25, fat_mass_kg=15,
+            strength_capacity=0.5, endurance_capacity=0.5, acute_fatigue=0.4,
+        )
+        store.save_character(person)
+
+    for request_seconds, elapsed, total in [(3600, 1800, 1800), (900, 900, 2700)]:
+        receipt = scheduler.run_quiet_interval(
+            _request(world, max_seconds=request_seconds), world, people,
+        )
+        assert receipt.duration_seconds == elapsed
+        assert store.load_world(world.world_id).simulation_time == start + timedelta(seconds=total)
+        hours = total / 3600
+        for person in people:
+            body = store.load_character(person.character_id).body
+            assert body.age_days == pytest.approx(6570 + total / 86400, abs=1e-8, rel=0)
+            assert body.hunger == pytest.approx(0.20 + 0.03 * hours)
+            assert body.thirst == pytest.approx(0.10 + 0.05 * hours)
+            assert body.energy == pytest.approx(0.15 - 0.02 * hours)
+            assert body.physical_condition.acute_fatigue == pytest.approx(0.4 * exp(-0.12 * hours))
