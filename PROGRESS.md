@@ -1,7 +1,7 @@
 # ACE — Project Progress & Working Context
 
 > Living handoff document for ChatGPT Projects and future development sessions.
-> Last verified against GitHub `main`: **2026-11-16** (latest stage in section 91; older status snapshots are historical).
+> Last verified against GitHub `main`: **2026-11-18**, engineering v3 merge `28ec0035502bdf6f3376de08659ca25e41d6f99b`. Earlier milestone snapshots below are historical.
 > Repository: https://github.com/Blovikos/artificial-civilization-engine
 
 ## 1. What this project is
@@ -931,3 +931,38 @@ and completed Python 3.11/3.12 CI must be checked separately. No merge.
 ### Current candidate: Economist #151 / stacked PR #152 — restartable v3 decision slots
 
 Based explicitly on #146 @ `31ebf46348280e143369b8b5682a32bf5e89f7e4`, the opt-in six-firm dispatcher now has a PR candidate for one harvest, prework retail, work or postwork retail decision per step. Employer service offers precede independent worker consent; frozen actor decisions recover original material, ledger, production, purchase and paid-eating receipts after a crash. Single-authority elapsed time stays under Core/StudyTime. The implementation is **not yet accepted/merged or validated for any 30-day cohort**, and must pass four exact-head CI jobs plus independent QA before Lead's integration. [Specification](docs/specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md) · [PR #152](https://github.com/Blovikos/artificial-civilization-engine/pull/152).
+
+### 2026-11-18 — Lead #143 / PR #146: Research v3 engineering integration MERGED
+
+Starting main `7c1319e588bc2d973a4f271cf0efa5ed4b205a7b`; tested integrated PR
+head `7fb189cb2211a2ed49f8fa600472152cfae0895c`; merged main
+`28ec0035502bdf6f3376de08659ca25e41d6f99b`.
+PR #146 combines Core's transactional event boundaries and ordinary quiet
+intervals, the twelve-resident time/physiology gate, finite Biology source
+settlement, and Economist's durable voluntary appointments, paid work, food,
+materials and monetary receipts. ADR 0005 and the versioned v3 specifications
+document opt-in authority. Legacy paths are not globally replaced.
+
+Independent QA #132 supplied PR #153 (one bounded offline dispatcher world,
+workflow [44242773459](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44242773459))
+and PR #154 (two SQLite-backed adversarial dispatcher race/due-event tests).
+Both QA PRs merged to #146 before release. QA proved **one** seed-77 H12/P20/R6
+world advanced exactly 2,592,000 persisted seconds to exclusive
+2035-01-31T00:00Z; all 12 residents aged over that horizon including the
+post-decision six-hour tail; SQLite reopen and exact replay did not duplicate
+time, pay or material. Observed receipts in that world: 3 accepted paid
+harvests, 12 grain, 60 minor worker wages, 6 production orders and 12 paid
+and eaten flour portions. The newer QA tests verify at-most-once concurrent
+same-slot harvest/pay and stale-quiet rejection with due-drain rollback/retry.
+Neither these checks nor the single world establish an economically stable
+civilization, all intermediate body transitions reconstructed from events,
+or a causal cross-arm scientific effect.
+
+**Release gate:** final PR-head Python [run 44245357260](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44245357260)
+completed success: paid-food-fast **135/135** on each of Python 3.11/3.12,
+full test **828/828** on each. Raw pytest logs were checked at this SHA.
+Historical QA #117 negative tests remain unchanged.
+**Research cohort: HOLD / NO-RUN** for 80 worlds. Prospective frozen
+pre-registration, independently matched P0/P20 and H6/H12/R0/R6 arms across
+seeds/fatigue, privacy and intermediate physiology evidence remain separate
+scientific requirements. No paid LLM use or 80-world launch is authorized.
