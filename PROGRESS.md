@@ -1074,3 +1074,7 @@ Starting HEAD main 40ce2c78199da860b7848e46c65bb5bae4aaee1a (post #209). Biology
 ### 2026-11-19 — Core #231 staged 90-day B lifecycle design
 
 From main a83c80edb7b8aa2936ecfada847281fabd6aebb2 on core/231-b90-causal-horizon-v1: opening-only durable B90 UTC interval opt-in, fail-closed schema/version CAS, existing shared 12-body SQLite writer, original #229 witness imported once and extended to 90, a four-arm explicit offline driver and rollback/replay/coverage negatives. Nothing changes in RC3, default B30 or historical legacy simulation. Biology #225 signed meaning, Economist #226 bridge, Research #227, QA #228 and full exact SHA CI pending; no scientific claim, provider or heavy diagnostic run. See specification CORE_B_LIVELIHOOD_HORIZON_90_V1 and ADR 0006.
+
+### Core #231 — Biology effect v2 integration candidate (2026-11-19)
+
+PR #232 now adds opt-in Core SQLite-atomic `biology.physical_effect_receipt.v2` opening 12-person body/carry/default-rate profile and per-boundary full before/passive/final body/carry/terminal witnesses; independent read-only deterministic verifier and adversarial tests. B90 t0 enrollment binds opening in same transaction; B30 only opts in through explicit driver. v1 UTC coverage is retained unchanged and insufficient alone for physiological survival. Biology #225 SIGNED HOLD remains until owner re-review and independent QA, Economist #226 reporter v2 compatibility, Research #230 and canonical final-head 4/4 CI. No heavy B30/B90 and no merge. See `docs/specifications/CORE_B_PHYSICAL_EFFECT_RECEIPT_V2.md` and ADR 0007.
