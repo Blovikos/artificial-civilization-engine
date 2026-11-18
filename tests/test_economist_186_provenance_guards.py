@@ -43,7 +43,7 @@ def test_paid_start_denies_sql_json_contract_forgery(tmp_path, field, value):
 @pytest.mark.parametrize("field,value", [
     ("location_id","remote"),
     ("world_id","another-world"),
-    ("employer_character_id","outsider"),
+    ("status","open"),
 ])
 def test_paid_start_denies_job_provenance_forgery(tmp_path,field,value):
     (store,world,manager,worker,outsider,econ,orgs,org,employment,
