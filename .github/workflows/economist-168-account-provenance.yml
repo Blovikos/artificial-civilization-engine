@@ -1,0 +1,45 @@
+
+name: Economist #168 account provenance bounded QA evidence
+
+on:
+  push:
+    branches: [economist/168-account-ownership-qa173]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: economist168-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  one-exposed-seed77:
+    name: Offline QA #166 joined report, one exposed world only
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Confirm GitHub head is the actual executed source
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor b152e76b5ffafb6ab57169f7558991da477f224c HEAD
+      - name: One exposed, non-prospective RC3 seed77 and unchanged QA #166 negatives
+        run: python -u scripts/qa_rc3_one_world.py
+      - name: Keep sanitized body, receipt and negative controls on PASS/HOLD
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: economist168-qa132-exposed-seed77
+          path: qa132-rc3-evidence/*.json
+          if-no-files-found: warn

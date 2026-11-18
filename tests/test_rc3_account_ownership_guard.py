@@ -92,7 +92,7 @@ def test_raw_account_registry_corruption_fails_closed(
                           "stale_balance"):
             field, forged = {
                 "foreign_world": ("world_id", "foreign-rc3-world"),
-                "wrong_owner": ("owner_id", other_owner),
+                "wrong_owner": ("owner_id", "unrecognized-" + other_owner),
                 "wrong_type": ("account_type", (
                     "organization" if kind == "character" else "character"
                 )),

@@ -21,3 +21,23 @@ No new money, production, inventory, meals, bodies or hours arise from the prove
 ## Verification and integration
 
 Source baseline main dc132c3285b065a96fc47d2e2625f143c475aac5; Lead #164 3629077d2f4bdc3d14fe77ce35dfdd7013769c73; QA #166 b00b3a8584effbaeebf16b8cdb5d0827c6a60dda. Economist #168 is a separate PR stacked on QA #166; Lead must integrate and QA #132 independently rerun the unchanged formerly-RED one-world control. Final SHA 3.11/3.12 fast+full CI and bounded ace-heavy actual 12+360 body/paid meal proof are mandatory before acceptance. No merge to main without QA signoff.
+
+## P2 owner-account follow-up — #168 / independent QA #173
+
+A historical raw-ID attestation does not prove that a later contract still points
+to the worker's own wallet or that an organization's treasury is owned by that
+organization. The read-only verifier looks up each worker_account_id and
+treasury_account_id by actual primary key in persisted economic_accounts. For
+each, independently verify the indexed SQL columns AND the account JSON agree
+on account ID, world, owner ID, type (character / organization), currency,
+balance and overdraft flag. Compare worker owner to raw reference worker,
+treasury owner to raw reference organization; require contractual currency
+and treasury linkage. Missing rows, foreign worlds, swapped real IDs, wrong
+type/currency, stale SQL/JSON registry fail closed. Never use the mutable
+closing registry as a replacement for the initial write-once historical binding.
+
+Acceptance: retain unchanged #166 forged-organization and #173 two
+cross-account QA negatives; cover missing/foreign/mismatched SQL rows,
+changed account JSON, independent five-arm opening, and SQLite reopen.
+All checks are observer-side reads. No payroll transfer, economic policy,
+physics, clock, or historical world mutation occurs.
