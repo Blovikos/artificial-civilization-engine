@@ -179,11 +179,14 @@ def test_issue221_bad_joins_and_forged_receipts_fail_closed(tmp_path, change):
             c.execute("UPDATE enterprise_purchases SET purchase_json=? "
                       "WHERE purchase_id=?", (changed.model_dump_json(), p.purchase_id))
         elif change.startswith("intent_"):
-            col = change.removeprefix("intent_")
+            col = {"intent_actor": "actor_id", "intent_offer": "offer_id",
+                   "intent_fingerprint": "fingerprint"}[change]
             c.execute("UPDATE economy_b_purchase_intents_v1 SET " + col + "=? "
                       "WHERE action_id=?", ("forged-" + col, a))
         elif change.startswith("action_"):
-            col = change.removeprefix("action_")
+            col = {"action_actor": "actor_id", "action_kind": "kind",
+                   "action_fingerprint": "fingerprint",
+                   "action_duration": "duration"}[change]
             if col == "duration":
                 c.execute("UPDATE core_activity_actions_v1 "
                           "SET ends_at=? WHERE action_id=?",
