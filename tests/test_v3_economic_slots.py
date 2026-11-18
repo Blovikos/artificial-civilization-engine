@@ -191,7 +191,7 @@ def test_voluntary_no_offer_and_missed_slots_are_terminal_without_fake_seconds(t
     })()
     start = world.simulation_time
     result = d.step()
-    assert result.status in ("no_offer", "source_empty")
+    assert result.status in ("manager_no_offer", "source_unavailable")
     assert f.store.load_world(f.world.world_id).simulation_time == start
     assert d.economic.run(f.store.load_world(f.world.world_id), ap, token) == result
     assert f.store.load_world(f.world.world_id).simulation_time == start
