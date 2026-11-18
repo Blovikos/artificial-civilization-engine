@@ -328,5 +328,37 @@
     "FINAL_SHA_4_JOB_PY311_PY312_CI",
     "LEAD_PROTO_CONFIG_BLOB_APPROVAL",
     "LEAD_BOUNDED_RUN_AND_SEPARATE_COHORT_BUDGET_APPROVAL"
-  ]
+  ],
+  "integration_review_164": {
+    "status": "RESEARCH_HOLD_SOURCE_INVENTORY_NOT_SCIENCE_FREEZE",
+    "review_version": "ACE-RS-96-V3-RC3-INTEGRATION-REVIEW-1",
+    "review_document": "docs/experiments/RESEARCH_V3_RC3_INTEGRATION_REVIEW_164.md",
+    "integration_candidate_head_sha": "e480d5b4f9ac444e76732816f6562097197632d8",
+    "historical_base_main_sha": "dc132c3285b065a96fc47d2e2625f143c475aac5",
+    "research_pr_157_head_sha": "cefa5e68b9ad6597c7e73a50652ed93540e5375f",
+    "core_pr_161_head_sha": "fcf6a1e758dcfe51b1216405c3308333bb09ed07",
+    "economist_pr_162_head_sha": "6d8a2bfefaa9ec6aac4006fd33071f23e3249011",
+    "biology_issue_159_status": "UNCALIBRATED_PHYSICAL_FIXTURE_SIGNED_SCIENTIFIC_HISTORY_HOLD",
+    "previous_candidate_config_blob_sha": "c6de9ca8cd2a10c3ea4c81cb45a1622a72466a78",
+    "original_code_blob_sha_meaning": "HISTORICAL_RESEARCH_BASE_SNAPSHOT_NOT_INTEGRATED_EXECUTION_TREE",
+    "integrated_code_blob_sha": {
+      "app/experiments/v3_dispatch.py": "6bed0fdaa3682f36d79c0a8d53d1aa7d25483ba0",
+      "app/experiments/v3_economic_slots.py": "92a9e79e3ba8c86a285699bce64cd854d5e84e77",
+      "app/experiments/renewable_economy.py": "19600606bc6ff5bbee013b1c80274c7bb4d140c1",
+      "app/experiments/paid_harvest_economic_audit.py": "bb4edb02e470c9739f14a4802c1e2d721657efb8",
+      "app/simulation/individual_economic_agency.py": "14dd108ad43b4e186bc641c2f15036ccc3d8547e",
+      "app/experiments/rc3_economic_prescreen.py": "2d5ca13e9e43cfe9d793c0184fb8908203931b71",
+      "app/experiments/rc3_economic_receipts.py": "1851593fe5c363412ff53d4879b9c0a36ec8c1ed",
+      "app/simulation/v3_day_evidence.py": "941bc96fb7ec9d4ca21e1e6d07a72acc80098866",
+      "app/experiments/rc3_study_evidence.py": "c017308d2cf305ccdf9e6d24283f1543d58321f8",
+      ".github/workflows/tests.yml": "4d3ef004eca42743cd837cd8f3f11c0688ae5e48"
+    },
+    "final_code_sha_and_protocol_blob_frozen_by_lead": false,
+    "one_bounded_360_body_core_test": "COMPONENT_ENGINEERING_TEST_ONLY",
+    "combined_rc3_joined_30_day_positive_test": "NOT_YET_INDEPENDENTLY_DEMONSTRATED",
+    "independent_qa_final_integration": "PENDING",
+    "integration_ci_run_id_observed": 44251233070,
+    "integration_ci_status_at_initial_review": "IN_PROGRESS_REQUERY_ALL_FOUR_FINAL_SHA_JOBS",
+    "cohort_run_authorization": false
+  }
 }
