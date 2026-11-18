@@ -66,10 +66,52 @@ fees and same-head wage-before-loan due. This PR does not replace it.
 
 ## 3. Listed flour → real paid personal purchase
 
-Following an accepted positive-time B buy completion, Core invokes:
+**Additive opt-in `economy.b_local_purchase_duration.v1`** defines one
+local unit of publicly listed flour bought over **exactly 300 virtual
+seconds (5 minutes)**. Min=300, max=300 for v1; the authoritative source is
+`B_BUY_DURATION_SECONDS` in
+`app/simulation/b_livelihood_economy_v1.py`. This is an explicitly
+chosen finite overhead for local quote, payment and collection, **not**
+a calibrated physical observation, the instantaneous RC3 `_buy` slot,
+Biology's 1800-second eating action, a provider duration, or another clock.
+No world-property override; changing this B-only duration requires a
+versioned owner rule and review.
+
+**At accepted voluntary start, before Core inserts the active action:**
+
+    authorize_purchase_start(c, start_world, start_actor, *,
+        action_id, fingerprint, offer_id, duration_seconds=300)
+        -> PaidLocalPurchaseStartV1
+
+Within Core's existing `BEGIN IMMEDIATE`, require signed same-world buyer
+and current co-location, reconciled active public offer (flour/units),
+seller-owned local inventory, active seller facility and affordable unit
+price in the buyer's currency. Persist
+`economy_b_purchase_intents_v1`: immutable `world_id`, `action_id`,
+`actor_id`, Core `fingerprint`, `offer_id`, `location_id`, exact UTC
+`started_at`/`ends_at`, duration contract, and frozen public listing
+including accepted unit price/currency/seller/stock. Core owns actual
+time, actor consent, occupancy and all 12 passive bodies. There is **no**
+stock hold, sale, wallet debit or guaranteed delivery at start.
+
+**At the genuine due boundary, after the 300 positive elapsed seconds:**
 
     complete_purchase(c, end_world, end_actor, *, action_id, offer_id)
         -> PaidLocalPurchaseV1
+
+Before paying, reconcile the still-active Core action to the exact frozen
+fingerprint, offer, actor, location, start/end UTC and 300-second delta.
+Recheck that the listing remains active at the same place, with seller
+rights, available unencumbered stock, same seller/stack/currency and
+**the same accepted unit price**. The seller can legally cancel, reprice
+or sell to someone else while the buyer acts. A changed price, cancelled
+listing or depleted stock fails closed with no money or material transfer;
+the buyer may independently accept a *new* quote later. Do not force sale
+on earlier acceptance, prevent lawful competing buyers or silently accept
+even a lower changed price without new consent. On buyer cancellation,
+`cancel_purchase(c, world, *, action_id, fingerprint)` changes only the
+pending intent state; it creates no payment or stock movement. No
+provider can supply a substitute `offer_id` or elapsed seconds.
 
 Require an active same-world local flour/units listing. The existing
 EnterpriseEngine.purchase with _connection=c enforces unencumbered wallet
