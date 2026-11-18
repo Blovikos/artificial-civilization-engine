@@ -5,6 +5,7 @@ import sqlite3
 import pytest
 
 from app.domain.models import Location
+from app.domain.inventory import ResourceStack
 from app.simulation.economic_reservations import (
     ActionReservationError, MaterialClaim, reserve_paid_action_in_transaction,
 )
@@ -134,3 +135,43 @@ def test_manager_fee_denies_attribution_without_balanced_payroll(tmp_path):
     with store._connect() as c:
         assert c.execute("SELECT COUNT(*) FROM verified_manager_fee_results_v1").fetchone()[0]==0
         assert c.execute("SELECT COUNT(*) FROM work_records").fetchone()[0]==0
+
+
+def test_personal_stock_locality_sql_json_and_foreign_world(tmp_path):
+    (store,world,manager,worker,outsider,econ,orgs,org,employment,
+     contract,order,wallet)=enterprise(tmp_path,funded=200)
+    world.locations["remote"]=Location(location_id="remote",name="Remote")
+    store.save_world(world)
+    remote=ResourceStack(world_id=world.world_id,location_id="remote",
+        owner_character_id=worker.character_id,resource_type="grain",
+        name="Worker grain",quantity=5,unit="kg")
+    foreign=ResourceStack(world_id="foreign-world",location_id="mill",
+        owner_character_id=worker.character_id,resource_type="grain",
+        name="Foreign grain",quantity=5,unit="kg")
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        for item in (remote,foreign):
+            c.execute("""INSERT INTO resource_stacks
+                (stack_id,world_id,location_id,owner_character_id,is_carried,
+                 resource_type,quantity,stack_json) VALUES(?,?,?,?,?,?,?,?)""",
+                (item.stack_id,item.world_id,item.location_id,
+                 item.owner_character_id,int(item.is_carried),
+                 item.resource_type,item.quantity,item.model_dump_json()))
+        with pytest.raises(ActionReservationError,match="workplace"):
+            reserve_paid_action_in_transaction(c,**_params(world,contract,
+                materials=(MaterialClaim("personal",remote.stack_id,2),)))
+        with pytest.raises(ActionReservationError,match="stock"):
+            reserve_paid_action_in_transaction(c,**_params(world,contract,
+                materials=(MaterialClaim("personal",foreign.stack_id,2),)))
+        c.execute("UPDATE resource_stacks SET location_id='mill' WHERE stack_id=?",
+                  (remote.stack_id,))
+        with pytest.raises(ActionReservationError,match="SQL/JSON"):
+            reserve_paid_action_in_transaction(c,**_params(world,contract,
+                materials=(MaterialClaim("personal",remote.stack_id,2),)))
+        valid=remote.model_copy(update={"location_id":"mill"})
+        c.execute("UPDATE resource_stacks SET stack_json=? WHERE stack_id=?",
+                  (valid.model_dump_json(),remote.stack_id))
+        receipt=reserve_paid_action_in_transaction(c,**_params(world,contract,
+            materials=(MaterialClaim("personal",remote.stack_id,2),)))
+        assert receipt.amount_minor==100
+        assert c.execute("SELECT state FROM economic_action_claims_v1 WHERE action_id='action'").fetchone()[0]=="active"
