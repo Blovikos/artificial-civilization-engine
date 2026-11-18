@@ -34,3 +34,40 @@ At the unchanged passive energy rate 0.02 per hour, **24h without other energy c
 Tests/test_owned_food_eat_v1.py covers wrong world, owner, purchaser, organization, source, location, carry status, product/unit, missing source/provenance, invalid duration/relief, zero/unreserved stock, duplicate actor/action, refusal, missing/stale/falsified trusted debit, time expiry, moved body, source conservation, and an explicitly **fixture-only** SQLite rollback and restart/replay harness proving the required callback ordering. Existing tests/test_core_biology_integration_v1.py and tests/test_finite_drink_v1.py remain the production integrated 12-resident sleep/water baseline; this new suite asserts Core still blocks unsourced B eat. Fixture-only atomicity is NOT a claim that Economist/Core have shipped paid B eating.
 
 For final integration, Core + Economist + independent QA still must prove shared owned stack/reservation concurrency, real paid ownership SQL/JSON preflight and inside-writer integrity, complete-after-debit ordering, fail injection at each SQL writer boundary, actual cancellation before completion, stale/revoked grants, no double book/debit after restart, all12 physical snapshots, one-day day-history, actor-local observation and fair voluntary refusal. CI acceptance is four completed successful canonical jobs on exact final PR SHA: paid-food-fast and test on Python 3.11/3.12. A docs-only skip, pending, cancelled or prior-main green check is not that evidence. Research #179 remains prospective and unauthorised.
+
+
+## Signed B harvest END-body closure — biology.harvest_body_completion.v1 (#210 / Lead #6985234343)
+
+**Scope:** additional opt-in B completion binding; it does not modify legacy `harvest_renewable`, `TimedRenewableHarvestAuthority.settle`, `PhysicalAdaptationEngine.record_labor`, historical rates or Core scheduler. Source `app/simulation/harvest_body_completion_v1.py`. This closure is authoritative Biology law **only after** Core explicitly wires trusted harvesting; B production harvest remains fail-closed meanwhile.
+
+The historic `TimedRenewableHarvestAuthority._inspect(c, start_world, start_actor, request)` uses `_verify_body` to predict post-harvest eligibility by cloning the **start body**, applying `NeedsEngine.advance`, `PhysicalAdaptationEngine.advance`, then `record_labor` and its normalized energy debit. **This is strictly a preflight prediction, not completed exertion**. In B, actual passive time is `biology.physical_time.v1` with persisted carry, potentially split by independent residents' boundaries. Never rerun `_verify_body` on the post-passive END actor: that would predict a *second* interval.
+
+**Trusted exact END adapter API:**
+
+```python
+from app.simulation.harvest_body_completion_v1 import complete_harvest_exertion
+# Core has the immutable authenticated start snapshot/terms, the local
+# SQL source/policy and one active action, not provider-provided records.
+# Within the SAME Core BEGIN IMMEDIATE and after advance_all_persisted:
+receipt = economy_owner.complete_harvest(
+    c, start_world, start_actor, end_world, action_id=action_id,
+)
+body_receipt = complete_harvest_exertion(
+    end_actor,                      # detached actual post-passive body at due
+    signed_policy=signed_policy,   # HarvestPhysicalPolicy from trusted source
+    authorization=authorization,   # frozen TimedHarvestAuthorization at start
+    action_id=action_id,
+    started_at=started_at,         # persisted action start UTC
+    completed_at=end_world.simulation_time,
+)
+# Core links this typed body receipt to verified finite-source, material,
+# pay, action and event receipts; persists END actor and all other 11 bodies.
+```
+
+`signed_policy` must come from the trusted source resource_type/unit and start-world physics that were inspected at admission (authenticated against the immutable Core start state), with policy equality rechecked before owner material debit. `authorization.duration_seconds` must be the positive start-frozen duration derived from `seconds_per_unit * quantity`, and `authorization.labor_intensity` must equal `signed_policy.labor_intensity`; the helper verifies exact UTC elapsed duration, including a real due rather than a proposed completion. Core verifies actual `request`/source, world/actor/location, action occupancy, material receipt, and full 12-body CAS. Neither a provider nor Economist may choose the exertion value.
+
+**Order**: accepted voluntary start -> trusted Biology predictive preflight + Economy source/cash hold -> one shared passive `[t,u)` for **all 12** via persisted B physical-time carry -> Core authenticates due and source/policy -> Economy transfers finite material and pays inside that same writer -> `complete_harvest_exertion` on the actual end actor -> Core persists linked body/material/wage/event terminal receipts and commits. The helper invokes `PhysicalAdaptationEngine().record_labor(end_actor.body, signed_policy.labor_intensity, authorization.duration_seconds)` exactly once **on a detached copy**, subtracts its returned `energy_cost` with the existing `max(0, energy - cost)` law, and emits exact before/after energy and fatigue values. It does not call `NeedsEngine.advance`, `PhysicalAdaptationEngine.advance`, alter world time, manipulate stocks, pay wages, or emit standalone SQL events. Core must not also apply a second generic `labor_intensity` completion effect.
+
+**Real END gate**: before and after this load, enforce the same `HarvestPhysicalPolicy` health, minimum energy, maximum hunger/thirst and maximum acute fatigue thresholds against the **actual post-passive** body (not an imaginary predicted body). Missing physical_condition, time mismatch, altered intensity or exhausted END actor rejects. Helper failure leaves the supplied actor unmodified. After source/wage SQL mutation, any failing END check, fault injection, lost ledger, invalid provenance, stale CAS or missing terminal event **raises to abort the entire boundary transaction**: rollback all 12 body/carry/clock, source transfer, wages, events and receipts; no partial success or free material. A separate explicit Core cancel/denial path may close the activity at an eligible committed boundary with **zero harvest material, wage and exertion**, but must account for real elapsed passive time and cannot silently change a failed completion into success. Repeated action ID returns persisted terminal receipt without reapplying labor; this is Core's guarantee, not a property of the pure helper.
+
+**Regression evidence required:** source/rights/hold drift; end energy or fatigue below/above bounds despite passing start; valid 1800 s at intensity 0.5 gives existing normalized energy cost 0.03; real B carry split vs unsplit; refusal and cancel; injected failure after harvest material/pay write before body/terminal; all 12 body CAS, restart, same-action replay, missing/forged receipt; immutable legacy harvest tests. New `tests/test_harvest_body_completion_v1.py` has owner-unit negatives and explicitly fixture-only SQL rollback; an integrated witness and independent QA remain Core #212 gates. No claim of biological calibration or food sustainability.
