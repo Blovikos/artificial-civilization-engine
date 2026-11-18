@@ -55,9 +55,26 @@ def authoritative_b_horizon_end_v1(connection, world):
             or not V3_START_UTC <= world.simulation_time <= B_HORIZON_90_END_UTC):
         raise ValueError("Missing or incompatible immutable B90 horizon enrollment")
     if world.simulation_time == V3_START_UTC and world.simulation_tick == 0:
-        # At opening, both durable snapshots must still match the enrollment.
+        # The opening body digest is a commitment, not decorative metadata.
+        # Validate it before the first interval even if both snapshot and
+        # matching Biology carry rows were externally changed.
+        from app.domain.models import CharacterState
         if sha256(world.model_dump_json().encode()).hexdigest() != row["new_world_sha256"]:
             raise ValueError("B90 opening world changed after enrollment")
+        body_rows = connection.execute(
+            "SELECT character_id,state_json FROM character_snapshots "
+            "WHERE world_id=? ORDER BY character_id", (world.world_id,),
+        ).fetchall()
+        if len(body_rows) != 12:
+            raise ValueError("Incomplete B90 signed opening census")
+        residents = [CharacterState.model_validate_json(r["state_json"])
+                     for r in body_rows]
+        if any(p.character_id != r["character_id"] or
+               p.world_id != world.world_id
+               for p, r in zip(residents, body_rows)):
+            raise ValueError("Mismatched B90 signed opening body")
+        if _body_hash(residents) != row["opening_bodies_sha256"]:
+            raise ValueError("B90 opening bodies differ from signed enrollment")
     return ceiling
 
 
