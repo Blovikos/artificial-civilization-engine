@@ -35,6 +35,7 @@ def integration(tmp_path, *, due=None, fault=None, water=False, owner=None):
         RESOURCE_PROPERTY: resources.contract_version,
         DUE_PROPERTY: dues.contract_version,
         "biology_finite_drink_contract": "biology.finite_drink.v1",
+        "core_activity_physical_only_no_economy_v1": 1,
     })
     if water:
         loc = people[0].body.location_id
