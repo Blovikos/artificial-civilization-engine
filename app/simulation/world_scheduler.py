@@ -88,6 +88,19 @@ class WorldSimulationScheduler:
         return self.quiet_interval_engine.commit(request, world, characters)
 
     def run_tick(self, world: WorldState, characters: list[CharacterState]) -> WorldTickResult:
+        # Existing domain runners commit after the actor step in separate SQLite
+        # transactions. Never attach them to opted-in v3; use the Core-owned
+        # transactional domain-time adapter instead.
+        if world.properties.get("research_v3_core_idle_v1") is True and any(
+            service is not None for service in (
+                self.social_scheduler, self.ownership_response_scheduler,
+                self.social_mobility_scheduler, self.daily_activity_scheduler,
+                self.production_engine, self.labor_scheduler,
+                self.enterprise_scheduler, self.supply_chain_engine,
+                self.freight_engine, self.finance_engine,
+            )
+        ):
+            raise ValueError("Opt-in v3 forbids legacy post-commit domain schedulers.")
         if not characters:
             raise ValueError("A world tick requires at least one character.")
         ids = [item.character_id for item in characters]
