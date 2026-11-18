@@ -213,3 +213,13 @@ CI matrices before an experimental go decision. Details in
   research v3 voluntary opportunities. Independently verify Biology all-12
   midnight and QA replay/fault evidence; prospective quiet authorization and
   appointments remain Lead-owned. No 80-world cohort before sign-off.
+
+
+- [ ] **Economist #147, integration stack #146:** close the general production
+  double-advance bypass by requiring a Core-authorized same-writer interval
+  in opted-in economic v3. Verify two distinct 900-second actions → one
+  completed 1800-second production receipt, direct fresh-key rejection, and
+  exact-due real freight/loan escrow, inventory, double-entry, SQL rollback,
+  zero-second restart and replay. Review final-SHA CI and independent QA
+  before treating #148 as accepted. Does **not** authorize quiet dispatch or
+  the 80-world v3 cohort.

@@ -912,3 +912,18 @@ Core's versioned same-connection action/economic queue and due-at-head recovery
 are scoped to the six-firm opt-in marker, with SQLite receipts and rollback tests.
 No Research v3 prospective dispatcher, verified quiet attestation or cohort
 approval is claimed. Current final commit/CI evidence is recorded in #145/#143.
+
+
+### 2026-11-18 — Economist #147 staged production and monetary due-boundary guard
+
+Stack on Lead integration #146 at `2d63bdc`, separate Economist PR #148.
+RED-only source commit `84d9119` demonstrates that an independent direct
+production advance with a fresh key could count the same 900-second elapsed
+interval twice. The v3-only fix ties the general production service to a
+short-lived Core same-SQLite-writer claim for a committed action/quiet
+interval, retaining legacy production behavior. Additional integration
+tests require two genuine 900-second action receipts for one 1800-second
+output, and check real escrow release, shipment custody and credit repayment
+on a common timestamp, restart, exact-head drain and post-SQL rollback.
+All v3 cohort and Lead/Research/QA gates remain open; PR #148 final SHA
+and completed Python 3.11/3.12 CI must be checked separately. No merge.

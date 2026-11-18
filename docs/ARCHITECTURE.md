@@ -424,3 +424,18 @@ already-due exact-head event with no new world seconds or body effects, includin
 after SQLite reopen. A past-head event is a blocked historical inconsistency,
 not permission to backdate. Quiet intervals still require trusted prospective
 attestation; see `SIX_FIRM_TRANSACTIONAL_ECONOMIC_TIME_V1.md`.
+
+
+### Economist #147 — authority at general production's service boundary
+
+The six-firm v3 adapter is not the only caller of the historical
+`ProductionEngine.advance_world`. For opted-in economic-v3 worlds, elapsed
+production seconds therefore require Core's short-lived same-writer claim,
+not merely a SQLite connection, fresh idempotency key or caller timestamp.
+The claim is scoped to one validated action/quiet interval and is removed
+even on exceptions. Core snapshots, production progress, reserved inputs,
+freight escrow, loan transfers, twelve bodies and receipts remain in the
+single existing transaction; restart never reuses an in-memory authority
+claim. Legacy worlds retain their original independent production API.
+This is an in-process enforcement boundary, not authorization to run
+Research v3 or a substitute for verified prospective dispatch.

@@ -75,3 +75,42 @@ excluding provider rationale and request wall time. Identical ID/payload
 returns the same durable action result; a changed payload fails closed before
 any extra clock, body or domain effect. A missing identity on an economic
 opt-in replay is not assumed to be a match.
+
+
+## Economist #147 — guarded general production elapsed intervals (stacked on #146)
+
+`ProductionEngine.advance_world` is a legacy public entry point: a new
+`idempotency_key` alone does not prove new world time. On worlds explicitly
+opted into v3 **with a versioned economic domain time adapter**, production
+progress now requires a short-lived process-local Core writer claim bound to
+the identical SQLite connection, world ID, staged end UTC, elapsed seconds and
+`world-interval:<Core interval ID>` key. Core installs and clears this claim
+around domain settlement for committed actions, quiet time and zero-second
+head-drain recovery; it cannot survive restart or authorize a second call.
+A standalone caller, including one supplying `_connection` and a fresh key,
+is rejected before stock, progress, output or events are modified. This is
+an in-process domain integration authority boundary, not a security sandbox
+against arbitrary code execution in Core. No new clock or persistence ledger
+is introduced; legacy non-opted-in production remains unchanged.
+
+A 1800-second general production order must advance from 0 -> 900 -> 1800
+only across **two distinct** Core-committed 900-second intervals. Its 10
+reserved material units yield 8 output units exactly once; repeating the
+earlier action or calling direct advancement at the same virtual time adds
+zero. Core action/quiet receipts establish elapsed-time provenance and their
+existing CAS/replay semantics; the production-advances table remains a
+secondary idempotency defense, not the source of elapsed-time authority.
+
+At an exact 900-second due tie, arrival moves **real** sold inventory from
+carrier custody to buyer stock and releases already funded escrow to seller
+and carrier, followed by the loan's real installment using existing debit
+and credit entries. Money/stock events, due-head zero-time restart recovery
+and SQLite rollback are verified as economic receipts, not hypothetical
+scheduler intentions. An injected exception after the loan SQL must also
+undo freight delivery, payments, all twelve bodies and action/time receipts.
+Labor-dependent organization production is still work-gated, not progressed
+by this elapsed timer.
+
+This contract remains a prospective opt-in integration candidate: no
+automatic worker choice, customer purchase, quiet-attestation approval,
+30-day study, or cohort run is implied by passing these tests.
