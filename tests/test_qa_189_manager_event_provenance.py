@@ -70,10 +70,12 @@ def test_forged_production_starter_json_cannot_redirect_real_manager_fee(tmp_pat
         work_count = c.execute(
             "SELECT COUNT(*) FROM work_records WHERE idempotency_key='real-work'",
         ).fetchone()[0]
+        paid_receipt = json.loads(c.execute(
+            "SELECT receipt_json FROM core_activity_paid_receipts_v1 WHERE action_id='real-work'",
+        ).fetchone()[0])
         wage_legs = c.execute(
-            """SELECT COUNT(*) FROM economic_ledger_entries
-               WHERE transaction_id=(SELECT transaction_id FROM work_records
-                                      WHERE idempotency_key='real-work')""",
+            "SELECT COUNT(*) FROM economic_ledger_entries WHERE transaction_id=?",
+            (paid_receipt["transaction_id"],),
         ).fetchone()[0]
     assert work_count == 1 and wage_legs == 2
     assert econ.get_account(worker_wallet.account_id).balance_minor == 100
