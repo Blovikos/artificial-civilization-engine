@@ -1,5 +1,8 @@
 # Architecture Overview
 
+> **Economist #194 (unmerged owner candidate):** accepted production starts now insert a separate versioned SQL starter binding atomically with order/event, and management compensation fails closed if event JSON is corrupted. Existing Core writer remains sole transaction/clock owner. Contract: [authoritative production starter V1](specifications/AUTHORITATIVE_PRODUCTION_STARTER_V1.md).
+
+
 **Document status:** Foundational draft  
 **Version:** 0.1
 
