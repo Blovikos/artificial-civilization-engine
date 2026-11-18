@@ -74,7 +74,8 @@ class BiologyEconomyCompletionV1(BiologyActivityCompletionV1):
         c.execute("""CREATE TABLE IF NOT EXISTS core_activity_paid_work_v1(
             action_id TEXT PRIMARY KEY, world_id TEXT NOT NULL,
             contract_id TEXT NOT NULL, production_order_id TEXT,
-            fingerprint TEXT NOT NULL)""")
+            fingerprint TEXT NOT NULL,
+            manager_fee_minor INTEGER NOT NULL CHECK(manager_fee_minor BETWEEN 1 AND 100))""")
         c.execute("""CREATE TABLE IF NOT EXISTS core_activity_paid_receipts_v1(
             action_id TEXT PRIMARY KEY, world_id TEXT NOT NULL,
             receipt_id TEXT UNIQUE NOT NULL, receipt_json TEXT NOT NULL)""")
@@ -128,18 +129,19 @@ class BiologyEconomyCompletionV1(BiologyActivityCompletionV1):
             duration_seconds=req.duration_seconds, kind="work", materials=(),
         )
         c.execute("""INSERT INTO core_activity_paid_work_v1
-            (action_id,world_id,contract_id,production_order_id,fingerprint)
-            VALUES(?,?,?,?,?)""",
+            (action_id,world_id,contract_id,production_order_id,fingerprint,manager_fee_minor)
+            VALUES(?,?,?,?,?,?)""",
             (req.action_id, world.world_id, req.paid_work.contract_id,
-             req.paid_work.production_order_id, fingerprint))
+             req.paid_work.production_order_id, fingerprint, self.manager_fee_minor))
         return None
 
     def _work_terms(self, c, world, action):
         row = c.execute("""SELECT * FROM core_activity_paid_work_v1
             WHERE action_id=? AND world_id=?""",
             (action["action_id"], world.world_id)).fetchone()
-        if row is None or row["fingerprint"] != action["fingerprint"]:
-            raise ValueError("Lost or changed Core paid-work binding")
+        if (row is None or row["fingerprint"] != action["fingerprint"]
+                or row["manager_fee_minor"] != self.manager_fee_minor):
+            raise ValueError("Lost or changed Core paid-work binding or owner fee configuration")
         claim = c.execute("""SELECT * FROM economic_action_claims_v1
             WHERE action_id=? AND world_id=?""",
             (action["action_id"], world.world_id)).fetchone()
@@ -302,11 +304,14 @@ class EconomyDueV1:
 
     def settle_due(self, c, world, end_utc, boundary_id):
         receipts = []
-        for item in self.shipments.advance_world(world.world_id, end_utc, _connection=c):
-            receipts.append("shipment:delivered:" + item.shipment_id)
-        for item in self.freight.advance_world(world.world_id, end_utc, _connection=c):
-            receipts.append("freight:delivered:" + item.agreement_id)
-        for item in self.finance.advance_world(world.world_id, end_utc, _connection=c):
-            receipts.append("loan:" + item.loan_id + ":" + item.status.value +
-                            ":" + str(item.installment_index))
+        if _table(c, "organization_shipments"):
+            for item in self.shipments.advance_world(world.world_id, end_utc, _connection=c):
+                receipts.append("shipment:delivered:" + item.shipment_id)
+        if _table(c, "freight_agreements"):
+            for item in self.freight.advance_world(world.world_id, end_utc, _connection=c):
+                receipts.append("freight:delivered:" + item.agreement_id)
+        if _table(c, "enterprise_loans"):
+            for item in self.finance.advance_world(world.world_id, end_utc, _connection=c):
+                receipts.append("loan:" + item.loan_id + ":" + item.status.value +
+                                ":" + str(item.installment_index))
         return tuple(receipts)
