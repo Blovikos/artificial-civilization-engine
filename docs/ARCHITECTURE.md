@@ -483,3 +483,7 @@ and proposed [ADR #174](https://github.com/Blovikos/artificial-civilization-engi
 ### Core #178 experimental Biology lifecycle integration (draft PR #187, 2026-11-18)
 
 The opt-in `core_resident_activity_lifecycle_v1` can use `BiologyPhysicalTimeAdapterV1` to advance every resident exactly once per shared UTC interval with world+all-12 snapshot/carry CAS and a single SQLite writer. Biology-compliant, preauthorized 7200 s sleep and finite millilitre water complete before discrete due callbacks in that same writer, with persisted origin/resource/physical receipts, cancellation without reward, restart/replay and no change to unflagged serial worlds. `BiologyNoDueV1` is restricted to explicitly physical-only worlds and does not settle any real economic due. Financial dispatch remains disabled until owner #186 and integrated QA. This is an unreleased integration candidate, not an event-sourced global observer or a production RC3 runner.
+
+
+#### Experimental B Core/Biology/Economy transaction bridge (#178)
+The opt-in Core `ResidentActivityLifecycleV1` retains authority over one virtual clock, world/12-body CAS and one SQLite writer. `resident_activity_economy_v1.py` binds trusted Economist #188 wage escrow, actual production/payroll/manager receipt, and due-finance writer to partition-stable Biology #183 and Core #187. This is a reviewed *candidate*, not default-world behavior or merged B scheduler; see `docs/specifications/CORE_BIOLOGY_ECONOMY_INTEGRATION_V1.md`. Provider knowledge and unimplemented domains remain release gates.
