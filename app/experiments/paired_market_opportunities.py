@@ -43,6 +43,7 @@ class PairedMarketOrder:
                          "normalized_listing_idempotency_key"],
             "unknown_or_ambiguous_listing": "reject",
             "never_tie_break_by": ["offer_id", "stack_id", "created_at"],
+            "manager_stock_selection": "own public resource/units/quantity/reserved/available; ambiguous rejects",
         }
 
     def key(self, offer: EnterpriseOffer) -> tuple[int, str, str]:
@@ -64,6 +65,28 @@ class PairedMarketOrder:
                 "Ambiguous equal-price paired listing: no public UUID-free tie key."
             )
         return [offer for _, offer in sorted(keyed, key=lambda pair: pair[0])]
+
+    def sort_owned_offer_views(self, views: Sequence[dict],
+                               local_offers: Sequence[EnterpriseOffer]) -> list[dict]:
+        """Only the firm's public own offer handles; no foreign private data."""
+        own = {row["offer_id"]: row for row in views}
+        if len(own) != len(views):
+            raise AssertionError("Duplicate manager offer handles.")
+        found = [offer for offer in local_offers if offer.offer_id in own]
+        if len(found) != len(own):
+            raise AssertionError("Manager offer view is not grounded in local offers.")
+        return [own[offer.offer_id] for offer in self.sort_offers(found)]
+
+    @staticmethod
+    def sort_own_stock_views(stocks: Sequence[dict]) -> list[dict]:
+        """No UUID sorting among firm's own costed resource availability."""
+        def public_key(row):
+            return (row["resource_type"], row["unit"], row["quantity"],
+                    row["reserved_quantity"], row["available_quantity"])
+        keys = [public_key(row) for row in stocks]
+        if len(keys) != len(set(keys)):
+            raise AssertionError("Ambiguous equal firm stock; no UUID-free selector.")
+        return sorted(stocks, key=public_key)
 
     def opportunity_book(self, offers: Sequence[EnterpriseOffer]) -> list[dict]:
         """Normalized local opportunity evidence, independent of offer UUIDs."""
