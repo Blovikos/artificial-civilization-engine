@@ -17,7 +17,7 @@ from app.domain.economy import EconomicAccount, EconomicLedgerEntry, EconomicTra
 from app.domain.enterprise import EnterpriseOffer, EnterprisePurchase
 from app.domain.inventory import ResourceStack
 from app.domain.labor import WorkRecord
-from app.domain.models import CharacterState, WorldState
+from app.domain.models import CharacterState, WorldState, WorldEvent, EventType
 from app.domain.organization import Organization, OrganizationLaborContribution, OrganizationProductionOrder
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.renewable_resources import RenewableHarvest, RenewableSource
@@ -166,6 +166,11 @@ def _financial(c: sqlite3.Connection, world_id: str, start: datetime,
         _need(foreign is None and account_sums[aid] == a.balance_minor,
               "Account balance not reconciled with its complete ledger")
     return {
+        "account_balances_minor": [
+            {"account_id": a.account_id, "owner_id": a.owner_id,
+             "account_type": a.account_type.value, "currency": a.currency,
+             "balance_minor": a.balance_minor}
+            for a in sorted(accounts.values(), key=lambda x: x.account_id)],
         "currency_balances_minor": dict(sorted(Counter({
             cur: sum(a.balance_minor for a in accounts.values() if a.currency == cur)
             for cur in {a.currency for a in accounts.values()}
@@ -464,6 +469,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
           len(purchases), "Completed purchase lacks settled owned-stock receipt")
 
     eaten_by_stack = Counter()
+    eaten_people_by_day = defaultdict(set)
     for row in _rows(c, "economy_b_eat_debits_v1", world_id):
         d = _object(row["receipt_json"])
         aid = row["action_id"]
@@ -503,6 +509,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
               and bio["hunger_after"] <= bio["hunger_before"],
               "Economy debit lacks genuine Biology eaten-body effect")
         eaten_by_stack[stack_id] += 1
+        eaten_people_by_day[(int((at - start).total_seconds()) - 1) // 86400].add(act["actor_id"])
         day_for(at)["genuine_eaten_flour_units"] += 1
         evidence["food_debit_receipt_ids"].append(rid)
     _need(sum(r["kind"] == "eat" for r, _, _ in completed.values()) ==
@@ -586,6 +593,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
             "paid_purchase_minor": b["paid_purchase_minor"],
             "purchased_flour_units": b["purchased_flour_units"],
             "genuine_eaten_flour_units": b["genuine_eaten_flour_units"],
+            "paid_and_eaten_person_days": len(eaten_people_by_day[i]),
             "no_completed_economic_activity": not any(
                 b[k] for k in ("completed_work_actions", "completed_harvest_actions",
                                "completed_paid_purchases", "genuine_eaten_flour_units",
@@ -624,7 +632,8 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
             "paid_work_wages_minor", "completed_harvest_actions", "harvest_seconds",
             "harvest_units", "harvest_wages_minor", "produced_output_units",
             "completed_paid_purchases", "paid_purchase_minor",
-            "purchased_flour_units", "genuine_eaten_flour_units")},
+            "purchased_flour_units", "genuine_eaten_flour_units",
+            "paid_and_eaten_person_days")},
         "no_economic_activity_days": [d["day"] for d in daily
                                       if d["no_completed_economic_activity"]],
         "last_work_day": last_work, "last_economic_activity_day": last_econ,
