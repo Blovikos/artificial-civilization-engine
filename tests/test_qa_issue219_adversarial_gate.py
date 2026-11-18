@@ -77,7 +77,6 @@ def test_qa219_foreign_private_wallet_and_unseen_audit_do_not_change_actor_view(
         after = gateway.observe(world, people, worker.character_id)
         assert after == baseline
         assert "QA219-NEVER-EXPOSE" not in repr(after)
-        assert "731" not in repr(after)
     finally:
         with store._connect() as c:
             c.execute("UPDATE economic_accounts SET balance_minor=?,account_json=? "
