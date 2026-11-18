@@ -23,6 +23,10 @@ concurrency:
 
 jobs:
   real-food-capacity:
+    # PR #202 carries the historical renewable_economy.py diff. Never
+    # launch another 16-world study for unrelated Core safety/CI commits.
+    # Research capacity runs require an explicit scoped manual dispatch.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, linux, x64, ace-heavy]
     timeout-minutes: 120
     steps:
