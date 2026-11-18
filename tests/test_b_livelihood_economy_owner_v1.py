@@ -186,10 +186,12 @@ def test_second_buyer_cannot_buy_already_sold_unit(tmp_path):
                    100, "opening-fixture", "system_funding", world.simulation_time)
     with store._connect() as c:
         c.execute("BEGIN IMMEDIATE")
+        # Two independent residents accept the *same* last unit before
+        # either action settles; acceptance never reserves or guarantees it.
         _start_fixture_buy(c, world, people[1], owner, offer.offer_id, "b-first")
+        _start_fixture_buy(c, world, second, owner, offer.offer_id, "b-second")
         first = owner.complete_purchase(
             c, world, people[1], action_id="b-first", offer_id=offer.offer_id)
-        _start_fixture_buy(c, world, second, owner, offer.offer_id, "b-second")
         with pytest.raises(LivelihoodEconomicError, match="unavailable"):
             owner.complete_purchase(
                 c, world, second, action_id="b-second", offer_id=offer.offer_id)
