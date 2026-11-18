@@ -21,7 +21,7 @@ mount_check() {
 capacity() {
   local r="$1" free_bytes free_inodes need_bytes need_inodes
   free_bytes="$(df -B1 --output=avail -- "$r" | tail -n 1 | tr -d ' ')"
-  free_inodes="$(df -i --output=iavail -- "$r" | tail -n 1 | tr -d ' ')"
+  free_inodes="$(df --output=iavail -- "$r" | tail -n 1 | tr -d ' ')"
   [[ "$free_bytes" =~ ^[0-9]+$ && "$free_inodes" =~ ^[0-9]+$ ]] || die "Cannot measure free bytes/inodes"
   # Conservative initial reserve for two concurrent jobs, not a measured peak.
   need_bytes="${ACE_CI_MIN_AVAILABLE_BYTES:-17179869184}"   # 16 GiB
