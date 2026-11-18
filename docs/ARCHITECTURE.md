@@ -463,3 +463,8 @@ and full tests passed at PR head `7fb189cb` in Actions 44245357260.
 Research-v3 causal identification, comprehensive intermediate body-history
 reconstruction, and the 80-world cohort remain unapproved; observer evidence
 does not confer write authority or establish scientific conclusions.
+
+
+## Proposed Economist #186 — B owner claims (integration HOLD)
+
+Economist's additive `economic_action_claims_v1` and `economic_action_materials_v1` live in the *existing* SQLite economic authority. Pledged money stays in the signed account until genuine payroll; triggers constrain all wallet/treasury debit writers. Organization/personal stock claims block conflicting material changes. `record_work_in_transaction` consumes a matching claim; `settle_verified_manager_service_in_transaction` emits conditional paid/no-fee evidence inside the same Core writer. See [atomic economic action claims](specifications/ATOMIC_ECONOMIC_ACTION_CLAIMS_V1.md). Core #178 owns action/body/world CAS, physical completion adapters and virtual time. This branch does **not** enable opt-in overlapping paid actions or certify Biology / QA.
