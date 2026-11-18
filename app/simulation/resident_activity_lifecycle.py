@@ -495,12 +495,6 @@ class ResidentActivityLifecycleV1:
                 or req.outcome not in ("cancel", "complete")
                 or not _utc_second(req.at_utc)):
             raise ActivityBlocked("Malformed typed terminal request.")
-        if req.outcome == "complete" and (
-            self.completion is None or
-            (not self.fixture_mode and
-             self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS)
-        ):
-            raise ActivityBlocked("Domain completion contracts not approved.")
         identity = _fingerprint({**asdict(req), "at_utc": req.at_utc.isoformat(),
                                  "completion": (self.completion.contract_version
                                                 if req.outcome == "complete" else None)})
@@ -514,6 +508,12 @@ class ResidentActivityLifecycleV1:
                 if action["terminal_id"] != req.operation_id or action["terminal_fingerprint"] != identity:
                     raise ActivityBlocked("Terminal replay changed identity or outcome.")
                 return json.loads(action["terminal_receipt"])
+            if req.outcome == "complete" and (
+                self.completion is None or
+                (not self.fixture_mode and
+                 self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS)
+            ):
+                raise ActivityBlocked("Domain completion contracts not approved.")
             residents = self._cas(c, world, people)
             if req.at_utc != world.simulation_time or action["status"] != "active":
                 raise ActivityBlocked("Stale head or inactive action.")
