@@ -34,7 +34,7 @@ _REQUIRED = frozenset({
     "economic_ledger_entries", "enterprise_offers", "enterprise_purchases",
     "economy_b_purchase_receipts_v1", "economy_b_purchase_intents_v1",
     "economy_b_eat_claims_v1", "economy_b_eat_debits_v1",
-    "economy_b_harvest_receipts_v1", "harvest_service_payments_v1",
+    "economy_b_harvest_receipts_v1",
     "renewable_sources", "renewable_regeneration", "renewable_harvests",
     "organizations", "resource_stacks",
 })
@@ -220,6 +220,20 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
         "SELECT name FROM sqlite_master WHERE type='table'")}
     _need(_REQUIRED <= tables,
           "Incomplete signed economic observer tables: " + repr(sorted(_REQUIRED - tables)))
+    # The harvest-service ledger is installed lazily by its own domain engine.
+    # Its absence is truthful only when the authoritative world has *zero*
+    # completed B harvest actions and zero B harvest owner receipts.
+    if "harvest_service_payments_v1" not in tables:
+        harvest_receipt = c.execute(
+            "SELECT 1 FROM economy_b_harvest_receipts_v1 WHERE world_id=? LIMIT 1",
+            (world_id,)).fetchone()
+        harvest_action = c.execute(
+            "SELECT 1 FROM core_activity_actions_v1 "
+            "WHERE world_id=? AND kind='harvest' AND status='completed' LIMIT 1",
+            (world_id,)).fetchone()
+        _need(harvest_receipt is None and harvest_action is None,
+              "Missing authoritative harvest-service payroll table")
+
     _need(coverage.get("contract_version") == CORE_V1
           and (days == 30 or (
               coverage.get("horizon_contract") == "livelihood_b_horizon_90_v1"
