@@ -18,6 +18,7 @@ def _world(days, seed):
         rows.append({
             "day": day,
             "observed_residents": 12,
+            "need_updates": 6,
             "severe_hunger_residents_12": 12 if hungry else 0,
             "paid_eaters_12": 1 if day == 1 else 0,
             "paid_orders": 1 if day == 1 else 0,
@@ -64,6 +65,9 @@ def test_hunger_horizons_preserves_distinct_denominators_and_last_ten(tmp_path):
     arm = result["arms"]["30"]["unfatigued"]
     assert arm["all_days"]["day_end_severe_hunger_over_0_9"] == 12 * 28
     assert arm["all_days"]["resident_days"] == 360
+    assert arm["all_days"]["daily_hunger_checkpoint_updates"] == 180
+    assert arm["all_days"]["daily_hunger_checkpoint_only_partial"]
+    assert arm["all_days"]["all_resident_elapsed_physiology_verified"] is False
     assert arm["all_days"]["market_snapshot_hunger_at_least_0_75"] == 6 * 28
     assert arm["all_days"]["market_observed_resident_days"] == 6 * 30
     assert arm["all_days"]["actual_flour_eaten_portions"] == 1
@@ -73,6 +77,8 @@ def test_hunger_horizons_preserves_distinct_denominators_and_last_ten(tmp_path):
     assert result["first_30_day_prefix_check"]["unfatigued"][
         "first_30_day_observed_metrics_identical"]
     assert "336 / 360" in format_table(result)
+    assert "180/360" in format_table(result)
+    assert "НЕЛЬЗЯ" in format_table(result)
 
 
 def test_horizon_divergence_is_reported_not_mislabeled_as_improvement(tmp_path):
@@ -88,7 +94,7 @@ def test_horizon_divergence_is_reported_not_mislabeled_as_improvement(tmp_path):
         "first_30_day_observed_metrics_identical"]
 
 
-@pytest.mark.parametrize("mutation", ["seed", "cash", "missing_day", "missing_market"])
+@pytest.mark.parametrize("mutation", ["seed", "cash", "missing_day", "missing_market", "missing_checkpoint"])
 def test_invalid_or_incomplete_horizon_fails_closed(tmp_path, mutation):
     _seed(tmp_path)
     path = tmp_path / "90" / "unfatigued" / "renewable-report.json"
@@ -99,8 +105,10 @@ def test_invalid_or_incomplete_horizon_fails_closed(tmp_path, mutation):
         data["closing_world_cash_minor"] = 110
     elif mutation == "missing_day":
         data["daily"].pop()
-    else:
+    elif mutation == "missing_market":
         data["daily"][0].pop("household_access")
+    else:
+        data["daily"][0].pop("need_updates")
     _write(path, data)
     with pytest.raises(ValueError):
         summarize_horizons(tmp_path, seed=77, source_sha="abc123")
