@@ -193,6 +193,44 @@ class SQLiteStore:
                     PRIMARY KEY(world_id, interval_id)
                 )
             """)
+            # Research v3 only: 0=opening and 1..30=real UTC day-end.
+            # Append-only records are written by the SAME action/quiet SQLite
+            # writer; historical worlds and snapshot schemas remain untouched.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_v3_day_boundaries_v1 (
+                    world_id TEXT NOT NULL,
+                    day_index INTEGER NOT NULL CHECK(day_index BETWEEN 0 AND 30),
+                    boundary_utc TEXT NOT NULL,
+                    simulation_tick INTEGER NOT NULL,
+                    world_sha256 TEXT NOT NULL,
+                    population_sha256 TEXT NOT NULL,
+                    previous_sha256 TEXT NOT NULL,
+                    boundary_sha256 TEXT NOT NULL,
+                    cause_kind TEXT NOT NULL,
+                    cause_id TEXT NOT NULL,
+                    event_ids_json TEXT NOT NULL,
+                    domain_receipt_ids_json TEXT NOT NULL,
+                    PRIMARY KEY(world_id,day_index)
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_v3_day_bodies_v1 (
+                    world_id TEXT NOT NULL,
+                    day_index INTEGER NOT NULL CHECK(day_index BETWEEN 0 AND 30),
+                    resident_id TEXT NOT NULL,
+                    body_json TEXT NOT NULL,
+                    body_sha256 TEXT NOT NULL,
+                    PRIMARY KEY(world_id,day_index,resident_id)
+                )
+            """)
+            for table in ("core_v3_day_boundaries_v1", "core_v3_day_bodies_v1"):
+                for operation in ("UPDATE", "DELETE"):
+                    connection.execute(f"""
+                        CREATE TRIGGER IF NOT EXISTS
+                        immutable_{table}_{operation.lower()}
+                        BEFORE {operation} ON {table}
+                        BEGIN SELECT RAISE(ABORT, 'v3 evidence is append-only'); END
+                    """)
             # Additive event-time receipts: ordinary actions and zero-second
             # head drains retain provenance without altering old snapshots.
             connection.execute("""
@@ -847,6 +885,23 @@ class SQLiteStore:
                 action_result.completed_at.isoformat(),
                 action_result.model_dump_json(),
             ))
+            if v3_preconditions is not None:
+                from app.simulation.v3_day_evidence import record_v3_boundary_transition
+                before_people = [
+                    CharacterState.model_validate_json(encoded)
+                    for encoded in v3_preconditions.expected_characters.values()
+                ]
+                record_v3_boundary_transition(
+                    connection, before_world=original, after_world=world,
+                    before_people=before_people,
+                    after_people=[character, *additional_characters],
+                    cause_kind="action", cause_id=action_result.action_id,
+                    event_ids=tuple(dict.fromkeys([
+                        *(event.event_id for event in events),
+                        *action_result.resulting_event_ids,
+                    ])),
+                    domain_receipt_ids=receipts if v3_domain_hook is not None else (),
+                )
         # Return only AFTER the context manager successfully commits.
         # Do not echo a provisional material event on failure.
         return material_event if timed_harvest is not None else None
