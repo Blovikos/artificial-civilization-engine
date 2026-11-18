@@ -1,0 +1,484 @@
+"""Read-only verification of the Core/Biology effect-v2 causal state chain.
+
+A v1 UTC coverage report alone is deliberately not sufficient. All reads here
+run in one SQLite snapshot. Neither reports nor JSON become a state writer.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+
+from app.domain.enterprise import EnterprisePurchase
+from app.domain.models import BodyState, CharacterState, WorldState
+from app.simulation.causal_time import V3_RESIDENTS, _body_hash, _utc_second
+from app.simulation.core_b_physical_effect_v2 import (
+    EFFECT_CONTRACT_V2, ENROLL_TABLE, BOUNDARY_TABLE, RECEIPT_TABLE,
+    PhysicalEffectBlocked, _require, _hash, _json, canonical_profile_v2,
+)
+from app.simulation.physical_time_v1 import PhysicalTimeCarryV1, PhysicalTimeEngineV1
+from app.simulation.b_livelihood_horizon_v1 import authoritative_b_horizon_end_v1
+
+
+def _obj(raw):
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise PhysicalEffectBlocked("Malformed persisted physical evidence") from exc
+    _require(isinstance(value, dict), "Physical evidence must be object")
+    return value
+
+
+def _utc(raw):
+    try:
+        value = datetime.fromisoformat(raw)
+    except (ValueError, TypeError) as exc:
+        raise PhysicalEffectBlocked("Malformed v2 UTC instant") from exc
+    _require(_utc_second(value), "Untrusted UTC precision/timezone")
+    return value
+
+
+def _row(c, sql, args, label):
+    row = c.execute(sql, args).fetchone()
+    _require(row is not None, "Missing authoritative " + label)
+    return row
+
+
+def _as_body(raw, label):
+    try:
+        return BodyState.model_validate_json(raw)
+    except ValueError as exc:
+        raise PhysicalEffectBlocked("Invalid typed " + label) from exc
+
+
+def _as_carry(raw):
+    try:
+        return PhysicalTimeCarryV1.model_validate_json(raw)
+    except ValueError as exc:
+        raise PhysicalEffectBlocked("Invalid typed v2 carry") from exc
+
+
+def _needs(body):
+    return {key: getattr(body, key)
+            for key in ("hunger", "thirst", "energy", "age_days")}
+
+
+def _equal(actual, expected, label):
+    _require(actual.model_dump(mode="json") == expected.model_dump(mode="json"),
+             "Body mismatch: " + label)
+
+
+def _receipt_v1(c, world_id, boundary_id, actor_id, v2, before, passive, carry):
+    row = _row(c, """SELECT receipt_json FROM core_activity_physical_receipts_v1
+        WHERE world_id=? AND boundary_id=? AND actor_id=?""",
+        (world_id, boundary_id, actor_id), "Biology v1 interval")
+    r = _obj(row["receipt_json"])
+    _require(r.get("receipt_id") == v2["v1_receipt_id"]
+             and r.get("contract_version") == "biology.physical_time.v1"
+             and r.get("world_id") == world_id and r.get("actor_id") == actor_id
+             and r.get("boundary_id") == boundary_id
+             and r.get("from_utc") == v2["from_utc"]
+             and r.get("to_utc") == v2["to_utc"]
+             and r.get("elapsed_seconds") == v2["elapsed_seconds"]
+             and r.get("body_before_sha256") == _hash(before.model_dump_json())
+             and r.get("body_after_sha256") == _hash(passive.model_dump_json())
+             and r.get("carry_after") == carry.model_dump(mode="json"),
+             "Biology v1 hash/carry does not match authentic v2 state")
+    return r["receipt_id"]
+
+
+def _terminal_actions(c, world_id, boundary_id, actor_id, record, endpoint):
+    rows = c.execute("""SELECT action_id,kind,started_at,ends_at,status,
+        terminal_receipt FROM core_activity_actions_v1
+        WHERE world_id=? AND actor_id=? AND terminal_id LIKE ? ORDER BY action_id""",
+        (world_id, actor_id, "boundary:" + boundary_id + ":%")).fetchall()
+    actual = [
+        {"action_id": r["action_id"], "kind": r["kind"],
+         "started_at": r["started_at"], "ends_at": r["ends_at"],
+         "status": r["status"], "terminal": _obj(r["terminal_receipt"])}
+        for r in rows
+    ]
+    _require(actual == record["terminals"], "Missing/orphan/forged terminal link")
+    for action in actual:
+        t = action["terminal"]
+        aid = action["action_id"]
+        _require(action["status"] in ("completed", "cancelled")
+                 and action["ends_at"] == endpoint.isoformat()
+                 and _utc(action["started_at"]) < endpoint
+                 and t.get("world_id") == world_id
+                 and t.get("action_id") == aid
+                 and t.get("status") == action["status"]
+                 and t.get("operation_id") == "boundary:" + boundary_id + ":" + aid
+                 and t.get("at_utc") == endpoint.isoformat(),
+                 "Forged completion identity or non-due action")
+        _require(isinstance(t.get("domain_receipt_ids"), list),
+                 "Terminal missing authoritative owner receipt list")
+        if action["status"] == "cancelled":
+            _require(not t["domain_receipt_ids"], "Cancelled action minted settlement")
+    return actual
+
+
+def _completion(c, world_id, action, body, world_start, water_deltas, actor):
+    """Recompute only the terminal Biology delta; never re-run an economy writer."""
+    aid, kind = action["action_id"], action["kind"]
+    ids = action["terminal"]["domain_receipt_ids"]
+    if action["status"] == "cancelled":
+        return
+    elapsed = int((_utc(action["ends_at"]) -
+                   _utc(action["started_at"])).total_seconds())
+    if kind == "sleep":
+        _require(elapsed == 7200 and len(ids) == 1, "Forged 7200-second sleep")
+        row = _row(c, """SELECT receipt_id,receipt_json FROM
+            core_activity_biology_completions_v1 WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "sleep completion")
+        r = _obj(row["receipt_json"])
+        next_energy = min(1.0, body.energy + 0.25)
+        _require(ids == [row["receipt_id"]]
+                 and r.get("action_id") == aid and r.get("kind") == "sleep"
+                 and r.get("completed_at") == action["ends_at"]
+                 and r.get("details", {}).get("elapsed_seconds") == 7200
+                 and r["details"].get("energy_before") == body.energy
+                 and r["details"].get("energy_after") == next_energy
+                 and r["details"].get("energy_credit") == next_energy - body.energy,
+                 "Unbacked sleep energy settlement")
+        body.energy = next_energy
+    elif kind == "drink":
+        _require(len(ids) == 1, "Unbacked drink receipt")
+        row = _row(c, """SELECT receipt_id,receipt_json FROM
+            core_activity_biology_completions_v1 WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "finite drink completion")
+        r = _obj(row["receipt_json"])
+        d = r.get("details", {})
+        reservation = _row(c, """SELECT reservation_json FROM
+            core_activity_drink_reservations_v1 WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "finite water reservation")
+        reserved = _obj(reservation["reservation_json"])
+        src = d.get("source_object_id")
+        _require(ids == [row["receipt_id"]]
+                 and r.get("action_id") == aid and r.get("kind") == "drink"
+                 and r.get("completed_at") == action["ends_at"]
+                 and d.get("action_id") == aid and d.get("completed_at") == action["ends_at"]
+                 and reserved.get("source_object_id") == src
+                 and reserved.get("origin_receipt") == d.get("origin_receipt")
+                 and reserved.get("volume_ml") == d.get("volume_ml")
+                 and reserved.get("due_at") == action["ends_at"]
+                 and reserved.get("started_at") == action["started_at"]
+                 and d.get("thirst_before") == body.thirst
+                 and d.get("thirst_after") == max(0.0, body.thirst - d.get("thirst_relief", -1))
+                 and type(d.get("volume_ml")) is int and d["volume_ml"] > 0
+                 and d.get("stock_before_ml") - d.get("stock_after_ml") == d["volume_ml"],
+                 "Unbacked finite-water debit or thirst relief")
+        _require(src in world_start.objects, "Drink source absent from prior world")
+        water_deltas[src] = water_deltas.get(src, 0) + d["volume_ml"]
+        body.thirst = d["thirst_after"]
+    elif kind == "eat":
+        _require(elapsed == 1800 and len(ids) == 2,
+                 "Unbacked 1800-second paid food completion")
+        row = _row(c, """SELECT receipt_json,actor_id,stack_id FROM
+            economy_b_eat_debits_v1 WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "Economist actual eaten-food debit")
+        debit = _obj(row["receipt_json"])
+        owner = _obj(_row(c, """SELECT receipt_json FROM
+            core_activity_livelihood_receipts_v1 WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "Biology/Economist owner join")["receipt_json"])
+        b = owner.get("biology", {})
+        _require(owner.get("kind") == "eat" and owner.get("action_id") == aid
+                 and owner.get("domain_receipt_ids") == ids
+                 and owner.get("economy") == debit
+                 and debit.get("debit_receipt_id") == ids[0]
+                 and ids[1] == "biology:b-owned-food:" + aid
+                 and debit.get("world_id") == world_id
+                 and debit.get("actor_id") == actor
+                 and row["actor_id"] == actor and row["stack_id"] == debit.get("stack_id")
+                 and debit.get("consumed_units") == 1
+                 and debit.get("quantity_before_units") - debit.get("quantity_after_units") == 1
+                 and debit.get("completed_at") == action["ends_at"]
+                 and b.get("action_id") == aid
+                 and b.get("debit_receipt_id") == ids[0]
+                 and b.get("purchase_id") == debit.get("purchase_id")
+                 and b.get("purchase_transaction_id") == debit.get("purchase_transaction_id")
+                 and b.get("hunger_before") == body.hunger
+                 and b.get("hunger_after") == max(0.0, body.hunger - b.get("hunger_relief", -1))
+                 and b.get("completed_at") == action["ends_at"],
+                 "Food relief is not linked to an actual paid one-unit stock debit")
+        purchase = _row(c, """SELECT purchase_json FROM enterprise_purchases
+            WHERE world_id=? AND purchase_id=?""",
+            (world_id, debit["purchase_id"]), "original paid enterprise purchase")
+        paid = EnterprisePurchase.model_validate_json(purchase["purchase_json"])
+        _require(paid.transaction_id == debit["purchase_transaction_id"]
+                 and paid.world_id == world_id
+                 and c.execute("""SELECT 1 FROM economic_transactions
+                    WHERE world_id=? AND transaction_id=?""",
+                    (world_id, paid.transaction_id)).fetchone() is not None,
+                 "Food source has no genuine paid origin transaction")
+        body.hunger = b["hunger_after"]
+    elif kind == "harvest":
+        _require(len(ids) == 2, "Unbacked harvest receipt")
+        owner = _obj(_row(c, """SELECT receipt_json FROM
+            core_activity_livelihood_receipts_v1 WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "Economist harvest settlement")["receipt_json"])
+        actual = _row(c, """SELECT receipt_json FROM economy_b_harvest_receipts_v1
+            WHERE action_id=?""", (aid,), "harvest resource/payment receipt")
+        intent = _row(c, """SELECT policy_json,authorization_json FROM
+            core_activity_livelihood_intents_v1 WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "signed physical harvest policy")
+        from app.simulation.timed_harvest import TimedHarvestAuthorization
+        from app.simulation.timed_renewable_harvest import HarvestPhysicalPolicy
+        from app.simulation.harvest_body_completion_v1 import complete_harvest_exertion
+        auth = TimedHarvestAuthorization.model_validate_json(intent["authorization_json"])
+        policy = HarvestPhysicalPolicy.model_validate_json(intent["policy_json"])
+        clone = actor.model_copy(deep=True)
+        clone.body = body.model_copy(deep=True)
+        computed = complete_harvest_exertion(
+            clone, signed_policy=policy, authorization=auth, action_id=aid,
+            started_at=_utc(action["started_at"]), completed_at=_utc(action["ends_at"]))
+        _require(owner.get("kind") == "harvest"
+                 and owner.get("domain_receipt_ids") == ids
+                 and owner.get("biology") == computed.model_dump(mode="json")
+                 and owner.get("economy") == _obj(actual["receipt_json"])
+                 and ids[1] == "biology:b-harvest-body:" + aid,
+                 "Harvest exercise requires actual owner settlement")
+        body.__dict__.update(clone.body.__dict__)
+    elif kind == "work":
+        _require(len(ids) == 1 and ids[0] == "economy:paid-work:" + aid,
+                 "Work not linked to paid labor")
+        row = _row(c, """SELECT receipt_id,receipt_json FROM
+            core_activity_paid_receipts_v1 WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "actual payroll receipt")
+        r = _obj(row["receipt_json"])
+        _require(row["receipt_id"] == ids[0]
+                 and r.get("action_id") == aid
+                 and type(r.get("paid_minor")) is int
+                 and r["paid_minor"] >= 0
+                 and r.get("transaction_id") is not None
+                 and c.execute("""SELECT 1 FROM economic_transactions WHERE
+                    world_id=? AND transaction_id=?""",
+                    (world_id, r["transaction_id"])).fetchone() is not None,
+                 "Work cannot settle without real payment")
+    elif kind == "buy":
+        _require(len(ids) == 1, "Unlinked local purchase")
+        r = _row(c, """SELECT receipt_json FROM economy_b_purchase_receipts_v1
+            WHERE action_id=?""", (aid,), "paid purchase")
+        owner = _obj(_row(c, """SELECT receipt_json FROM core_activity_livelihood_receipts_v1
+            WHERE world_id=? AND action_id=?""", (world_id, aid),
+            "purchase owner join")["receipt_json"])
+        _require(owner.get("domain_receipt_ids") == ids
+                 and owner.get("economy") == _obj(r["receipt_json"]),
+                 "Purchase must be truly owner-settled")
+    else:
+        raise PhysicalEffectBlocked("Unknown completed action cannot grant certified effect")
+
+
+def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
+    """Independently replay actual body law and signed endpoint links without writes."""
+    _require(isinstance(world_id, str) and bool(world_id), "World id required")
+    _require(required_days is None or (
+        type(required_days) is int and required_days in (30, 90)),
+        "Only exact D30 or D90 certification supported")
+    with store._connect() as c:
+        c.execute("BEGIN")
+        tables = {r["name"] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        _require({ENROLL_TABLE, RECEIPT_TABLE, BOUNDARY_TABLE,
+                  "core_activity_boundaries_v1", "core_activity_physical_receipts_v1",
+                  "core_activity_day_snapshots_v1"} <= tables,
+                 "Signed physical-effect v2 evidence missing")
+        world = WorldState.model_validate_json(_row(
+            c, "SELECT state_json FROM world_snapshots WHERE world_id=?",
+            (world_id,), "persisted world")["state_json"])
+        _require(world.world_id == world_id
+                 and world.properties.get("core_resident_livelihood_dispatcher_v1") == 1
+                 and world.properties.get("core_activity_physical_contract_v1")
+                     == "biology.physical_time.v1",
+                 "Not an opted-in signed B world")
+        try:
+            horizon = authoritative_b_horizon_end_v1(c, world)
+        except ValueError as exc:
+            raise PhysicalEffectBlocked("Unsigned B90 horizon") from exc
+        for forbidden in ("core_v3_day_evidence_enrollment_v1",
+                          "core_v3_day_evidence_obligation_v1"):
+            if forbidden in tables:
+                _require(c.execute(f"SELECT 1 FROM {forbidden} WHERE world_id=?",
+                                   (world_id,)).fetchone() is None,
+                         "Mixed RC3/production B writer")
+        enrollment = _row(c, f"SELECT * FROM {ENROLL_TABLE} WHERE world_id=?",
+                          (world_id,), "physical v2 enrollment")
+        profile = canonical_profile_v2()
+        _require(enrollment["contract_version"] == EFFECT_CONTRACT_V2
+                 and enrollment["opening_utc"] == V3_START_UTC.isoformat()
+                 and enrollment["profile_json"] == _json(profile)
+                 and enrollment["profile_sha256"] == _hash(_json(profile)),
+                 "Wrong immutable Biology rates or profile signature")
+        opening = _obj(enrollment["opening_json"])
+        _require(set(opening.get("actors", {})) == V3_RESIDENTS,
+                 "Opening anchor lacks precisely twelve original residents")
+        persons = {aid: CharacterState.model_validate_json(
+            data["character_json"]) for aid, data in opening["actors"].items()}
+        carries = {aid: _as_carry(data["carry_json"])
+                   for aid, data in opening["actors"].items()}
+        _require(all(persons[aid].world_id == world_id and
+                     persons[aid].character_id == aid for aid in V3_RESIDENTS),
+                 "Forged opening character ownership")
+        from app.simulation.b_livelihood_horizon_v1 import B_HORIZON_90_V1, B_HORIZON_PROPERTY_V1
+        if world.properties.get(B_HORIZON_PROPERTY_V1) == B_HORIZON_90_V1:
+            anchor = _row(c, """SELECT opening_bodies_sha256 FROM
+                core_activity_b_horizon_enrollments_v1 WHERE world_id=?""",
+                (world_id,), "B90 signed opening")
+            _require(_body_hash(list(persons.values())) == anchor["opening_bodies_sha256"],
+                     "B90 opening bodies disagree with original horizon commitment")
+        records = c.execute("""SELECT boundary_id,receipt_json FROM
+            core_activity_boundaries_v1 WHERE world_id=?""", (world_id,)).fetchall()
+        ordered = sorted(((_obj(r["receipt_json"]), r["boundary_id"]) for r in records),
+                         key=lambda item: item[0].get("start_utc", ""))
+        v2boundaries = c.execute(f"SELECT * FROM {BOUNDARY_TABLE} WHERE world_id=?",
+                                 (world_id,)).fetchall()
+        evidence_rows = c.execute(f"SELECT * FROM {RECEIPT_TABLE} WHERE world_id=?",
+                                  (world_id,)).fetchall()
+        _require(len(v2boundaries) == len(ordered)
+                 and len(evidence_rows) == 12 * len(ordered),
+                 "Missing/duplicated/orphaned physical v2 boundary or actor")
+        bound_by_id = {r["boundary_id"]: r for r in v2boundaries}
+        effects = {(r["boundary_id"], r["actor_id"]): _obj(r["receipt_json"])
+                   for r in evidence_rows}
+        _require(len(bound_by_id) == len(ordered) and len(effects) == len(evidence_rows),
+                 "Duplicate signed v2 identity")
+        cursor = _utc(enrollment["opening_utc"])
+        previous_world = opening["world_json"]
+        seconds_per_actor = {aid: 0 for aid in sorted(V3_RESIDENTS)}
+        day_ends = []
+        tick = None
+        for boundary, bid in ordered:
+            start, end = _utc(boundary.get("start_utc")), _utc(boundary.get("end_utc"))
+            duration = int((end - start).total_seconds())
+            midnight = datetime.combine(start.date() + timedelta(days=1),
+                                        datetime.min.time(), tzinfo=timezone.utc)
+            _require(start == cursor and start < end <= midnight and end <= horizon
+                     and duration == boundary.get("elapsed_seconds")
+                     and boundary.get("boundary_id") == bid
+                     and boundary.get("world_id") == world_id
+                     and type(boundary.get("new_tick")) is int
+                     and type(boundary.get("old_tick")) is int
+                     and boundary["new_tick"] == boundary["old_tick"] + 1
+                     and (tick is None or boundary["old_tick"] == tick),
+                     "Gapped/double-charged physical UTC interval")
+            v2boundary = bound_by_id.get(bid)
+            _require(v2boundary is not None and
+                     v2boundary["world_before_json"] == previous_world,
+                     "World state changed outside signed boundary")
+            world_before = WorldState.model_validate_json(previous_world)
+            world_after = WorldState.model_validate_json(v2boundary["world_after_json"])
+            _require(world_before.simulation_time == start
+                     and world_after.simulation_time == end
+                     and world_after.simulation_tick == boundary["new_tick"],
+                     "World clock not carried by v2 boundary")
+            water_deltas = {}
+            all_terminals = []
+            seen_v1 = []
+            for aid in sorted(V3_RESIDENTS):
+                e = effects.get((bid, aid))
+                _require(e is not None and e.get("contract_version") == EFFECT_CONTRACT_V2
+                         and e.get("world_id") == world_id
+                         and e.get("actor_id") == aid
+                         and e.get("boundary_id") == bid
+                         and e.get("profile_sha256") == enrollment["profile_sha256"]
+                         and e.get("from_utc") == start.isoformat()
+                         and e.get("to_utc") == end.isoformat()
+                         and e.get("elapsed_seconds") == duration,
+                         "Missing or forged per-person v2 interval/profile")
+                before = _as_body(e["body_before_json"], "before")
+                passive = _as_body(e["body_after_passive_json"], "passive")
+                complete = _as_body(e["body_after_completion_json"], "completion")
+                carry_before = _as_carry(e["carry_before_json"])
+                carry_passive = _as_carry(e["carry_after_passive_json"])
+                carry_final = _as_carry(e["carry_after_json"])
+                _equal(before, persons[aid].body, "previous final -> next opening")
+                _require(carry_before == carries[aid], "Carry discontinuity")
+                recomputed = before.model_copy(deep=True)
+                next_carry = carry_before.model_copy(deep=True)
+                PhysicalTimeEngineV1().advance(recomputed, next_carry, duration)
+                _equal(passive, recomputed, "pure Biology passive law/rates")
+                _require(next_carry == carry_passive == carry_final,
+                         "Forged passive carry or completion carry")
+                for label, body in (("before", before), ("passive", passive),
+                                    ("completion", complete)):
+                    _require(e["needs_" + label] == _needs(body)
+                             and e["body_" + label + "_sha256"] ==
+                                 _hash(body.model_dump_json()),
+                             "Forged body digest or typed needs")
+                seen_v1.append(_receipt_v1(
+                    c, world_id, bid, aid, e, before, passive, carry_passive))
+                actor = persons[aid].model_copy(deep=True)
+                expected = passive.model_copy(deep=True)
+                terminals = _terminal_actions(c, world_id, bid, aid, e, end)
+                _require(len(terminals) <= 1,
+                         "Occupied resident completed more than one same-time action")
+                for t in terminals:
+                    all_terminals.append(t["action_id"])
+                    _completion(c, world_id, t, expected, world_before, water_deltas, actor)
+                _equal(complete, expected, "actor-only terminal settlement")
+                persons[aid].body = complete
+                carries[aid] = carry_final
+                seconds_per_actor[aid] += duration
+            _require(set(boundary.get("physical_receipt_ids", ())) == set(seen_v1)
+                     and len(boundary.get("physical_receipt_ids", ())) == 12
+                     and sorted(boundary.get("ending_action_ids", ())) == sorted(all_terminals)
+                     and _body_hash(list(persons.values())) == boundary.get("after_body_sha256"),
+                     "Boundary does not link all twelve effects/completions")
+            for src, spent in water_deltas.items():
+                _require(src in world_after.objects
+                         and type(world_before.objects[src].properties.get("water_quantity_ml")) is int
+                         and world_before.objects[src].properties["water_quantity_ml"] -
+                             world_after.objects[src].properties.get("water_quantity_ml", -1) == spent,
+                         "Real water source stock did not debit signed volume")
+            if end == midnight:
+                snapshots = c.execute("""SELECT actor_id,state_json FROM
+                    core_activity_day_snapshots_v1 WHERE world_id=? AND day_end_utc=?""",
+                    (world_id, end.isoformat())).fetchall()
+                _require(len(snapshots) == 12
+                         and {s["actor_id"] for s in snapshots} == V3_RESIDENTS,
+                         "Midnight lacks twelve real resident snapshots")
+                for s in snapshots:
+                    saved = CharacterState.model_validate_json(s["state_json"])
+                    _equal(saved.body, persons[s["actor_id"]].body,
+                           "UTC midnight recorded body")
+                day_ends.append(end.isoformat())
+            previous_world = v2boundary["world_after_json"]
+            cursor, tick = end, boundary["new_tick"]
+        _require(cursor == world.simulation_time
+                 and (tick is None or tick == world.simulation_tick),
+                 "Physical v2 head does not match authoritative clock")
+        _require(previous_world == world.model_dump_json(),
+                 "Last v2 world not equal persisted world")
+        heads = c.execute("""SELECT character_id,state_json FROM character_snapshots
+            WHERE world_id=?""", (world_id,)).fetchall()
+        _require(len(heads) == 12 and {r["character_id"] for r in heads} == V3_RESIDENTS,
+                 "Persisted head has missing/extra bodies")
+        for row in heads:
+            saved = CharacterState.model_validate_json(row["state_json"])
+            _equal(saved.body, persons[row["character_id"]].body, "persisted final body")
+            carry = _row(c, """SELECT contract_version,carry_json,body_snapshot_sha256
+                FROM core_activity_physical_carry_v1 WHERE world_id=? AND actor_id=?""",
+                (world_id, row["character_id"]), "final persisted carry")
+            _require(carry["contract_version"] == "biology.physical_time.v1"
+                     and _as_carry(carry["carry_json"]) == carries[row["character_id"]]
+                     and carry["body_snapshot_sha256"] == _hash(saved.model_dump_json()),
+                     "Physical v2 final carry/body CAS mismatch")
+        elapsed = int((cursor - _utc(enrollment["opening_utc"])).total_seconds())
+        _require(set(seconds_per_actor.values()) == {elapsed}
+                 and len(day_ends) == elapsed // 86400
+                 and c.execute("""SELECT COUNT(*) FROM core_activity_day_snapshots_v1
+                    WHERE world_id=?""", (world_id,)).fetchone()[0] == len(day_ends) * 12,
+                 "Physical duration/day-end census not complete")
+        if required_days is not None:
+            _require(elapsed == required_days * 86400
+                     and len(day_ends) == required_days,
+                     "Physical v2 not complete for exact D30/D90")
+        return {
+            "contract_version": EFFECT_CONTRACT_V2, "world_id": world_id,
+            "profile_sha256": enrollment["profile_sha256"],
+            "from_utc": enrollment["opening_utc"], "head_utc": cursor.isoformat(),
+            "charged_seconds_per_resident": seconds_per_actor,
+            "verified_day_end_resident_records": len(day_ends) * 12,
+            "complete_day_end_checkpoints": day_ends,
+            "boundary_count": len(ordered),
+            "measurement_status": "engineering_effects_certified_owner_qa_pending",
+            "scientific_claim": False,
+        }
