@@ -153,3 +153,22 @@ def test_paid_food_eaten_after_purchase_once_for_all_twelve(tmp_path):
     after = _snapshot(restarted)
     assert again.economic.run(restarted.store.load_world(f.world.world_id), ap, token) == meal
     assert _snapshot(restarted) == after
+
+
+
+def test_postwork_retail_window_uses_frozen_manager_slot_and_restart(tmp_path):
+    f = _six_firms(tmp_path / "postwork-restart", h=6, fee=0)
+    d = f.dispatcher()
+    world, ap, token = _reach(d, "postwork_market")
+    assert token == "econ:0" and world.simulation_time >= ap.opens
+    before_time = world.simulation_time
+    decision = d.step()
+    assert decision.phase == "postwork_market"
+    assert decision.operation == "list"
+    assert decision.status in ("committed", "no_offer", "market_rejected")
+    assert f.store.load_world(f.world.world_id).simulation_time == before_time
+    restarted = _reopen(f)
+    d2 = restarted.dispatcher()
+    after = _snapshot(restarted)
+    assert d2.economic.run(restarted.store.load_world(f.world.world_id), ap, token) == decision
+    assert _snapshot(restarted) == after
