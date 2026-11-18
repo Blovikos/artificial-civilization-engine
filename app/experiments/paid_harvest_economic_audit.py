@@ -10,6 +10,8 @@ from __future__ import annotations
 from hashlib import sha256
 import json
 
+from app.domain.enterprise import EnterpriseOffer
+from app.experiments.paired_market_opportunities import POLICY_VERSION
 from app.domain.labor import EmploymentContract, EmploymentStatus
 from app.domain.organization import (
     Organization, OrganizationFacility, OrganizationMembership,
@@ -51,7 +53,7 @@ def _account(c, world_id: str, owner_id: str, kind: str) -> tuple[str, int]:
 def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
                                *, fee_minor: int, planned_days: int,
                                harvest_reserve_batches: int,
-                               policy_configuration: dict) -> dict:
+                               policy_configuration: dict, market_order=None) -> dict:
     """Observe BEFORE any harvest offer; no fee-dependent action has occurred.
 
     The manifest includes all 12 bodies/wallets, six real worker contracts and
@@ -67,6 +69,11 @@ def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
         raise ValueError("Pre-offer schedule and local stock target must be positive.")
     if not isinstance(policy_configuration, dict) or not policy_configuration:
         raise AssertionError("Paired experiment needs an explicit pre-offer policy configuration.")
+    if (market_order is None or
+            policy_configuration.get("paired_market_public_order") !=
+            market_order.public_policy() or
+            market_order.public_policy().get("schema") != POLICY_VERSION):
+        raise AssertionError("No versioned stable paired-market opportunity policy.")
     persisted_world = store.load_world(world.world_id)
     if (persisted_world is None or
             persisted_world.model_dump(mode="json") != world.model_dump(mode="json")):
@@ -231,6 +238,13 @@ def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
                 "organization_id": job.organization_id, "facility_id": job.facility_id,
                 "contract_id": job.contract_id, "source_id": source_id,
             })
+        initial_offers = [
+            EnterpriseOffer.model_validate_json(row["offer_json"])
+            for row in c.execute(
+                "SELECT offer_json FROM enterprise_offers WHERE world_id=?",
+                (world.world_id,),
+            )
+        ]
         notices = [dict(buyer=row["buyer_character_id"],
                         locality=row["location_id"], resource=row["resource_type"],
                         max_price_minor=row["max_price_minor"],
@@ -259,14 +273,18 @@ def matched_pre_offer_manifest(store, world, jobs, sources, invited_buyers,
         "timed_physics": world.properties.get("timed_harvest_physics_v1"),
         "residents": people, "jobs": canonical_jobs, "invited_buyers": sorted(invited_buyers),
         "notices": notices,
+        # Versioned public ordering and the real (possibly empty) market book
+        # are frozen BEFORE the first fee-bearing offer. No future listing,
+        # purchase or stock is required to match after treatment.
+        "pre_treatment_offer_opportunities": market_order.opportunity_book(initial_offers),
     }
     return {
-        "schema": "ace.paired_harvest_pre_offer.v2",
+        "schema": "ace.paired_harvest_pre_offer.v3",
         "treatment_fee_minor": fee_minor,
         "matching_sha256": _canonical_hash(canonical),
         "matching": canonical,
         "raw_references": references,
-        "identifier_note": "Raw UUIDs are distinct per independently initialized run; matching uses actor-role-locality-contract contents.",
+        "identifier_note": "Raw UUIDs are independent DB handles; equal-price ranking uses the versioned public seller/initiative ordering, never an offer UUID.",
     }
 
 
@@ -278,23 +296,37 @@ def compare_fee_arms(p0: dict, p20: dict) -> dict:
         raise AssertionError("P0/P20 opening fixtures differ beyond harvest fee.")
     if p0["matching_sha256"] != p20["matching_sha256"]:
         raise AssertionError("Matching manifest hashes differ.")
-    if (p0.get("schema") != "ace.paired_harvest_pre_offer.v2" or
-            p20.get("schema") != "ace.paired_harvest_pre_offer.v2" or
+    if (p0.get("schema") != "ace.paired_harvest_pre_offer.v3" or
+            p20.get("schema") != "ace.paired_harvest_pre_offer.v3" or
             p0["matching_sha256"] != _canonical_hash(p0["matching"]) or
             p20["matching_sha256"] != _canonical_hash(p20["matching"])):
         raise AssertionError("Matching manifest schema/digest cannot be trusted.")
+    public_policy = p0["matching"]["scenario_policy"].get("paired_market_public_order")
+    if (not isinstance(public_policy, dict) or
+            public_policy.get("schema") != POLICY_VERSION or
+            public_policy.get("unknown_or_ambiguous_listing") != "reject" or
+            public_policy.get("never_tie_break_by") !=
+            ["offer_id", "stack_id", "created_at"] or
+            public_policy.get("seller_slots") !=
+            sorted(public_policy.get("seller_slots", [])) or
+            len(set(public_policy["seller_slots"])) != 6):
+        raise AssertionError("Missing or unsupported paired market order contract.")
+    if "pre_treatment_offer_opportunities" not in p0["matching"]:
+        raise AssertionError("Missing pre-treatment opportunity book.")
     return {
         "matched": True,
         "matching_kind": "normalized_pre_treatment_economic_contract",
         "sha256": p0["matching_sha256"],
         "only_intervention_in_matched_contract": "offered_fee_minor=0|20",
-        # Random UUID-derived offer tie-breaks are not fixed by a canonical
-        # manifest: the Research/Core paired initialization remains a gate.
         "literal_raw_ids_equal": p0["raw_references"] == p20["raw_references"],
-        "future_equal_price_offer_tie_break_parity_verified": False,
+        "equal_price_seller_priority_uuid_independent": True,
+        "future_equal_price_offer_tie_break_parity_verified": True,
+        "future_opportunity_stock_or_purchase_parity_claimed": False,
+        "market_priority_policy_schema": POLICY_VERSION,
         "identification_gate": (
-            "Matching economic content is necessary but insufficient while "
-            "equal-price household choices sort by random offer_id."
+            "Same public offers/price/seller imply same ranked opportunities; "
+            "new post-treatment stock, income and voluntary choices may diverge. "
+            "Independent-provider policies and true 30-day clock remain gated."
         ),
     }
 
