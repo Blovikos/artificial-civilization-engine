@@ -164,9 +164,14 @@ def compare_rc3_opening_arms(manifests: Mapping[str, dict]) -> dict:
         left, right = manifests[left_name], manifests[right_name]
         a, b = left["matching"], right["matching"]
         if treatment == "offered_fee":
-            # Preserve the stricter existing paired P0/P20 contract.
-            if left_name.startswith("V3-U"):
-                compare_fee_arms(left, right)
+            # Diagnose the first changed field before the legacy aggregate
+            # comparator, which otherwise emits only "beyond harvest fee".
+            difference = _difference(a, b)
+            if difference:
+                raise AssertionError(
+                    f"{left_name}/{right_name}: non-{treatment} opening mismatch at {difference}"
+                )
+            compare_fee_arms(left, right)
             normalized_a, normalized_b = a, b
         else:
             normalized_a = _normalized(a, treatment)
