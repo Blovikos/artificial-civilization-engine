@@ -266,6 +266,21 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
         _need(start < at <= head, "Record outside certified horizon")
         return per_day[(int((at - start).total_seconds()) - 1) // 86400]
 
+    def livelihood(aid: str, kind: str, ids: list[str],
+                   at: datetime, economy: dict) -> dict:
+        row = c.execute(
+            "SELECT * FROM core_activity_livelihood_receipts_v1 WHERE action_id=?",
+            (aid,)).fetchone()
+        _need(row is not None and row["world_id"] == world_id,
+              "Missing livelihood owner completion")
+        record = _object(row["receipt_json"])
+        _need(record.get("action_id") == aid and record.get("kind") == kind
+              and _at(record.get("completed_at")) == at
+              and record.get("domain_receipt_ids") == ids
+              and record.get("economy") == economy,
+              "Livelihood completion and original economic receipt disagree")
+        return record
+
     def done(aid: str, kind: str, receipt_id: str):
         item = completed.get(aid)
         _need(item is not None and item[0]["kind"] == kind
@@ -361,6 +376,14 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
               and pay["amount_minor"] == d.get("amount_minor") == pr.get("amount_minor")
               and pr.get("worker_id") == act["actor_id"],
               "Harvest payroll not linked to worker and source")
+        body_record = livelihood(
+            aid, "harvest", [rid, "biology:b-harvest-body:" + aid], at, d)
+        bio = body_record.get("biology")
+        _need(isinstance(bio, dict) and bio.get("action_id") == aid
+              and bio.get("actor_id") == act["actor_id"]
+              and bio.get("contract_version") == "biology.harvest_body_completion.v1"
+              and _at(bio.get("completed_at")) == at,
+              "Harvest missing independent Biology exertion receipt")
         _paid_transfer(txs, accounts, pay["transaction_id"], world_id,
                        pay["amount_minor"], act["actor_id"], "wage_payment")
         bucket = day_for(at)
@@ -459,6 +482,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
                        purchase.amount_minor, org.organization_id, "enterprise_sale")
         _need(purchase.received_stack_id not in purchases,
               "Two purchases claim same delivered stack")
+        livelihood(aid, "buy", [rid], at, d)
         purchases[purchase.received_stack_id] = (purchase, aid)
         b = day_for(at)
         b["completed_paid_purchases"] += 1
@@ -494,7 +518,8 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
                       (aid,)).fetchone()
         _need(b is not None and b["world_id"] == world_id,
               "Biology completion absent: purchase is not a meal")
-        record = _object(b["receipt_json"])
+        record = livelihood(
+            aid, "eat", [rid, "biology:b-owned-food:" + aid], at, d)
         bio = record.get("biology")
         _need(record.get("kind") == "eat"
               and record.get("domain_receipt_ids") == [rid, "biology:b-owned-food:" + aid]
