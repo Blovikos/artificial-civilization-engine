@@ -143,8 +143,11 @@ def test_second_buyer_cannot_buy_already_sold_unit(tmp_path):
     data, flour, offer, owner = _paid_opening_flour(tmp_path)
     store, world, people, core, econ = data[:5]
     second = people[2]
-    account = next(a for a in econ.list_accounts(world.world_id)
-                   if a.owner_id == second.character_id)
+    with store._connect() as c:
+        second_account_id = c.execute("""SELECT account_id FROM economic_accounts
+            WHERE world_id=? AND account_type='character' AND owner_id=?""",
+            (world.world_id, second.character_id)).fetchone()["account_id"]
+    account = econ.get_account(second_account_id)
     # Explicitly auditable scenario capital for a competing buyer.
     system = econ.create_system_account(world.world_id, "competing-buyer-test", "RUB")
     econ._transfer(world.world_id, system.account_id, account.account_id,
