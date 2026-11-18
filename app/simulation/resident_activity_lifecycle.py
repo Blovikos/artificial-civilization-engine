@@ -133,6 +133,17 @@ def _fingerprint(payload: object) -> str:
     return sha256(_json(payload).encode("utf-8")).hexdigest()
 
 
+def _start_fingerprint(req: ActivityStartV1) -> str:
+    payload = asdict(req)
+    # Old opt-in physical-only action IDs have exactly their previous hash.
+    if req.paid_work is None:
+        payload.pop("paid_work", None)
+    return _fingerprint({
+        **payload, "started_at": req.started_at.isoformat(),
+        "claims": [asdict(x) for x in sorted(req.claims, key=lambda c: c.resource_key)],
+    })
+
+
 def _event(connection: sqlite3.Connection, world_id: str, cause: str,
            kind: str, instant: datetime, actor: str | None,
            details: dict) -> str:
@@ -311,14 +322,7 @@ class ResidentActivityLifecycleV1:
                     raise ActivityBlocked("Paid work requires signed Economic completion; no unsourced Core stock claim.")
             elif req.kind not in ("sleep", "drink") or req.paid_work is not None:
                 raise ActivityBlocked("Unsupported paid or physical activity.")
-        fingerprint_payload = asdict(req)
-        # Existing Biology-only action identities remain replay-compatible.
-        if req.paid_work is None:
-            fingerprint_payload.pop("paid_work", None)
-        identity = _fingerprint({
-            **fingerprint_payload, "started_at": req.started_at.isoformat(),
-            "claims": [asdict(x) for x in sorted(req.claims, key=lambda c: c.resource_key)],
-        })
+        identity = _start_fingerprint(req)
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
             prior = c.execute(
