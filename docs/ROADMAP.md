@@ -223,3 +223,7 @@ CI matrices before an experimental go decision. Details in
   zero-second restart and replay. Review final-SHA CI and independent QA
   before treating #148 as accepted. Does **not** authorize quiet dispatch or
   the 80-world v3 cohort.
+
+### Review gate: restartable v3 economic appointments (Economist #151, PR #152)
+
+Opt-in single-slot harvest / prework retail / paid labor / postwork retail now has an implementation candidate with a durable actor decision journal and existing domain receipts. Before integration: demand final-SHA focused/full Python 3.11/3.12 CI, negative crash/restart replay with no repeated money, stock, reservation, food or elapsed seconds, and Lead/independent QA review. No automatic merge and no 80-world cohort. [Contract](specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md).
