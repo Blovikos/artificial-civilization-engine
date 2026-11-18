@@ -191,10 +191,17 @@ def _check_arm(arm: str, manifest: dict):
             canonical.get("clock") != "2035-01-01T00:00:00+00:00"):
         raise AssertionError(f"{arm}: unapproved opening world/UTC horizon")
     references = manifest.get("raw_references", [])
-    if len(references) != 6 or any(
-            len({r[name] for r in references}) != 6
-            for name in ("organization_id", "facility_id", "contract_id", "source_id")):
+    keys = ("manager", "worker", "organization_id", "facility_id", "contract_id", "source_id")
+    if (not isinstance(references, list) or len(references) != 6
+            or any(not isinstance(r, dict) or set(r) != set(keys)
+                   or any(not isinstance(r[k], str) or not r[k] for k in keys)
+                   for r in references)
+            or any(len({r[name] for r in references}) != 6
+                   for name in keys)):
         raise AssertionError(f"{arm}: duplicated or absent real firm/source references")
+    if any((r["manager"], r["worker"]) != (j["manager"], j["worker"])
+           for r, j in zip(references, jobs)):
+        raise AssertionError(f"{arm}: raw references conflict with pre-offer public firm slots")
 
 
 def _normalized(canonical: dict, aspect: str) -> dict:
@@ -266,3 +273,124 @@ def compare_rc3_opening_arms(manifests: Mapping[str, dict]) -> dict:
         "fee_identification": "offered-fee total transfer effect; provider is currently fee-blind",
         "equal_price_scope": "UUID-free public priority policy only; real later listings need separate test",
     }
+
+
+def verify_rc3_preoffer_raw_references(store, world_id: str, manifest: dict) -> str:
+    """Verify the *historically anchored* independent UUIDs against real SQLite.
+
+    Crucial: final-day organizations/contracts/sources alone do not prove
+    opening identity. The anchor was written only at the pre-offer fixture
+    boundary and is append-only. A missing anchor is an engineering HOLD.
+    This is an auditor-only read; no actor receives private/global evidence.
+    """
+    import sqlite3
+
+    from app.domain.labor import EmploymentContract
+    from app.domain.organization import Organization, OrganizationFacility
+    from app.simulation.renewable_resources import RenewableSource
+    from app.experiments.paid_harvest_economic_audit import (
+        OPENING_REFS_CONTRACT, _canonical_hash,
+    )
+
+    matching = manifest["matching"]
+    refs = manifest["raw_references"]
+    if matching["world"] != world_id:
+        raise AssertionError("Raw pre-offer binding is from a foreign world")
+    expected_digest = _canonical_hash({
+        "contract": OPENING_REFS_CONTRACT, "world": world_id,
+        "matching_sha256": manifest["matching_sha256"],
+        "raw_references": refs,
+    })
+    with store._connect() as c:
+        try:
+            rows = c.execute(
+                """SELECT contract_version,matching_sha256,references_json,attestation_sha256
+                   FROM rc3_opening_reference_attestations_v1 WHERE world_id=?""",
+                (world_id,),
+            ).fetchall()
+        except sqlite3.OperationalError as error:
+            raise AssertionError("No trusted pre-offer raw reference attestation") from error
+        if len(rows) != 1:
+            raise AssertionError("Missing or duplicated opening reference attestation")
+        row = rows[0]
+        if (row["contract_version"] != OPENING_REFS_CONTRACT
+                or row["matching_sha256"] != manifest["matching_sha256"]
+                or row["attestation_sha256"] != expected_digest
+                or row["references_json"] != json.dumps(
+                    refs, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                )):
+            raise AssertionError("Forged or modified RC3 raw opening reference binding")
+
+        # An authoritative immutable dispatcher plan independently captures
+        # which worker and manager could act for each real organization.
+        plan = c.execute(
+            """SELECT phase,operation,actor_id,organization_id
+               FROM v3_economic_slot_plan WHERE world_id=?""",
+            (world_id,),
+        ).fetchall()
+        for phase, op in (("harvest", "harvest"), ("work", "work"),
+                          ("prework_market", "list"), ("postwork_market", "list")):
+            actual = sorted((p["actor_id"], p["organization_id"])
+                            for p in plan if p["phase"] == phase and p["operation"] == op)
+            expected = sorted((ref["worker"] if op != "list" else ref["manager"],
+                               ref["organization_id"]) for ref in refs)
+            if actual != expected:
+                raise AssertionError("Raw firm ownership differs from immutable dispatcher plan")
+
+        # Final persisted identities are a second, independent consistency
+        # check, not a substitute for the earlier pre-offer attestation.
+        for slot, (ref, job) in enumerate(zip(refs, matching["jobs"])):
+            if (ref["worker"] != job["worker"] or ref["manager"] != job["manager"]
+                    or job["roles"].get(ref["worker"]) != "worker"
+                    or job["roles"].get(ref["manager"]) not in ("founder", "manager")):
+                raise AssertionError(f"Opening raw worker/manager slot mismatch: {slot}")
+            org_row = c.execute(
+                "SELECT organization_json FROM organizations WHERE world_id=? AND organization_id=?",
+                (world_id, ref["organization_id"]),
+            ).fetchone()
+            fac_row = c.execute(
+                """SELECT facility_json FROM organization_facilities
+                   WHERE world_id=? AND organization_id=? AND facility_id=?""",
+                (world_id, ref["organization_id"], ref["facility_id"]),
+            ).fetchone()
+            contract_row = c.execute(
+                """SELECT contract_json FROM employment_contracts
+                   WHERE world_id=? AND contract_id=? AND worker_character_id=?""",
+                (world_id, ref["contract_id"], ref["worker"]),
+            ).fetchone()
+            source_row = c.execute(
+                "SELECT source_json FROM renewable_sources WHERE world_id=? AND source_id=?",
+                (world_id, ref["source_id"]),
+            ).fetchone()
+            if any(r is None for r in (org_row, fac_row, contract_row, source_row)):
+                raise AssertionError(f"Absent or foreign opening raw entity: firm slot {slot}")
+            org = Organization.model_validate_json(org_row["organization_json"])
+            facility = OrganizationFacility.model_validate_json(fac_row["facility_json"])
+            contract = EmploymentContract.model_validate_json(contract_row["contract_json"])
+            source = RenewableSource.model_validate_json(source_row["source_json"])
+            if (org.organization_id != ref["organization_id"]
+                    or org.world_id != world_id
+                    or org.currency != job["currency"]
+                    or facility.facility_id != ref["facility_id"]
+                    or facility.world_id != world_id
+                    or facility.organization_id != ref["organization_id"]
+                    or facility.location_id != job["locality"]
+                    or facility.facility_type != job["facility_type"]
+                    or contract.contract_id != ref["contract_id"]
+                    or contract.world_id != world_id
+                    or contract.worker_character_id != ref["worker"]
+                    or contract.employer_character_id != ref["manager"]
+                    or contract.employer_organization_id != ref["organization_id"]
+                    or contract.employer_account_id != org.treasury_account_id
+                    or contract.location_id != facility.location_id
+                    or contract.currency != org.currency
+                    or source.source_id != ref["source_id"]
+                    or source.world_id != world_id
+                    or source.location_id != facility.location_id
+                    or source.resource_type != job["source"]["resource"]
+                    or source.unit != job["source"]["unit"]
+                    or source.opening_quantity != job["source"]["opening"]
+                    or source.capacity != job["source"]["capacity"]
+                    or source.regeneration_per_day != job["source"]["regeneration_per_day"]):
+                raise AssertionError(f"Persisted raw entity linkage mismatch: firm slot {slot}")
+    return expected_digest

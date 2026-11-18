@@ -2,14 +2,14 @@ name: QA #132 RC3 one exposed world joined + adversarial controls
 
 on:
   push:
-    branches: [qa/132-rc3-seed77-joined-3629077]
+    branches: [qa/132-rc3-seed77-joined-3629077, economist/168-rc3-raw-preoffer-binding]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: qa-132-rc3-exposed-seed77
+  group: qa-132-rc3-exposed-seed77-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

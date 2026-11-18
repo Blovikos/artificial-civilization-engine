@@ -11,7 +11,9 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from app.experiments.rc3_economic_prescreen import ARMS, compare_rc3_opening_arms
+from app.experiments.rc3_economic_prescreen import (
+    ARMS, compare_rc3_opening_arms, verify_rc3_preoffer_raw_references,
+)
 from app.experiments.rc3_economic_receipts import audited_rc3_economic_joins
 from app.simulation.v3_day_evidence import export_v3_day_evidence
 
@@ -81,6 +83,12 @@ def export_rc3_joined_one_world(store, world_id: str, *, arm: str,
             or boundaries[0]["world_sha256"] != _digest_json(opened["world_state"])):
         raise AssertionError("RC3 opening provenance or 12x30 UTC continuity mismatch")
 
+    # The Core world hash excludes random firm/contract/source UUIDs.
+    # Verify their separate append-only pre-offer binding, NOT final registries
+    # inferred backwards from the outcome.
+    raw_refs_sha256 = verify_rc3_preoffer_raw_references(
+        store, world_id, opening_manifests[arm],
+    )
     joins = audited_rc3_economic_joins(store, world_id)
     source_ids = {ref["source_id"] for ref in opening_manifests[arm]["raw_references"]}
     if {s["source_id"] for s in joins["source_conservation"]} != source_ids:
@@ -140,6 +148,8 @@ def export_rc3_joined_one_world(store, world_id: str, *, arm: str,
         "matching_contract": opening_audit["schema"],
         "matched_opening_pairs": opening_audit["pair_count"],
         "opening_matching_sha256": opening_manifests[arm]["matching_sha256"],
+        "opening_raw_references_attestation_sha256": raw_refs_sha256,
+        "opening_raw_references_proof": "pre-offer append-only SQLite attestation plus persisted entity and dispatcher-plan joins",
         "core_contract": core["contract"],
         "terminal_utc": core["persisted_head_utc"],
         "core_boundary_chain_sha256": core["final_chain_sha256"],

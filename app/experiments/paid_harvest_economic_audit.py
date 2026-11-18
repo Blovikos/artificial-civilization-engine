@@ -526,3 +526,81 @@ def committed_economic_stages(store, world_id: str) -> dict:
             "meal_receipts": meals,
             "lineage_limit": "Stage receipts establish real operations, not a one-to-one harvest-to-meal unit genealogy.",
         }
+
+
+# #168: a write-once, *pre-offer* binding of independent raw SQLite handles.
+# The original matching digest omits UUIDs by design; it is NOT an attestation
+# of their provenance. Capture the handles in SQLite before ecology/day 0 and
+# before any offers, so a modified final registry cannot certify fake origins.
+OPENING_REFS_CONTRACT = "ace.rc3_raw_preoffer_refs.v1"
+
+
+def attest_rc3_raw_preoffer_references(store, world_id: str, manifest: dict) -> None:
+    """Anchor the already-validated raw firm/source handles at fixture opening.
+
+    Writes only observer/provenance metadata, not world state, ledger, stocks,
+    Core time, or a domain action. Idempotent with exact values, never replaceable.
+    """
+    references = manifest["raw_references"]
+    matching = manifest["matching"]
+    digest = _canonical_hash({
+        "contract": OPENING_REFS_CONTRACT,
+        "world": world_id,
+        "matching_sha256": manifest["matching_sha256"],
+        "raw_references": references,
+    })
+    if (matching["world"] != world_id
+            or len(references) != 6
+            or len(matching["jobs"]) != 6
+            or any(ref["manager"] != job["manager"]
+                   or ref["worker"] != job["worker"]
+                   for ref, job in zip(references, matching["jobs"]))):
+        raise AssertionError("Unbound raw references cannot be pre-offer attested")
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("""CREATE TABLE IF NOT EXISTS rc3_opening_reference_attestations_v1 (
+            world_id TEXT PRIMARY KEY,
+            contract_version TEXT NOT NULL,
+            matching_sha256 TEXT NOT NULL,
+            references_json TEXT NOT NULL,
+            attestation_sha256 TEXT NOT NULL
+        )""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS rc3_opening_refs_no_update_v1
+            BEFORE UPDATE ON rc3_opening_reference_attestations_v1
+            BEGIN SELECT RAISE(ABORT, 'RC3 opening reference attestation is immutable'); END""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS rc3_opening_refs_no_delete_v1
+            BEFORE DELETE ON rc3_opening_reference_attestations_v1
+            BEGIN SELECT RAISE(ABORT, 'RC3 opening reference attestation is immutable'); END""")
+        row = c.execute(
+            """SELECT contract_version,matching_sha256,references_json,attestation_sha256
+               FROM rc3_opening_reference_attestations_v1 WHERE world_id=?""",
+            (world_id,),
+        ).fetchone()
+        expected = (
+            OPENING_REFS_CONTRACT, manifest["matching_sha256"],
+            json.dumps(references, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+            digest,
+        )
+        if row:
+            if tuple(row) != expected:
+                raise AssertionError("Restart has different pre-offer raw references")
+            return
+        world = store.load_world(world_id)
+        if (world is None
+                or world.model_dump(mode="json") != matching["world_state"]
+                or world.simulation_tick != 0
+                or world.simulation_time.isoformat() != matching["clock"]):
+            raise AssertionError("Cannot retroactively attest elapsed RC3 opening")
+        if c.execute(
+            "SELECT 1 FROM harvest_service_agreements_v1 WHERE world_id=? LIMIT 1",
+            (world_id,),
+        ).fetchone() or c.execute(
+            "SELECT 1 FROM enterprise_purchases WHERE world_id=? LIMIT 1",
+            (world_id,),
+        ).fetchone():
+            raise AssertionError("Cannot attest after economic actions")
+        c.execute(
+            """INSERT INTO rc3_opening_reference_attestations_v1
+               (world_id,contract_version,matching_sha256,references_json,attestation_sha256)
+               VALUES (?,?,?,?,?)""", (world_id, *expected),
+        )
