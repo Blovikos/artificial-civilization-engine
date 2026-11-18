@@ -192,9 +192,6 @@ def open_b_livelihood_world_v1(
     core.install_schema(world)
     if days == 90:
         enroll_b_horizon_90_v1(core, world, people)
-    else:
-        # This fixture explicitly selects v2; ordinary historical B30 is unchanged.
-        enroll_b_physical_effect_v2(core, world, people)
     return store, world, people, core
 
 
@@ -221,6 +218,10 @@ def advance_b_days_v1(store, world, people, core, *, days: int, seed: int = 77,
         c.execute("BEGIN")
         if authoritative_b_horizon_end_v1(c, world) != expected_end:
             raise ValueError("Driver horizon does not match enrolled world")
+    if days == 30:
+        # Explicit driver-only v2 opt-in at t0. Existing B30 fixture and
+        # historical scenario remain unchanged until a driver is invoked.
+        enroll_b_physical_effect_v2(core, world, people)
     dispatcher = ResidentLivelihoodDispatcherV1(core)
     target = V3_START_UTC + timedelta(days=days)
     while world.simulation_time < target:
