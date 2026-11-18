@@ -196,3 +196,70 @@ def test_actual_paid_work_11_passive_and_receipt_link(tmp_path):
             WHERE action_id=?""", (launched["action_id"],))
     with pytest.raises(PhysicalEffectBlocked):
         certify_b_physical_effect_v2(store, world.world_id)
+
+
+def test_genuine_overlapping_sleep_and_finite_drink_12_body_receipts(tmp_path):
+    store, world, people, core = open_b_livelihood_world_v1(
+        tmp_path / "physical-openings.sqlite", days=30, fatigued=True,
+        test_opening_physical_assets=True)
+    enroll_b_physical_effect_v2(core, world, people)
+    dispatcher = ResidentLivelihoodDispatcherV1(core)
+    sleeper, drinker = people[0], people[6]  # same site, different bodies
+    assert dispatcher.invite(
+        world, people, sleeper.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("sleep",)))["status"] == "active"
+    assert dispatcher.invite(
+        world, people, drinker.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("drink",)))["status"] == "active"
+    parts = advance(core, world, people, 7200, prefix="real-physical")
+    assert len(parts) >= 2
+    assert sum(r["elapsed_seconds"] for r in parts) == 7200
+    assert world.objects["test-water-0"].properties["water_quantity_ml"] == 0
+    proof = certify_b_physical_effect_v2(store, world.world_id)
+    assert proof["boundary_count"] == len(parts)
+    assert set(proof["charged_seconds_per_resident"].values()) == {7200}
+    assert sleeper.body.energy > 0.15
+    assert drinker.body.thirst <= 0.1
+    assert all(p.body.age_days == pytest.approx(7200 / 86400)
+               for p in people)
+    # Missing source water cannot be reclassified as no-op hydration.
+    with store._connect() as c:
+        row = c.execute("""SELECT rowid,world_after_json FROM
+            core_activity_physical_effect_boundaries_v2 ORDER BY rowid LIMIT 1""").fetchone()
+        altered = json.loads(row["world_after_json"])
+        altered["objects"]["test-water-0"]["properties"]["water_quantity_ml"] = 250
+        c.execute("""UPDATE core_activity_physical_effect_boundaries_v2
+            SET world_after_json=? WHERE rowid=?""",
+            (json.dumps(altered), row["rowid"]))
+    with pytest.raises(PhysicalEffectBlocked):
+        certify_b_physical_effect_v2(store, world.world_id)
+
+
+def test_forged_sleep_bonus_even_with_recomputed_digest_is_not_certified(tmp_path):
+    store, world, people, core = open_b_livelihood_world_v1(
+        tmp_path / "forged-sleep.sqlite", days=30, fatigued=True,
+        test_opening_physical_assets=True)
+    enroll_b_physical_effect_v2(core, world, people)
+    dispatcher = ResidentLivelihoodDispatcherV1(core)
+    sleeper = people[0]
+    assert dispatcher.invite(
+        world, people, sleeper.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("sleep",)))["status"] == "active"
+    advance(core, world, people, 7200)
+    assert certify_b_physical_effect_v2(store, world.world_id)
+    from app.simulation.core_b_physical_effect_v2 import _hash
+    with store._connect() as c:
+        row = c.execute("""SELECT rowid,receipt_json FROM
+            core_activity_physical_effect_receipts_v2 WHERE actor_id=?
+            ORDER BY rowid DESC LIMIT 1""", (sleeper.character_id,)).fetchone()
+        record = json.loads(row["receipt_json"])
+        body = json.loads(record["body_after_completion_json"])
+        body["energy"] += 0.20
+        forged = json.dumps(body, separators=(",", ":"))
+        record["body_after_completion_json"] = forged
+        record["needs_completion"]["energy"] = body["energy"]
+        record["body_completion_sha256"] = _hash(forged)  # coherent format; false law
+        c.execute("""UPDATE core_activity_physical_effect_receipts_v2 SET
+            receipt_json=? WHERE rowid=?""", (json.dumps(record), row["rowid"]))
+    with pytest.raises(PhysicalEffectBlocked):
+        certify_b_physical_effect_v2(store, world.world_id)
