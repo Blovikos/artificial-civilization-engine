@@ -4,6 +4,10 @@
 > Last verified against GitHub `main`: **2026-11-18**, engineering v3 merge `28ec0035502bdf6f3376de08659ca25e41d6f99b`. Earlier milestone snapshots below are historical.
 > Repository: https://github.com/Blovikos/artificial-civilization-engine
 
+## Economist #186 — owner reservation/writer candidate (2026-11-18, unmerged)
+
+Branch `economist/186-atomic-resource-claims-writer` from verified `main@dc132c3285b065a96fc47d2e2625f143c475aac5`. Adds persistent account/material encumbrances, SQL guards across debit paths, verified work-claim consumption, and one-connection conditional management fee/no-fee receipts. Contract and Core handoff in `docs/specifications/ATOMIC_ECONOMIC_ACTION_CLAIMS_V1.md`. Separate Core #184, Biology #181, owner/QA tests and completed final-SHA four-way Python CI remain necessary before B is enabled. Prior scientific HOLD/NO-RUN preserved.
+
 ## 1. What this project is
 
 **Artificial Civilization Engine (ACE)** is a long-term research and engineering project for a persistent simulated world populated by autonomous artificial individuals. The objective is not to generate a scripted story or a collection of chatbots: it is to build the mechanisms from which individual lives, relationships, organizations, economies, cultures, institutions, and eventually civilizations can emerge.
