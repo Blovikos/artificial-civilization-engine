@@ -226,10 +226,10 @@ def test_six_firm_invitation_does_not_change_all_twelve_natural_bodies(tmp_path,
         assert p.body.thirst == pytest.approx(min(1, b.thirst + .05))
         assert p.body.energy == pytest.approx(max(0, b.energy - .02))
     with f.store._connect() as c:
+        # This table is created lazily by the legacy daily-needs writer.
         assert c.execute(
-            "SELECT COUNT(*) AS n FROM household_daily_needs WHERE world_id=?",
-            (f.world.world_id,),
-        ).fetchone()["n"] == 0
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='household_daily_needs'"
+        ).fetchone() is None
         assert c.execute(
             "SELECT COUNT(*) AS n FROM enterprise_purchases WHERE world_id=?",
             (f.world.world_id,),

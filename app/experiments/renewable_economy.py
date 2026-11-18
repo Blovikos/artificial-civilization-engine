@@ -594,11 +594,6 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 initial_quantity=6 if dense_meals else 4 if balanced_mills else 2,
                 regeneration_per_day=regeneration_per_day)
             sources.append((job,source.source_id))
-    if transactional_world_time_setup:
-        # Day zero is an explicit zero-growth opening checkpoint. Subsequent
-        # ecological growth is processed by the SAME-writer time adapter.
-        for _, source_id in sources:
-            natural.advance_day(source_id, 0, world.simulation_time)
     if opening_flour_per_mill:
         organizations_engine = OrganizationEngine(store)
         for job in jobs:
@@ -623,6 +618,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             encoding="utf-8",
         )
     if transactional_world_time_setup:
+        # #140's immutable pre-fee baseline must be captured *before* even the
+        # first audited zero-growth ecological day opening checkpoint.
+        for _, source_id in sources:
+            natural.advance_day(source_id, 0, world.simulation_time)
         return SixFirmTimeFixture(
             store=store, world=world,
             residents=[store.load_character(f"resident-{i:03d}") for i in range(12)],
