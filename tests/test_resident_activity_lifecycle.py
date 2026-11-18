@@ -527,3 +527,12 @@ def test_forged_legacy_world_cannot_downgrade_installed_b_writer(tmp_path):
     assert bodies(store,people)==before_bodies
     with store._connect() as c:
         assert c.execute("SELECT COUNT(*) FROM action_results").fetchone()[0]==0
+
+
+def test_due_at_head_must_settle_before_admitting_new_action(tmp_path):
+    instant=datetime(2035,1,1,6,tzinfo=timezone.utc)
+    store,world,people,core=enabled(tmp_path,due=FixtureDue(instant))
+    before=(store.load_world(world.world_id),bodies(store,people),totals(store))
+    with pytest.raises(ActivityBlocked,match="Settle due obligations"):
+        core.start(start(world,people[0].character_id),world,people)
+    assert (store.load_world(world.world_id),bodies(store,people),totals(store))==before
