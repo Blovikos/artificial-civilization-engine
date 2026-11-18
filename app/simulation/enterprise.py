@@ -4,6 +4,7 @@ All market and money mutations run under one SQLite IMMEDIATE transaction.
 Organization managers decide; provider output is only a candidate.
 """
 from datetime import datetime
+from contextlib import nullcontext
 from uuid import uuid4
 
 from app.domain.economy import (
@@ -180,8 +181,12 @@ class EnterpriseEngine:
             return offer
 
     def cancel_offer(self, offer_id, actor_id, occurred_at):
-        with self.store._connect() as c:
-            c.execute("BEGIN IMMEDIATE")
+        with (nullcontext(_connection) if _connection is not None
+              else self.store._connect()) as c:
+            if _connection is None:
+                c.execute("BEGIN IMMEDIATE")
+            elif not c.in_transaction:
+                raise EnterpriseError("Shared-writer purchase needs active Core transaction.")
             offer=self._offer(c,offer_id)
             org=self._org(c,offer.seller_organization_id)
             self._manager(c,org.organization_id,actor_id)
@@ -248,7 +253,7 @@ class EnterpriseEngine:
         return tx
 
     def purchase(self, offer_id, buyer_character_id, quantity, occurred_at, idempotency_key,
-                 buyer_organization_id=None, facility_id=None):
+                 buyer_organization_id=None, facility_id=None, *, _connection=None):
         if type(quantity) is not int or quantity<=0 or not idempotency_key or len(idempotency_key)>175:
             raise EnterpriseError("Purchase requires a positive integer quantity and valid idempotency key.")
         with self.store._connect() as c:
