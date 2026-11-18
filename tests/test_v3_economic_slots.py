@@ -149,6 +149,9 @@ def test_market_purchase_crash_after_settlement_recovers_one_stock_and_transfer(
         "flour", "Test opening edible stock", 6, "units",
         "test_fixture_endowment", f.world.simulation_time,
     )
+    hungry = f.store.load_character("resident-000")
+    hungry.body.hunger = 0.55  # Initial physical stratum, before virtual time.
+    f.store.save_character(hungry)
     d = f.dispatcher()
     _reach(d, "prework_market")
     # Exactly one manager listing decision per step.
