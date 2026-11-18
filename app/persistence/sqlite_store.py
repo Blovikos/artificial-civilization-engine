@@ -181,6 +181,17 @@ class SQLiteStore:
                     result_json TEXT NOT NULL
                 )
             """)
+            # Additive, versioned opt-in quiet-time ledger. Never migrate old
+            # action results or rewrite historical snapshots.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_world_intervals_v1 (
+                    world_id TEXT NOT NULL,
+                    interval_id TEXT NOT NULL,
+                    request_fingerprint TEXT NOT NULL,
+                    receipt_json TEXT NOT NULL,
+                    PRIMARY KEY(world_id, interval_id)
+                )
+            """)
             # Additive v1 ledger, compatible with pre-existing snapshot schemas.
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS timed_harvest_requests_v1 (
