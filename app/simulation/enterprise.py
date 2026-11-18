@@ -102,7 +102,12 @@ class EnterpriseEngine:
             ).fetchall()
             freight=sum(a.quantity for row in contracts
                 if (a:=FreightAgreement.model_validate_json(row["agreement_json"])).stack_id==stack_id)
-        return int(production) + freight + sum(
+        held = 0
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='economic_action_materials_v1'").fetchone():
+            held = c.execute("""SELECT COALESCE(SUM(quantity),0) AS q
+                FROM economic_action_materials_v1 WHERE kind='organization' AND stack_id=? AND state='active'""",
+                (stack_id,)).fetchone()["q"]
+        return int(production) + freight + int(held) + sum(
             EnterpriseOffer.model_validate_json(row["offer_json"]).remaining_quantity
             for row in offers
         )
