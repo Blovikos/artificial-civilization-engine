@@ -247,7 +247,12 @@ def test_fault_after_real_payroll_rolls_back_clock_bodies_stock_and_debt(tmp_pat
         assert c.execute("SELECT state FROM economic_action_claims_v1 WHERE action_id=?",
                          (req.action_id,)).fetchone()[0]=="active"
         assert c.execute("SELECT COUNT(*) FROM work_records").fetchone()[0]==0
-        assert c.execute("SELECT COUNT(*) FROM verified_manager_fee_results_v1").fetchone()[0]==0
+        # The first manager receipt creates its table inside the same writer:
+        # rollback may also remove the table, which is a *stronger* atomicity proof.
+        exists = c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+            AND name='verified_manager_fee_results_v1'""").fetchone()
+        if exists is not None:
+            assert c.execute("SELECT COUNT(*) FROM verified_manager_fee_results_v1").fetchone()[0]==0
     restarted=ResidentActivityLifecycleV1(
         store,BiologyEconomyResourcesV1(),BiologyPhysicalTimeAdapterV1(),
         EconomyDueV1(store),BiologyEconomyCompletionV1(store,manager_fee_minor=100))
