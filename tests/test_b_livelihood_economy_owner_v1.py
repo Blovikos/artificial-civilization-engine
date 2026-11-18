@@ -115,6 +115,13 @@ def test_paid_buy_remains_uneaten_until_separate_owned_debit(tmp_path):
             WHERE world_id=?""", (world.world_id,)).fetchone()[0] == 1
         assert c.execute("SELECT COUNT(*) FROM economy_b_eat_debits_v1").fetchone()[0] == 0
         c.execute("UPDATE core_activity_actions_v1 SET status='completed' WHERE action_id='b-buy-1'")
+        start_world = world.model_copy(deep=True)
+        start_world.simulation_time -= timedelta(seconds=1)
+        start_world.properties["paid_food_duration_seconds"] = 1
+        owner.authorize_eat_start(
+            c, start_world, worker, action_id="b-eat-1",
+            fingerprint="fixture-fingerprint:b-eat-1",
+            stack_id=receipt.received_stack_id, duration_seconds=1)
         _active_fixture_row(c, world, worker, "b-eat-1", "eat")
         with pytest.raises(LivelihoodEconomicError):
             owner.debit_eaten_food(
@@ -122,9 +129,14 @@ def test_paid_buy_remains_uneaten_until_separate_owned_debit(tmp_path):
         eaten = owner.debit_eaten_food(
             c, world, worker, action_id="b-eat-1", stack_id=receipt.received_stack_id)
         assert eaten.purchase_id == receipt.purchase_id
-        assert eaten.quantity == 1
+        assert eaten.consumed_units == 1
+        assert eaten.quantity_before_units == 1
+        assert eaten.quantity_after_units == 0
         assert owner.debit_eaten_food(
             c, world, worker, action_id="b-eat-1", stack_id=receipt.received_stack_id) == eaten
+        assert eaten.debit_receipt_id == "economy:b-eaten:b-eat-1"
+        # The signed Biology #210 type accepts this exact owner-made payload.
+        assert eaten.purchase_transaction_id == receipt.transaction_id
         with pytest.raises(LivelihoodEconomicError):
             owner.debit_eaten_food(
                 c, world, worker, action_id="b-eat-1", stack_id="foreign-stack")
