@@ -29,8 +29,8 @@ from app.simulation.resident_livelihood_dispatcher_v1 import (
 from test_core_economy_integration_v1 import funded_world
 
 
-def upgraded(tmp_path, *, fault=None, resources=True, capital=100):
-    data = funded_world(tmp_path,capital=capital)
+def upgraded(tmp_path, *, fault=None, resources=True, capital=100, preinstalled_data=None):
+    data = preinstalled_data if preinstalled_data is not None else funded_world(tmp_path,capital=capital)
     (store,world,people,_,econ,orgs,org,_,contract,order,
      worker_wallet,manager_wallet,_,_) = data
     # From an ALREADY signed old paid-B world. Never standalone-save a
@@ -280,36 +280,11 @@ def test_genuine_renewable_to_paid_work_to_bought_and_eaten_flour(tmp_path):
     from app.simulation.harvest_compensation import HarvestCompensationEngine
     from app.simulation.renewable_resources import RenewableResourceEngine
 
-    data,core,dispatcher=upgraded(tmp_path,capital=500)
+    data,source,natural=sourced_funded_world(tmp_path,capital=500)
+    data,core,dispatcher=upgraded(tmp_path,preinstalled_data=data)
     (store,world,people,_,econ,orgs,org,_,contract,first_order,
      wallet,_,_,_)=data
     manager,worker=people[:2]
-    loc=worker.body.location_id
-
-    # Explicit world-fixture pre-enrollment physical setup from the already
-    # accepted Biology timed-harvest test. Fix carry in this same trusted
-    # setup transaction, not via policy or a synthetic completed action.
-    worker.body.weight_kg=70.0
-    worker.body.physical_condition=PhysicalConditionState(
-        skeletal_muscle_mass_kg=25.0,fat_mass_kg=15.0,
-        strength_capacity=0.5,endurance_capacity=0.5)
-    with store._connect() as c:
-        c.execute("BEGIN IMMEDIATE")
-        store._upsert_character(c,worker)
-        core.physical.rebind_carry(c,world,worker)
-
-    # Biology #97 approved fixture assumptions, not a new Core coefficient.
-    world.properties["timed_harvest_epoch_utc_v1"]=world.simulation_time.replace(
-        hour=0,minute=0,second=0,microsecond=0).isoformat()
-    world.properties["timed_harvest_physics_v1"]={"grain|kg":{
-        "seconds_per_unit":900,"max_duration_seconds":14400,
-        "labor_intensity":0.5,"minimum_health":0.3,"minimum_energy":0.1,
-        "maximum_hunger":0.9,"maximum_thirst":0.9,
-        "maximum_acute_fatigue":0.9}}
-    store.save_world(world)
-    natural=RenewableResourceEngine(store)
-    source=natural.create_source(world.world_id,loc,"grain","kg",5,5,2)
-    natural.advance_day(source.source_id,0,world.simulation_time)
     assert natural.audit_source(source.source_id)["closing_quantity"]==5
 
     # An independent real existing order is completed and paid before
@@ -394,6 +369,28 @@ def test_genuine_renewable_to_paid_work_to_bought_and_eaten_flour(tmp_path):
     assert bought["status"]=="active"
     assert econ.get_account(wallet.account_id).balance_minor==210
 
+    # Twelve independent signed real sleeps, one global 7200-second interval.
+    all_rest=dispatcher.dispatch_same_head(
+        w,residents,ExplicitOfflineLivelihoodFixtureV1(preference=("sleep",)))
+    assert len(all_rest)==12
+    assert all(result["status"]=="active" for _,result in all_rest)
+    rest=restarted.advance_to_next_boundary(
+        boundary(w,"source-chain-12-overlap-sleeps",3*3600),w,residents)
+    assert rest["elapsed_seconds"]==7200
+    assert len(rest["physical_receipt_ids"])==12
+    assert len(rest["completion_receipt_ids"])==12
+
+    # Two local portions of finite water overlap for one genuine minute.
+    water_policy=ExplicitOfflineLivelihoodFixtureV1(preference=("drink",))
+    dispatcher.invite(w,residents,manager.character_id,water_policy)
+    dispatcher.invite(w,residents,worker.character_id,water_policy)
+    water=restarted.advance_to_next_boundary(
+        boundary(w,"source-chain-two-local-drinks",3600),w,residents)
+    assert water["elapsed_seconds"]==60
+    assert len(water["physical_receipt_ids"])==12
+    assert len(water["completion_receipt_ids"])==2
+    assert w.objects["b-public-water"].properties["water_quantity_ml"]==0
+
     # Time-to-hunger uses Biology's original rate, not a modified threshold.
     for i in range(2):
         restarted.advance_to_next_boundary(
@@ -426,3 +423,69 @@ def test_genuine_renewable_to_paid_work_to_bought_and_eaten_flour(tmp_path):
          "real_paid_work_records":2,"public_paid_food_purchases":1,
          "owned_food_debits":1,"all_twelve_bodies":True,
          "research_or_survival_claim":False},sort_keys=True))
+
+
+
+def sourced_funded_world(tmp_path, *, capital):
+    """Use a test-local hook BEFORE prior B installation, never a B bypass.
+
+    Produces the regular owner-approved paid-world fixture unchanged except
+    explicitly existing Biology profile, finite water/bed and finite grain.
+    """
+    from unittest.mock import patch
+    from app.domain.models import PhysicalConditionState
+    from app.simulation.renewable_resources import RenewableResourceEngine
+
+    original=ResidentActivityLifecycleV1.install_schema
+    captured={}
+    def install_after_opening(self,world):
+        # This hook is invoked only during existing scenario setup, BEFORE
+        # the first lifecycle schema marker exists. Domain owners retain their
+        # actual source, cash, employment, work and inventory APIs.
+        with self.store._connect() as c:
+            schema = c.execute("""SELECT 1 FROM sqlite_master
+                WHERE type='table' AND name='core_activity_schema_v1'""").fetchone()
+            if schema is not None:
+                assert c.execute("""SELECT 1 FROM core_activity_schema_v1
+                    WHERE world_id=?""",(world.world_id,)).fetchone() is None
+        actor=self.store.load_character("resident-001")
+        actor.body.weight_kg=70.0
+        actor.body.physical_condition=PhysicalConditionState(
+            skeletal_muscle_mass_kg=25.0,fat_mass_kg=15.0,
+            strength_capacity=0.5,endurance_capacity=0.5)
+        self.store.save_character(actor)
+        loc=actor.body.location_id
+        world.objects["b-public-water"]=WorldObject(
+            object_id="b-public-water",name="Finite pre-enrollment water",
+            location_id=loc,properties={
+                "consumable_type":"water","water_quantity_ml":500,
+                "water_capacity_ml":500,"water_portion_ml":250,
+                "water_duration_seconds":60,"water_thirst_relief":0.2,
+                "water_origin_receipt":"declared-pre-enrollment-500ml",
+                "water_access_policy":"public"})
+        world.objects["b-public-bed"]=WorldObject(
+            object_id="b-public-bed",name="Existing rest asset",
+            location_id=loc,properties={
+                "sleep_asset_type":"bed","sleep_capacity_slots":12,
+                "sleep_access_policy":"public"})
+        world.properties["timed_harvest_epoch_utc_v1"]=world.simulation_time.replace(
+            hour=0,minute=0,second=0,microsecond=0).isoformat()
+        # Exact Biology #97 approved engineering physical policy unchanged.
+        world.properties["timed_harvest_physics_v1"]={"grain|kg":{
+            "seconds_per_unit":900,"max_duration_seconds":14400,
+            "labor_intensity":0.5,"minimum_health":0.3,
+            "minimum_energy":0.1,"maximum_hunger":0.9,
+            "maximum_thirst":0.9,"maximum_acute_fatigue":0.9}}
+        self.store.save_world(world)
+        natural=RenewableResourceEngine(self.store)
+        source=natural.create_source(
+            world.world_id,loc,"grain","kg",5,5,2)
+        natural.advance_day(source.source_id,0,world.simulation_time)
+        captured["source"],captured["natural"]=source,natural
+        return original(self,world)
+
+    with patch.object(ResidentActivityLifecycleV1,"install_schema",install_after_opening):
+        data=funded_world(tmp_path,capital=capital)
+    data=list(data)
+    data[2][1]=data[0].load_character(data[2][1].character_id)
+    return tuple(data),captured["source"],captured["natural"]

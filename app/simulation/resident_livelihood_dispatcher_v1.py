@@ -255,9 +255,14 @@ def build_actor_observation_v1(
                      terms=LivelihoodTermsV1(contract_id=contract.contract_id),
                      public_terms=(("contract_id",contract.contract_id),))
             # True local harvest from only real day-advanced finite sources.
-            for row in c.execute("""SELECT source_id FROM renewable_sources
+            # Old paid-B snapshots need not have the optional finite-source
+            # registry. Absence means zero local opportunities, NEVER free stock.
+            source_registry = c.execute("""SELECT 1 FROM sqlite_master
+                WHERE type='table' AND name='renewable_sources'""").fetchone()
+            source_rows = (c.execute("""SELECT source_id FROM renewable_sources
                 WHERE world_id=? AND location_id=? ORDER BY source_id""",
-                (world.world_id,here)):
+                (world.world_id,here)) if source_registry else ())
+            for row in source_rows:
                 source=RenewableResourceEngine._source(c,row["source_id"])
                 if source.available_quantity<=0:
                     continue
@@ -410,14 +415,10 @@ class ResidentLivelihoodDispatcherV1:
         for actor_id in order:
             try:
                 outcomes.append((actor_id,self.invite(world,people,actor_id,policy)))
-            except (ValueError,sqlite3.DatabaseError) as exc:
-                # No forced fallback. Core's single writer persists a blocked
-                # personal invitation when its head remains valid.
-                observation=self.observe(world,people,actor_id)
-                choice=policy.decide(observation)
-                if choice.choice=="PROPOSE":
-                    outcomes.append((actor_id,self.core.record_livelihood_decision(
-                        choice,world,people,blocked=True)))
-                else:
-                    raise
+            except Exception:
+                # Important: no generic exception-to-refusal conversion.
+                # A failed owner preflight, permission mismatch or SQL error
+                # must remain observable as a failed admission, never an
+                # invented resident choice or a successful-world receipt.
+                raise
         return tuple(outcomes)
