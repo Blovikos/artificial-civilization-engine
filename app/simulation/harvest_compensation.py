@@ -475,6 +475,20 @@ class HarvestCompensationEngine:
                 ).fetchone()["amount"]
                 if signed != account.balance_minor:
                     raise HarvestServiceError("Account does not reconcile to signed ledger.")
+            from app.simulation.economic_reservations import (
+                available_cash_in_transaction, consume_cash_claim_in_transaction)
+            claim=c.execute("""SELECT fingerprint,kind,contract_id,worker_id,state
+                FROM economic_action_claims_v1 WHERE world_id=? AND action_id=?""",
+                (world.world_id,action_id)).fetchone()
+            if claim is not None:
+                if claim["kind"]!="harvest":
+                    raise HarvestServiceError("Non-harvest claim cannot settle harvesting.")
+                consume_cash_claim_in_transaction(
+                    c,world_id=world.world_id,action_id=action_id,
+                    fingerprint=claim["fingerprint"],contract_id=contract.contract_id,
+                    worker_id=offer.worker_id,amount_minor=amount,occurred_at=occurred_at)
+            elif available_cash_in_transaction(c,world.world_id,payer.account_id)<amount:
+                raise HarvestServiceError("No unreserved company liquidity for service.")
             if payer.balance_minor < amount:
                 raise HarvestServiceError("No company liquidity for the verified service.")
             key = f"harvest-pay:{action_id}"
