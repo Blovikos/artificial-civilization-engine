@@ -202,6 +202,8 @@ class CoreWorldIntervalEngine:
         attestation is needed: delivery is an obligation, not a resident choice.
         A past-due event is not backdated onto an illegally advanced clock.
         """
+        if "core_resident_activity_lifecycle_v1" in world.properties:
+            raise WorldIntervalBlocked("B lifecycle cannot use legacy due drain.")
         if (len(characters) != 12
                 or {p.character_id for p in characters} != V3_RESIDENTS
                 or any(p.world_id != world.world_id for p in characters)):
