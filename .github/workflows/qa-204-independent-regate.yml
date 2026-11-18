@@ -1,0 +1,126 @@
+name: QA 204 independent re-gate on Core d7434b4
+
+on:
+  push:
+    branches: [qa/204-recheck-d7434b4]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-204-independent-d7434b4
+  cancel-in-progress: false
+
+jobs:
+  fast:
+    name: QA independent paid-food-fast (${{ matrix.python-version }})
+    runs-on: [self-hosted, linux, x64, ace-vps]
+    timeout-minutes: 35
+    strategy:
+      max-parallel: 2
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Assert exact Core base and unchanged QA 205 regression bytes
+        shell: bash
+        run: |
+          git merge-base --is-ancestor d7434b412a2daaff28fcb7b6a9dabeb9eadf1e49 HEAD
+          test "$(git hash-object tests/test_qa_issue204_rc3_b_corrupted_markers.py)" = "1e4c2b02c4c7b63d012f65a652a5aff289a26a56"
+          test -z "$(git diff --name-only d7434b412a2daaff28fcb7b6a9dabeb9eadf1e49 HEAD -- app/)"
+          echo "QA_SOURCE_SHA=$(git rev-parse HEAD)"
+      - name: Install tests
+        run: python -m pip install -e ".[dev]"
+      - name: Run unchanged six QA 205, inherited QA and new negatives
+        run: >-
+          python -m pytest -q -n 4 --dist loadfile --durations=15
+          tests/test_economic_bottleneck_audit.py
+          tests/test_paid_food_world_time.py
+          tests/test_autonomous_household_economy.py
+          tests/test_daily_personal_recovery.py
+          tests/test_household_food_reserve_planning.py
+          tests/test_strict_study_clock.py
+          tests/test_research_v3_time_decision.py
+          tests/test_core_world_intervals.py
+          tests/test_paid_harvest_economic_audit.py
+          tests/test_paired_market_opportunities.py
+          tests/test_six_firm_transactional_time.py
+          tests/test_v3_economic_slots.py
+          tests/test_v3_economic_restarts.py
+          tests/test_v3_day_evidence.py
+          tests/test_rc3_opening_reference_attestation.py
+          tests/test_rc3_account_ownership_guard.py
+          tests/test_rc3_seed77_day_phase_audit.py
+          tests/test_qa_132_economist_chain.py
+          tests/test_core_201_rc3_b_isolation.py
+          tests/test_qa_issue204_rc3_b_corrupted_markers.py
+          tests/test_core_206_rc3_writer_integrity.py
+          tests/test_qa_issue204_obligation_edgecases.py
+
+  full:
+    name: QA independent full (${{ matrix.python-version }})
+    runs-on: [self-hosted, linux, x64, ace-vps]
+    timeout-minutes: 45
+    strategy:
+      max-parallel: 2
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Assert unchanged QA 205 source and unchanged production
+        run: |
+          git merge-base --is-ancestor d7434b412a2daaff28fcb7b6a9dabeb9eadf1e49 HEAD
+          test "$(git hash-object tests/test_qa_issue204_rc3_b_corrupted_markers.py)" = "1e4c2b02c4c7b63d012f65a652a5aff289a26a56"
+          test -z "$(git diff --name-only d7434b412a2daaff28fcb7b6a9dabeb9eadf1e49 HEAD -- app/)"
+      - name: Install tests
+        run: python -m pip install -e ".[dev]"
+      - name: Run complete pytest
+        run: python -m pytest -q -n 4 --dist loadfile --durations=15
+
+  seed77:
+    name: QA one previously exposed seed77 (exact Core source)
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin exact source tree, not QA test-branch tree
+        shell: bash
+        run: |
+          git checkout --detach d7434b412a2daaff28fcb7b6a9dabeb9eadf1e49
+          test "$(git rev-parse HEAD)" = "d7434b412a2daaff28fcb7b6a9dabeb9eadf1e49"
+          test "$(git rev-parse HEAD^{tree})" = "2b98d2c17e9ed3cd2da7ec956c030113f3c71447"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Run bounded single known-exposed RC3 seed77 no paid LLM/cohort
+        run: python -u scripts/qa_rc3_one_world.py
+      - name: Upload sanitized one-world evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa204-new-source-seed77-sanitized
+          path: qa132-rc3-evidence/*.json
+          if-no-files-found: warn
