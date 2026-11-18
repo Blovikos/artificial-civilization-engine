@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from inspect import signature
 from collections import Counter
 from datetime import timedelta
 from math import ceil
@@ -45,6 +46,10 @@ from app.simulation.local_vacancy_response import LocalVacancyResponse
 from app.simulation.economy import EconomicEngine
 from app.simulation.employment import EmploymentEngine
 from app.experiments.paid_timed_harvest import VoluntaryPaidHarvestScheduler
+from app.experiments.paired_market_opportunities import PairedMarketOrder
+from app.experiments.paid_harvest_economic_audit import (
+    matched_pre_offer_manifest, committed_economic_stages,
+)
 from app.domain.models import PhysicalConditionState
 from app.simulation.paid_work_commitment import PaidWorkCommitment
 from app.simulation.livelihood_planning import PrivateLivelihoodPlanner
@@ -66,6 +71,25 @@ class _FreshFlourRetail:
                           if stock["stack_id"] in self.stack_ids],
             "owned_active_offers": [],
         }))
+
+
+def _paired_provider_fingerprint(provider, *, default: str) -> dict:
+    """Require explicit safe public config for an injected paired-arm provider.
+
+    Never serialize provider.__dict__: it may contain memory, prompts or keys.
+    """
+    if provider is None:
+        return {"implementation": default, "configuration": "built-in"}
+    method = getattr(provider, "paired_policy_fingerprint", None)
+    if not callable(method):
+        raise ValueError("Injected P0/P20 providers require paired_policy_fingerprint().")
+    declared = method()
+    if not isinstance(declared, str) or not declared.strip():
+        raise ValueError("Public paired_policy_fingerprint must be a nonempty string.")
+    return {
+        "implementation": f"{type(provider).__module__}.{type(provider).__qualname__}",
+        "public_fingerprint": declared,
+    }
 
 
 def renewable_trial(*, output: Path, seed: int=77, days: int=30,
@@ -111,6 +135,27 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     resident_provider=None,
                     firm_cash_discipline: bool=False,
                     firm_crisis_management: bool=False):
+    # Freeze the ENTIRE public experiment call before initialization and before
+    # any treatment-dependent action. Only output path and fee are excluded.
+    invocation = locals().copy()
+    pre_offer_scenario_policy = None
+    if timed_harvest_fee_minor is not None:
+        pre_offer_scenario_policy = {
+            name: invocation[name]
+            for name in signature(renewable_trial).parameters
+            if name not in ("output", "timed_harvest_fee_minor",
+                            "enterprise_provider", "resident_provider")
+        }
+        pre_offer_scenario_policy["providers"] = {
+            "resident": _paired_provider_fingerprint(
+                resident_provider,
+                default="NeedsAwareHarvestProvider + built-in household/care",
+            ),
+            "enterprise": _paired_provider_fingerprint(
+                enterprise_provider,
+                default="OwnCashAdaptiveProvider/OwnFirmRecoveryProvider (scenario selected)",
+            ),
+        }
     if (type(firm_crisis_management) is not bool or
             (firm_crisis_management and not firm_cash_discipline)):
         raise ValueError("Autonomous crisis policy requires opt-in firm cash discipline.")
@@ -240,6 +285,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             "Paid timed harvest needs the H6/H12 six-firm fixture, "
             "four-batch local buffer and an explicit 0/20 service fee."
         )
+    if timed_harvest_fee_minor is not None and (
+        resident_provider is not None or learn_livelihood_plans
+        or learn_local_food_shortages
+    ):
+        # Unreviewed policies may sort raw UUIDs. Do not certify them as paired.
+        raise ValueError("Unverified resident offer tie policy in paired study.")
     # Existing three-firm historical experiments remain byte-for-byte equivalent
     # in their default configuration. This still uses *instant/unpaid* harvest.
     if study_food_invites is not None and (
@@ -337,6 +388,18 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     jobs=seed_workplaces(store,world,people,organizations,
         all_flour=balanced_mills,flour_batch_output=2 if balanced_mills else 1,
         grain_per_flour=3 if dense_meals else 2)
+    paired_offer_order = (
+        PairedMarketOrder({job.organization_id: job.manager_id for job in jobs})
+        if timed_harvest_fee_minor is not None else None
+    )
+    if paired_offer_order is not None:
+        pre_offer_scenario_policy["paired_market_public_order"] = (
+            paired_offer_order.public_policy()
+        )
+        pre_offer_scenario_policy["paired_buyer_initiative_order"] = {
+            "first_purchase": "sorted invited resident IDs",
+            "afternoon": afternoon_purchase_order,
+        }
     if timed_harvest_fee_minor is not None:
         # An explicit experimental physical starting profile is needed by Bio
         # #106. This is a fixture change versus Research #101's frozen design,
@@ -447,7 +510,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         for job in jobs:
             discipline.schedule(job.contract_id,job.manager_id,list(range(days)),world.simulation_time)
     # Public notices reveal desired commodities but not individual accounts.
-    household=HouseholdDemandMarket(store)
+    household=HouseholdDemandMarket(
+        store, offer_order=(paired_offer_order.sort_offers
+                            if paired_offer_order is not None else None)
+    )
     for job in jobs:
         if job.worker_id not in invited_food_buyers:
             continue
@@ -467,12 +533,16 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 resource_type="flour",max_price_minor=125)
     planning_provider=(FoodReservePlanningProvider(
         reserve_days=household_food_reserve_days,
-        minimum_cash_minor=household_protected_cash_minor)
+        minimum_cash_minor=household_protected_cash_minor,
+        offer_order=(paired_offer_order.sort_offers
+                     if paired_offer_order is not None else None))
         if household_food_reserve_days else None)
     food_access_experience = FoodAccessExperience(store) if learn_local_food_shortages else None
     self_directed = (AutonomousHouseholdScheduler(
         store, provider=resident_provider or livelihood_planner or planning_provider,
         food_access_experience=food_access_experience,
+        offer_order=(paired_offer_order.sort_offers
+                     if paired_offer_order is not None else None),
     ) if individual_households else None)
     natural=RenewableResourceEngine(store)
     own_harvest=(IndividualHarvestScheduler(
@@ -503,6 +573,20 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                     "flour", "Opening retail flour", opening_flour_per_mill,
                     "units", "renewable_trial_opening_flour", world.simulation_time,
                 )
+    paired_pre_offer = (
+        matched_pre_offer_manifest(
+            store, world, jobs, sources, invited_food_buyers,
+            fee_minor=timed_harvest_fee_minor, planned_days=days,
+            harvest_reserve_batches=harvest_reserve_batches,
+            policy_configuration=pre_offer_scenario_policy,
+            market_order=paired_offer_order,
+        ) if timed_harvest_fee_minor is not None else None
+    )
+    if paired_pre_offer is not None:
+        (output / "paid-harvest-pre-offer.json").write_text(
+            json.dumps(paired_pre_offer, sort_keys=True, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
     market=EnterpriseEngine(store)
     firm_history=FirmCashHistory(store) if firm_cash_discipline else None
     def produced_flour_stacks() -> set[str]:
@@ -527,13 +611,16 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         )
         provider=(enterprise_provider if enterprise_provider is not None else
             OwnFirmRecoveryProvider(firm_history,world.world_id,
-                job.recipe.output_resource_type,initial_quote)
+                job.recipe.output_resource_type,initial_quote,
+                paired_order=paired_offer_order)
             if firm_crisis_management else
             OwnCashAdaptiveProvider(firm_history,world.world_id,
-                job.recipe.output_resource_type,initial_quote)
+                job.recipe.output_resource_type,initial_quote,
+                paired_order=paired_offer_order)
             if firm_history is not None else
             AdaptiveEnterpriseProvider(job.recipe.output_resource_type,
-                initial_price_minor=initial_quote))
+                initial_price_minor=initial_quote,
+                paired_order=paired_offer_order))
         if fresh_stack_ids is not None:
             provider = _FreshFlourRetail(provider, fresh_stack_ids)
         manager = store.load_character(job.manager_id)
@@ -595,6 +682,9 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         regenerated=harvested=0
         skipped_extraction=0
         harvest_wages_minor=harvest_actions=harvest_worker_refusals=0
+        harvest_manager_refusals=harvest_domain_denials=0
+        harvest_schedule_denials=harvest_source_unavailable=0
+        harvest_offers=harvest_worker_acceptances=0
         for job,source_id in sources:
             # Actual virtual-day checkpoint for opt-in time-bearing actions.
             # The old instantaneous fixture retains its original day cadence.
@@ -623,6 +713,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 harvest_wages_minor += attempt.wage_minor
                 harvest_actions += int(attempt.accepted)
                 harvest_worker_refusals += int(attempt.worker_declined)
+                harvest_manager_refusals += int(attempt.manager_declined)
+                harvest_domain_denials += int(attempt.domain_rejected)
+                harvest_schedule_denials += int(attempt.schedule_denied)
+                harvest_source_unavailable += int(attempt.source_unavailable)
+                harvest_offers += int(attempt.offered)
+                harvest_worker_acceptances += int(attempt.worker_accepted)
                 skipped_extraction += int(not attempt.accepted)
                 continue
             regenerated+=natural.advance_day(source_id,day,world.simulation_time)
@@ -658,8 +754,16 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             # Core already charged every resident for elapsed harvest intervals.
             # Prevent the daily checkpoint from charging that same time twice.
             already_elapsed=min(86400,int((world.simulation_time-care_started_at).total_seconds()))
-        needs=household.advance_buyer_needs(world.world_id,day,world.simulation_time,
-            already_elapsed_seconds=already_elapsed)
+        needs=household.advance_buyer_needs(
+            world.world_id, day, world.simulation_time,
+            already_elapsed_seconds=already_elapsed,
+            # Food invitations affect market rights, NEVER the number of
+            # bodies experiencing ordinary hunger in H6 versus H12.
+            resident_ids=(
+                tuple(sorted(person.character_id for person in people))
+                if study_food_invites is not None else None
+            ),
+        )
         # Eat individually purchased, locally retained food only after the
         # already elapsed day's hunger has been accounted for, but before
         # today's employment offer. Otherwise the same daily hunger tick
@@ -936,6 +1040,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                        "timed_harvest_actions":harvest_actions,
                        "harvest_wages_paid_minor":harvest_wages_minor,
                        "harvest_worker_refusals":harvest_worker_refusals,
+                       "harvest_manager_refusals":harvest_manager_refusals,
+                       "harvest_core_denials":harvest_domain_denials,
+                       "harvest_schedule_denials":harvest_schedule_denials,
+                       "harvest_source_unavailable":harvest_source_unavailable,
+                       "harvest_service_offers":harvest_offers,
+                       "harvest_service_worker_acceptances":harvest_worker_acceptances,
                       "invited_food_buyers":len(invited_food_buyers),
                       "observed_residents":len(closing_population),
                       "severe_hunger_residents_12":sum(
@@ -1052,7 +1162,13 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             and len(grain_sources)*regeneration_per_day >= grain_per_portion*needed_portions),
     }
     balances=[enterprise_cash_bridge(market,job.organization_id) for job in jobs]
+    harvest_committed_stages = (
+        committed_economic_stages(store, world.world_id)
+        if timed_harvest_fee_minor is not None else None
+    )
     report={
+        "pre_offer_matching": paired_pre_offer,
+        "harvest_committed_economic_stages": harvest_committed_stages,
         "protocol":"ACE finite renewable input and paid household demand v1",
         "seed":seed,"days":days,"adaptive":adaptive,
         "food_capacity_profile":food_capacity_profile,
