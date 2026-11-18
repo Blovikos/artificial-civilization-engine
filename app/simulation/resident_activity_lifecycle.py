@@ -197,6 +197,26 @@ class ResidentActivityLifecycleV1:
             self.fault(stage)
 
     def _gate(self, world: WorldState) -> None:
+        # Registration alone is insufficient: a later caller must not
+        # replace a signed adapter with a version-spoofing fixture.
+        if not self.fixture_mode:
+            from app.simulation.resident_activity_biology_v1 import (
+                BiologyPhysicalTimeAdapterV1, BiologyActivityCompletionV1,
+            )
+            from app.simulation.resident_activity_economy_v1 import (
+                BiologyEconomyCompletionV1, BiologyEconomyResourcesV1,
+                EconomyDueV1,
+            )
+            if (type(self.physical) is not BiologyPhysicalTimeAdapterV1
+                    or type(self.completion) not in (
+                        BiologyActivityCompletionV1, BiologyEconomyCompletionV1)
+                    or self.physical.contract_version not in APPROVED_PHYSICAL_CONTRACTS
+                    or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS):
+                raise ActivityBlocked("Unapproved production lifecycle adapter.")
+            if (type(self.completion) is BiologyEconomyCompletionV1
+                    and (type(self.resources) is not BiologyEconomyResourcesV1
+                         or type(self.due) is not EconomyDueV1)):
+                raise ActivityBlocked("Economy requires approved shared-writer due and resources.")
         if (type(world.properties.get(LIFECYCLE_PROPERTY)) is not int
                 or world.properties[LIFECYCLE_PROPERTY] != 1
                 or world.properties.get(PHYSICAL_PROPERTY) != self.physical.contract_version
@@ -255,25 +275,16 @@ class ResidentActivityLifecycleV1:
             elif existing["version"] != 1:
                 raise ActivityBlocked("Unknown persisted lifecycle schema version.")
             if not self.fixture_mode:
-                from app.simulation.resident_activity_biology_v1 import (
-                    BiologyPhysicalTimeAdapterV1, BiologyActivityCompletionV1,
-                )
-                from app.simulation.resident_activity_economy_v1 import (
-                    BiologyEconomyCompletionV1, BiologyEconomyResourcesV1,
-                    EconomyDueV1,
-                )
-                if (type(self.physical) is not BiologyPhysicalTimeAdapterV1
-                        or type(self.completion) not in (
-                            BiologyActivityCompletionV1, BiologyEconomyCompletionV1)
-                        or self.physical.contract_version not in APPROVED_PHYSICAL_CONTRACTS
-                        or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS):
-                    raise ActivityBlocked("Unapproved production lifecycle adapter.")
-                if (type(self.completion) is BiologyEconomyCompletionV1
-                        and (type(self.resources) is not BiologyEconomyResourcesV1
-                             or type(self.due) is not EconomyDueV1)):
-                    raise ActivityBlocked("Economy requires approved shared-writer due and resources.")
                 self.physical.install_carries(c, world, fresh=existing is None)
                 self.completion.install_schema(c, world)
+            else:
+                # A fixture-mode gateway cannot downgrade a world previously
+                # migrated with signed Biology physical-carry authority.
+                if c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+                    AND name='core_activity_physical_carry_v1'""").fetchone():
+                    if c.execute("""SELECT 1 FROM core_activity_physical_carry_v1
+                        WHERE world_id=? LIMIT 1""",(world.world_id,)).fetchone():
+                        raise ActivityBlocked("Fixture cannot reopen signed production world.")
 
     def _cas(self, c: sqlite3.Connection, world: WorldState,
              people: list[CharacterState]) -> dict[str, CharacterState]:
@@ -299,6 +310,11 @@ class ResidentActivityLifecycleV1:
             raise ActivityBlocked("Stale, foreign or incomplete 12-body population.")
         if not self.fixture_mode:
             self.physical.validate_carries(c, world, people)
+        elif c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+            AND name='core_activity_physical_carry_v1'""").fetchone():
+            if c.execute("""SELECT 1 FROM core_activity_physical_carry_v1
+                WHERE world_id=? LIMIT 1""",(world.world_id,)).fetchone():
+                raise ActivityBlocked("Fixture cannot access signed production world.")
         return {p.character_id: p for p in people}
 
     @staticmethod
