@@ -255,10 +255,23 @@ class ResidentActivityLifecycleV1:
             elif existing["version"] != 1:
                 raise ActivityBlocked("Unknown persisted lifecycle schema version.")
             if not self.fixture_mode:
-                if (self.physical.contract_version not in APPROVED_PHYSICAL_CONTRACTS
-                        or self.completion is None
+                from app.simulation.resident_activity_biology_v1 import (
+                    BiologyPhysicalTimeAdapterV1, BiologyActivityCompletionV1,
+                )
+                from app.simulation.resident_activity_economy_v1 import (
+                    BiologyEconomyCompletionV1, BiologyEconomyResourcesV1,
+                    EconomyDueV1,
+                )
+                if (type(self.physical) is not BiologyPhysicalTimeAdapterV1
+                        or type(self.completion) not in (
+                            BiologyActivityCompletionV1, BiologyEconomyCompletionV1)
+                        or self.physical.contract_version not in APPROVED_PHYSICAL_CONTRACTS
                         or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS):
                     raise ActivityBlocked("Unapproved production lifecycle adapter.")
+                if (type(self.completion) is BiologyEconomyCompletionV1
+                        and (type(self.resources) is not BiologyEconomyResourcesV1
+                             or type(self.due) is not EconomyDueV1)):
+                    raise ActivityBlocked("Economy requires approved shared-writer due and resources.")
                 self.physical.install_carries(c, world, fresh=existing is None)
                 self.completion.install_schema(c, world)
 
@@ -318,6 +331,8 @@ class ResidentActivityLifecycleV1:
                 raise ActivityBlocked("Unapproved production completion adapter.")
             if req.kind == "work":
                 if (self.completion.contract_version != "core.biology_economy_completion.v1"
+                        or self.due.contract_version != "core.economy_due.v1"
+                        or self.resources.contract_version != "core.biology_economy_resources.v1"
                         or req.paid_work is None or req.claims):
                     raise ActivityBlocked("Paid work requires signed Economic completion; no unsourced Core stock claim.")
             elif req.kind not in ("sleep", "drink") or req.paid_work is not None:
