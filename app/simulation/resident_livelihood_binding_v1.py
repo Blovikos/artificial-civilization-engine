@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from hashlib import sha256
 
 from app.domain.models import CharacterState, WorldState
@@ -24,7 +24,9 @@ from app.simulation.renewable_resources import RenewableResourceEngine
 from app.simulation.resident_activity_economy_v1 import (
     BiologyEconomyCompletionV1, BiologyEconomyResourcesV1,
 )
-from app.simulation.resident_activity_lifecycle import _start_fingerprint
+from app.simulation.resident_activity_lifecycle import (
+    ActivityStartV1, LivelihoodTermsV1, _start_fingerprint,
+)
 from app.simulation.timed_harvest import TimedHarvestAuthorization, TimedHarvestRequest
 from app.simulation.timed_renewable_harvest import (
     HarvestPhysicalPolicy, TimedRenewableHarvestAuthority,
@@ -99,6 +101,20 @@ class BiologyLivelihoodCompletionV1(BiologyEconomyCompletionV1):
                 or row["fingerprint"] != action["fingerprint"]):
             raise ValueError("Absent or mutated immutable Core livelihood start")
         terms = json.loads(row["terms_json"])
+        # Re-derive the FULL immutable Core request fingerprint, not only the
+        # separate owner hold's potentially editable source/offer row.
+        # These B kinds have no Core claims or paid_work; their sole signed
+        # live handles are the versioned livelihood dataclass below.
+        start = datetime.fromisoformat(action["started_at"])
+        end = datetime.fromisoformat(action["ends_at"])
+        elapsed = int((end - start).total_seconds())
+        if (elapsed <= 0 or timedelta(seconds=elapsed) != end-start
+                or _start_fingerprint(ActivityStartV1(
+                    world.world_id, action["action_id"],action["actor_id"],
+                    action["kind"],start,elapsed,
+                    phase_order=action["phase_order"],
+                    livelihood=LivelihoodTermsV1(**terms))) != action["fingerprint"]):
+            raise ValueError("Mutable B livelihood handles or elapsed terms violate signed start")
         start_world = WorldState.model_validate_json(row["start_world_json"])
         start_actor = CharacterState.model_validate_json(row["start_actor_json"])
         if (start_world.world_id != world.world_id
