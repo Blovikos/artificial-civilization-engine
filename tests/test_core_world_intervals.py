@@ -207,12 +207,11 @@ def test_population_and_world_cas_refuse_without_partial_progress(tmp_path, corr
         scheduler.run_quiet_interval(request, world, supplied)
     assert store.load_world(world.world_id) == before_world
     assert store.list_events(world.world_id) == before_events
-    assert all(row is None for row in [
-        store._connect().execute(
+    with store._connect() as connection:
+        assert connection.execute(
             "SELECT 1 FROM core_world_intervals_v1 WHERE interval_id=?",
-            (request.interval_id,)
-        ).fetchone()
-    ])
+            (request.interval_id,),
+        ).fetchone() is None
 
 
 def test_partial_sql_fault_rolls_back_world_bodies_events_and_effects(tmp_path):
@@ -250,3 +249,53 @@ def test_research_thirty_actual_days_of_empty_economy_are_persisted_not_labels(t
     assert all(store.load_character(p.character_id).body.age_days
                == pytest.approx(p.body.age_days) for p in people)
     # Engineering-only empty economy, not v3 P0/P20, wages or scientific proof.
+
+
+def test_crash_after_partial_body_sql_never_publishes_a_half_interval(tmp_path, monkeypatch):
+    store, world, people, scheduler, _ = _enabled(tmp_path)
+    original_upsert = store._upsert_character
+    called = 0
+
+    def fail_after_first_body(connection, person):
+        nonlocal called
+        original_upsert(connection, person)
+        called += 1
+        if called == 2:
+            raise RuntimeError("injected after first partial body SQL")
+
+    before_world = store.load_world(world.world_id)
+    before_people = _snapshots(store, people)
+    monkeypatch.setattr(store, "_upsert_character", fail_after_first_body)
+    with pytest.raises(RuntimeError, match="partial body"):
+        scheduler.run_quiet_interval(_request(world), world, people)
+    assert called == 2
+    assert store.load_world(world.world_id) == before_world
+    assert _snapshots(store, people) == before_people
+    assert world.simulation_tick == 0 and not store.list_events(world.world_id)
+    with store._connect() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM core_world_intervals_v1").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("denied", [True, False])
+def test_v3_authoritative_harvest_preflight_prevents_cross_day_60_or_600(tmp_path, denied):
+    from app.simulation.engine import SimulationEngine
+    from test_timed_harvest_gateway import _proposal
+
+    store, world, people, authority = _case(tmp_path)
+    world.properties[V3_OPT_IN_PROPERTY] = True
+    world.simulation_time = STUDY_START_UTC + timedelta(seconds=DAY_SECONDS - 30)
+    store.save_world(world)  # Negative test fixture, not an earned day.
+    authority.denied = denied
+    if not denied:
+        authority.duration = 600
+    previous = store.load_world(world.world_id)
+    bodies = _snapshots(store, people)
+    action = _proposal(action_id=f"v3-overflow-{denied}",
+                       actor=people[0].character_id, quantity=1)
+    with pytest.raises(ValueError, match="crosses next event day"):
+        SimulationEngine(store, timed_harvest_authority=authority).step(
+            world, people[0], action, world_characters=people,
+        )
+    assert store.load_world(world.world_id) == previous
+    assert _snapshots(store, people) == bodies
+    assert store.get_action_result(action.action_id) is None
