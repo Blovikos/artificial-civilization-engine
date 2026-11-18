@@ -1,0 +1,196 @@
+"""Economist #211: narrow owner-writer probes, NOT a Core #212 B dispatcher.
+
+The synthetic active rows below exercise only the signed owner completion
+boundary contract. They do not claim that the current Core admits B buy/eat.
+"""
+from datetime import timedelta
+
+import pytest
+
+from app.simulation.b_livelihood_economy_v1 import (
+    BUYER_ORDER_PROPERTY, EconomyBLivelihoodOwnerV1,
+    LivelihoodEconomicError, order_local_buyer_opportunities_v1,
+)
+from app.simulation.economy import EconomicEngine
+from app.simulation.enterprise import EnterpriseEngine
+from app.simulation.resident_activity_lifecycle import ActivityBoundaryV1
+from test_core_economy_integration_v1 import (
+    boundary, funded_world, paid_start,
+)
+
+
+def _active_fixture_row(c, world, actor, action_id, kind):
+    """Test-only owner contract harness: Core must provide real B admission."""
+    end = world.simulation_time
+    start = end - timedelta(seconds=1)
+    c.execute("""INSERT INTO core_activity_actions_v1
+        (action_id,world_id,actor_id,kind,started_at,ends_at,
+         phase_order,status,fingerprint,start_receipt)
+        VALUES(?,?,?,?,?, ?,0,'active',?,'{}')""",
+        (action_id, world.world_id, actor.character_id, kind,
+         start.isoformat(), end.isoformat(), "fixture-fingerprint:" + action_id))
+
+
+def _paid_opening_flour(tmp_path, *, units=1, price=10):
+    data = funded_world(tmp_path, capital=100)
+    (store,world,people,core,econ,orgs,org,labor,contract,
+     order,worker_wallet,manager_wallet,finance,loan) = data
+    worker, manager = people[1], people[0]
+    core.start(paid_start(world, worker, contract, order), world, people)
+    result = core.advance_to_next_boundary(boundary(world, "owner-wage"), world, people)
+    assert result["elapsed_seconds"] == 100
+    assert econ.get_account(worker_wallet.account_id).balance_minor == 100
+    assert orgs.get_order(order.order_id).status.value == "completed"
+    # Deliberately AUDITED opening stock for the commerce unit test. The
+    # complete source->production->B food integration belongs to Core #212.
+    flour = orgs.issue_resource(
+        org.organization_id, manager.character_id, order.facility_id,
+        "flour", "Verified opening flour", units, "units",
+        "explicit owner test opening inventory", world.simulation_time)
+    offer = EnterpriseEngine(store).post_offer(
+        org.organization_id, manager.character_id, flour.stack_id,
+        units, price, world.simulation_time,
+        idempotency_key="b-livelihood-test-offer")
+    owner = EconomyBLivelihoodOwnerV1(store)
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        owner.install_schema(c)
+    return data, flour, offer, owner
+
+
+def test_order_factor_defaults_to_manager_and_switches_only_order(tmp_path):
+    (store, world, people, core, econ, orgs, org, labor, contract,
+     order, wallet, mwallet, finance, loan) = funded_world(tmp_path)
+    ids = (people[2].character_id, people[1].character_id,
+           people[0].character_id)
+    loc = people[1].body.location_id
+    with store._connect() as c:
+        default = order_local_buyer_opportunities_v1(c, world, loc, ids)
+    assert default == (people[0].character_id, people[1].character_id,
+                       people[2].character_id)
+    world.properties[BUYER_ORDER_PROPERTY] = "worker_first"
+    with store._connect() as c:
+        experimental = order_local_buyer_opportunities_v1(c, world, loc, ids)
+        assert set(experimental) == set(default)
+    assert experimental == (people[1].character_id, people[0].character_id,
+                            people[2].character_id)
+    # Opportunity identity, stock, buyer funds and consent are never mutated.
+    assert set(default) == set(ids)
+    with store._connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM enterprise_purchases").fetchone()[0] == 0
+    world.properties[BUYER_ORDER_PROPERTY] = "unknown_model"
+    with store._connect() as c, pytest.raises(LivelihoodEconomicError):
+        order_local_buyer_opportunities_v1(c, world, loc, ids)
+    world.properties[BUYER_ORDER_PROPERTY] = "manager_first"
+    with store._connect() as c, pytest.raises(LivelihoodEconomicError):
+        order_local_buyer_opportunities_v1(c, world, loc, ids + ids[:1])
+
+
+def test_no_purchase_without_signed_b_action(tmp_path):
+    data, flour, offer, owner = _paid_opening_flour(tmp_path)
+    store, world, people = data[:3]
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        with pytest.raises(LivelihoodEconomicError, match="signed Core"):
+            owner.complete_purchase(
+                c, world, people[1], action_id="missing", offer_id=offer.offer_id)
+    assert not EnterpriseEngine(store).list_offers(world.world_id)[0].status.value == "sold"
+
+
+def test_paid_buy_remains_uneaten_until_separate_owned_debit(tmp_path):
+    data, flour, offer, owner = _paid_opening_flour(tmp_path)
+    store, world, people, core, econ, orgs, org = data[:7]
+    worker = people[1]
+    hunger_before = worker.body.hunger
+    worker_wallet = data[10]
+    # Buyer transfer and inventory transfer are one outer SQL transaction.
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _active_fixture_row(c, world, worker, "b-buy-1", "buy")
+        receipt = owner.complete_purchase(
+            c, world, worker, action_id="b-buy-1", offer_id=offer.offer_id)
+        assert owner.complete_purchase(
+            c, world, worker, action_id="b-buy-1", offer_id=offer.offer_id) == receipt
+        assert c.execute("""SELECT COUNT(*) FROM enterprise_purchases
+            WHERE world_id=?""", (world.world_id,)).fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM economy_b_eat_debits_v1").fetchone()[0] == 0
+        c.execute("UPDATE core_activity_actions_v1 SET status='completed' WHERE action_id='b-buy-1'")
+        _active_fixture_row(c, world, worker, "b-eat-1", "eat")
+        with pytest.raises(LivelihoodEconomicError):
+            owner.debit_eaten_food(
+                c, world, worker, action_id="b-eat-1", stack_id=flour.stack_id)
+        eaten = owner.debit_eaten_food(
+            c, world, worker, action_id="b-eat-1", stack_id=receipt.received_stack_id)
+        assert eaten.purchase_id == receipt.purchase_id
+        assert eaten.quantity == 1
+        assert owner.debit_eaten_food(
+            c, world, worker, action_id="b-eat-1", stack_id=receipt.received_stack_id) == eaten
+        with pytest.raises(LivelihoodEconomicError):
+            owner.debit_eaten_food(
+                c, world, worker, action_id="b-eat-1", stack_id="foreign-stack")
+    assert worker.body.hunger == hunger_before  # Biology #210 owns body credit.
+    assert econ.get_account(worker_wallet.account_id).balance_minor == 90
+    with store._connect() as c:
+        assert c.execute("""SELECT COUNT(*) FROM resource_stacks
+            WHERE stack_id=?""", (receipt.received_stack_id,)).fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM economy_b_eat_debits_v1").fetchone()[0] == 1
+        entries = c.execute("""SELECT amount_minor FROM economic_ledger_entries
+            WHERE transaction_id=?""", (receipt.transaction_id,)).fetchall()
+        assert sorted(row["amount_minor"] for row in entries) == [-10, 10]
+
+
+def test_second_buyer_cannot_buy_already_sold_unit(tmp_path):
+    data, flour, offer, owner = _paid_opening_flour(tmp_path)
+    store, world, people, core, econ = data[:5]
+    second = people[2]
+    account = next(a for a in econ.list_accounts(world.world_id)
+                   if a.owner_id == second.character_id)
+    # Explicitly auditable scenario capital for a competing buyer.
+    system = econ.create_system_account(world.world_id, "competing-buyer-test", "RUB")
+    econ._transfer(world.world_id, system.account_id, account.account_id,
+                   100, "opening-fixture", "system_funding", world.simulation_time)
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _active_fixture_row(c, world, people[1], "b-first", "buy")
+        first = owner.complete_purchase(
+            c, world, people[1], action_id="b-first", offer_id=offer.offer_id)
+        _active_fixture_row(c, world, second, "b-second", "buy")
+        with pytest.raises(LivelihoodEconomicError, match="unavailable"):
+            owner.complete_purchase(
+                c, world, second, action_id="b-second", offer_id=offer.offer_id)
+    assert first.amount_minor == 10
+    assert econ.get_account(account.account_id).balance_minor == 100
+
+
+def test_sql_rollback_after_money_move_reverts_purchase_and_stock(tmp_path):
+    data, flour, offer, owner = _paid_opening_flour(tmp_path)
+    store, world, people, core, econ = data[:5]
+    original_balance = econ.get_account(data[10].account_id).balance_minor
+    with pytest.raises(RuntimeError, match="fault after payment"):
+        with store._connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            _active_fixture_row(c, world, people[1], "b-fault", "buy")
+            owner.complete_purchase(
+                c, world, people[1], action_id="b-fault", offer_id=offer.offer_id)
+            raise RuntimeError("fault after payment")
+    assert econ.get_account(data[10].account_id).balance_minor == original_balance
+    with store._connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM enterprise_purchases").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_receipts_v1").fetchone()[0] == 0
+        assert c.execute("""SELECT quantity FROM organization_resources
+            WHERE stack_id=?""", (flour.stack_id,)).fetchone()["quantity"] == 1
+
+
+def test_unaffordable_or_nonlisted_food_cannot_create_a_receipt(tmp_path):
+    data, flour, offer, owner = _paid_opening_flour(tmp_path, price=101)
+    store, world, people = data[:3]
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _active_fixture_row(c, world, people[1], "b-no-cash", "buy")
+        with pytest.raises(ValueError, match="Insufficient"):
+            owner.complete_purchase(
+                c, world, people[1], action_id="b-no-cash", offer_id=offer.offer_id)
+        with pytest.raises(LivelihoodEconomicError, match="No listed"):
+            owner.complete_purchase(
+                c, world, people[1], action_id="b-no-cash", offer_id="not-an-offer")
+        assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_receipts_v1").fetchone()[0] == 0
