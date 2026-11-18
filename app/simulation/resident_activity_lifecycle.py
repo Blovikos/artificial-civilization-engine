@@ -454,7 +454,8 @@ class ResidentActivityLifecycleV1:
                 world,actor,FiniteDrinkRequestV1(
                     world_id=world.world_id,actor_id=actor.character_id,
                     action_id=req.action_id,source_object_id=selected.handle),
-                self._reservations(c,world),self._grants(c,world))
+                self.completion._reservations(c,world),
+                self.completion._grants(c,world))
             if req.claims[0].units != expected.volume_ml:
                 raise ActivityBlocked("Drink proposal changed Biology-owned volume.")
         else:
