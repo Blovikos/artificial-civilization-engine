@@ -34,6 +34,50 @@ def _root(world_id: str) -> str:
     return _digest([CONTRACT, world_id, V3_START_UTC.isoformat()])
 
 
+def assert_rc3_enrollment(
+    connection: sqlite3.Connection, world_id: str, *, required: bool = False,
+) -> bool:
+    """Read-only, same-connection writer identity check.
+
+    The durable obligation is distinct from the mutable enrollment marker,
+    so loss of the latter cannot silently turn an RC3 writer into legacy v3.
+    A genuine never-enrolled v3 world may still use its historical path.
+    """
+    enrollment = connection.execute(
+        "SELECT contract_version,start_utc FROM core_v3_day_evidence_enrollment_v1 WHERE world_id=?",
+        (world_id,),
+    ).fetchone()
+    obligation = connection.execute(
+        "SELECT contract_version,start_utc FROM core_v3_day_evidence_obligation_v1 WHERE world_id=?",
+        (world_id,),
+    ).fetchone()
+    if enrollment is None or obligation is None:
+        # Genuine persisted day evidence is an additional independent proof
+        # even for databases created before the obligation migration.
+        past = connection.execute(
+            "SELECT 1 FROM core_v3_day_boundaries_v1 WHERE world_id=? LIMIT 1",
+            (world_id,),
+        ).fetchone()
+        if enrollment is not None or obligation is not None or past is not None:
+            raise WorldIntervalBlocked("RC3 enrollment marker/evidence history obligation missing.")
+        if required:
+            raise WorldIntervalBlocked("Required RC3 enrollment marker is missing.")
+        return False
+    if (enrollment["contract_version"] != CONTRACT
+            or obligation["contract_version"] != CONTRACT
+            or enrollment["start_utc"] != V3_START_UTC.isoformat()
+            or obligation["start_utc"] != V3_START_UTC.isoformat()):
+        raise WorldIntervalBlocked("Invalid RC3 enrollment evidence marker versions.")
+    b_table = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='core_activity_schema_v1'"
+    ).fetchone()
+    if b_table is not None and connection.execute(
+        "SELECT 1 FROM core_activity_schema_v1 WHERE world_id=?", (world_id,),
+    ).fetchone() is not None:
+        raise WorldIntervalBlocked("B lifecycle writer excludes RC3 day evidence.")
+    return True
+
+
 def _population(people: list[CharacterState], world_id: str) -> list[CharacterState]:
     ordered = sorted(people, key=lambda person: person.character_id)
     if (len(people) != 12
@@ -132,10 +176,18 @@ def enroll_v3_day_evidence(store, world_id: str) -> None:
             """SELECT contract_version FROM core_v3_day_evidence_enrollment_v1
                WHERE world_id=?""", (world_id,),
         ).fetchone()
+        obligation = connection.execute(
+            "SELECT contract_version,start_utc FROM core_v3_day_evidence_obligation_v1 WHERE world_id=?",
+            (world_id,),
+        ).fetchone()
         if current is not None:
-            if current["contract_version"] != CONTRACT:
-                raise WorldIntervalBlocked("Unknown enrolled day-evidence version.")
+            assert_rc3_enrollment(connection, world_id, required=True)
             return
+        if obligation is not None or connection.execute(
+            "SELECT 1 FROM core_v3_day_boundaries_v1 WHERE world_id=? LIMIT 1",
+            (world_id,),
+        ).fetchone() is not None:
+            raise WorldIntervalBlocked("Missing RC3 enrollment marker with durable evidence obligation.")
         if world.simulation_time != V3_START_UTC or world.simulation_tick != 0:
             raise WorldIntervalBlocked("Cannot enroll an elapsed world without historical day bodies.")
         people = connection.execute(
@@ -153,6 +205,11 @@ def enroll_v3_day_evidence(store, world_id: str) -> None:
                (world_id,contract_version,start_utc) VALUES(?,?,?)""",
             (world_id, CONTRACT, V3_START_UTC.isoformat()),
         )
+        connection.execute(
+            """INSERT INTO core_v3_day_evidence_obligation_v1
+               (world_id,contract_version,start_utc) VALUES(?,?,?)""",
+            (world_id, CONTRACT, V3_START_UTC.isoformat()),
+        )
 
 
 def record_v3_boundary_transition(
@@ -166,24 +223,11 @@ def record_v3_boundary_transition(
     The caller owns full 12-person CAS and all body/time/domain settlement.
     This helper never modifies world, body, financial or event state.
     """
-    enrollment = connection.execute(
-        """SELECT contract_version FROM core_v3_day_evidence_enrollment_v1
-           WHERE world_id=?""", (before_world.world_id,),
-    ).fetchone()
-    if enrollment is None:
+    if not assert_rc3_enrollment(connection, before_world.world_id):
         return
-    b_marker = connection.execute("""
-        SELECT 1 FROM sqlite_master WHERE type='table'
-        AND name='core_activity_schema_v1'
-    """).fetchone()
-    if b_marker is not None and connection.execute(
-        "SELECT 1 FROM core_activity_schema_v1 WHERE world_id=?",
-        (before_world.world_id,),
-    ).fetchone() is not None:
-        raise WorldIntervalBlocked("B lifecycle writer excludes RC3 day evidence.")
-    if (enrollment["contract_version"] != CONTRACT
-            or before_world.properties.get(V3_OPT_IN_PROPERTY) is not True):
-        raise WorldIntervalBlocked("Invalid enrolled v3 evidence contract.")
+    if (before_world.properties.get(V3_OPT_IN_PROPERTY) is not True
+            or "core_resident_activity_lifecycle_v1" in before_world.properties):
+        raise WorldIntervalBlocked("Invalid enrolled v3 evidence writer contract.")
     if (not connection.in_transaction or before_world.world_id != after_world.world_id
             or after_world.properties.get(V3_OPT_IN_PROPERTY) is not True
             or not _utc_second(before_world.simulation_time)
@@ -251,13 +295,10 @@ def export_v3_day_evidence(store, world_id: str, *, require_complete: bool = Tru
         if snapshot is None:
             raise WorldIntervalBlocked("Evidence world missing.")
         world = WorldState.model_validate_json(snapshot["state_json"])
-        enrolled = connection.execute(
-            "SELECT contract_version FROM core_v3_day_evidence_enrollment_v1 WHERE world_id=?",
-            (world_id,),
-        ).fetchone()
+        assert_rc3_enrollment(connection, world_id, required=True)
         if (world.properties.get(V3_OPT_IN_PROPERTY) is not True
-                or enrolled is None or enrolled["contract_version"] != CONTRACT):
-            raise WorldIntervalBlocked("World is not enrolled in authoritative v3 day evidence.")
+                or "core_resident_activity_lifecycle_v1" in world.properties):
+            raise WorldIntervalBlocked("World is not enrolled in the exclusive RC3 evidence writer.")
         if (not _utc_second(world.simulation_time)
                 or not V3_START_UTC <= world.simulation_time <= V3_END_UTC):
             raise WorldIntervalBlocked("Evidence clock is not in the real UTC horizon.")
