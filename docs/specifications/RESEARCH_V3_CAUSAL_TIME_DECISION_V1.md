@@ -1,3 +1,5 @@
+> **Decision amendment, 2026-11-18, Lead #128 comment 6967727910:** Product owner approved alternative **A for opt-in implementation** with at most 3600 seconds, bound by next due event, UTC day and exclusive horizon. The original below is the pre-approval proposal retained for audit. Core implementation candidate lives in `app/simulation/causal_time.py`, migration in `SQLiteStore.initialize`, dispatch entry in existing `WorldSimulationScheduler.run_quiet_interval`, and ADR 0005. Empty-queue fixture proves atomic Core transitions only; complete Biology/Economist domain adapters and end-to-end six-firm v3 certification remain **BLOCKED / NO-RUN**. Voluntary decline = 0 seconds. No 80-world execution authorized.
+
 # Issue #137 — Research v3 causal virtual-time contract (proposal v1)
 
 **Status: BLOCKED — PRODUCT/LEAD DECISION REQUIRED. This is a design proposal, not an adopted world law, active scheduler, or authorization to run Research v3.**
