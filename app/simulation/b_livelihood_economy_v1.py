@@ -691,7 +691,6 @@ class EconomyBLivelihoodOwnerV1:
                 or offer.unit != "units"
                 or stack.world_id != purchase.world_id
                 or stack.owner_character_id != actor_id
-                or stack.location_id != offer.location_id
                 or stack.created_at != purchase.occurred_at
                 or stack.quantity > purchase.quantity
                 or stack.updated_at < stack.created_at):
