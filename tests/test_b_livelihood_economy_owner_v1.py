@@ -337,7 +337,7 @@ def test_active_food_hold_blocks_legacy_debit_and_cancel_releases_only_hold(tmp_
     actor = people[1]
     with store._connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        _active_fixture_row(c, world, actor, "b-before-food-hold", "buy")
+        _start_fixture_buy(c, world, actor, owner, offer.offer_id, "b-before-food-hold")
         purchase = owner.complete_purchase(
             c, world, actor, action_id="b-before-food-hold", offer_id=offer.offer_id)
         start_world = world.model_copy(deep=True)
@@ -373,7 +373,7 @@ def test_forged_paid_purchase_sql_identity_blocks_eat_before_stock_debit(tmp_pat
     actor = people[1]
     with store._connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        _active_fixture_row(c, world, actor, "b-owner-purchase", "buy")
+        _start_fixture_buy(c, world, actor, owner, offer.offer_id, "b-owner-purchase")
         real = owner.complete_purchase(
             c, world, actor, action_id="b-owner-purchase", offer_id=offer.offer_id)
         # SQL/JSON registry tampering is NOT a paid provenance receipt.
