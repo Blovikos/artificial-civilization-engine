@@ -112,8 +112,24 @@ class StudyDispatcher:
         with self.store._connect() as connection:
             first, actor = next_slot(connection, self.world_id)
         if world.simulation_time >= first.opens:
-            if world.simulation_time >= first.closes:
-                raise WorldIntervalBlocked("Unreconciled decision window in persisted history.")
+            if world.simulation_time >= first.closes and first.phase == "care":
+                # Real preceding actions may consume the entire window. A missed
+                # opportunity carries zero seconds and never fabricates a refusal.
+                with self.store._connect() as connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    persisted = connection.execute(
+                        "SELECT state_json FROM world_snapshots WHERE world_id=?", (self.world_id,)
+                    ).fetchone()
+                    if persisted["state_json"] != world.model_dump_json() or next_slot(
+                        connection, self.world_id
+                    ) != (first, actor):
+                        raise WorldIntervalBlocked("Stale care appointment during recovery.")
+                    connection.execute(
+                        """INSERT INTO daily_recovery_decisions
+                           (world_id,actor_id,local_day,decision,action_id) VALUES (?,?,?,?,NULL)""",
+                        (self.world_id, actor, first.day, "missed_due_to_real_clock"),
+                    )
+                return first
             if first.phase == "care":
                 return self.care.run_day(world, first.day, [actor])
             raise WorldIntervalBlocked(f"Missing durable {first.phase} slot handler.")
