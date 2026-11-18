@@ -16,7 +16,7 @@ import sqlite3
 from app.domain.economy import EconomicAccount, EconomicLedgerEntry, EconomicTransaction
 from app.domain.enterprise import EnterpriseOffer, EnterprisePurchase
 from app.domain.inventory import ResourceStack
-from app.domain.labor import WorkRecord
+from app.domain.labor import WorkRecord, EmploymentContract
 from app.domain.models import CharacterState, WorldState, WorldEvent, EventType
 from app.domain.organization import Organization, OrganizationLaborContribution, OrganizationProductionOrder
 from app.persistence.sqlite_store import SQLiteStore
@@ -29,7 +29,7 @@ _REQUIRED = frozenset({
     "world_snapshots", "core_activity_actions_v1", "core_activity_day_snapshots_v1",
     "core_activity_boundaries_v1",
     "core_activity_livelihood_receipts_v1", "core_activity_paid_receipts_v1",
-    "work_records", "organization_labor_contributions", "organization_production_orders",
+    "work_records", "employment_contracts", "organization_labor_contributions", "organization_production_orders",
     "organization_production_costs", "economic_accounts", "economic_transactions",
     "economic_ledger_entries", "enterprise_offers", "enterprise_purchases",
     "economy_b_purchase_receipts_v1", "economy_b_purchase_intents_v1",
@@ -336,6 +336,26 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
               and work.occurred_at == at and work.wage_paid_minor == data["paid_minor"]
               and work.transaction_id == data.get("transaction_id"),
               "Work/wage duration or record provenance mismatch")
+        contract_row = c.execute(
+            "SELECT * FROM employment_contracts WHERE contract_id=?",
+            (work.contract_id,)).fetchone()
+        _need(contract_row is not None and contract_row["world_id"] == world_id,
+              "Paid work lacks authoritative world employment contract")
+        contract = EmploymentContract.model_validate_json(contract_row["contract_json"])
+        payroll_tx = txs.get(work.transaction_id)
+        _need(contract.contract_id == work.contract_id
+              and contract.world_id == world_id
+              and contract.worker_character_id == work.worker_character_id
+              and contract.worker_character_id == contract_row["worker_character_id"]
+              and contract.employer_character_id == contract_row["employer_character_id"]
+              and contract.status.value == contract_row["status"]
+              and contract.started_at <= _at(act["started_at"])
+              and (contract.terminated_at is None or contract.terminated_at > at)
+              and payroll_tx is not None and payroll_tx.reference_id == contract.contract_id
+              and payroll_tx.debit_account_id == contract.employer_account_id
+              and payroll_tx.credit_account_id == contract.worker_account_id
+              and payroll_tx.currency == contract.currency,
+              "Work pay not backed by corresponding active-time contract and accounts")
         _paid_transfer(txs, accounts, work.transaction_id, world_id,
                        work.wage_paid_minor, work.worker_character_id, "wage_payment")
         if data.get("contribution_id") is not None:
