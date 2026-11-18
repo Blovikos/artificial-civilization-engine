@@ -160,7 +160,8 @@ def test_historical_unbound_order_still_pays_real_wage_but_never_manager_fee(tmp
             verify_production_starter_in_transaction(
                 c, world_id=world.world_id, order_id=order.order_id)
     core.start(paid_start(world, people[1], contract, order), world, people)
-    first = core.advance_to_next_boundary(boundary(world, "legacy194"), world, people)
+    request = boundary(world, "legacy194")
+    first = core.advance_to_next_boundary(request, world, people)
     assert first["elapsed_seconds"] == 100
     assert len(first["physical_receipt_ids"]) == 12
     assert econ.get_account(worker_wallet.account_id).balance_minor == 100
@@ -172,4 +173,4 @@ def test_historical_unbound_order_still_pays_real_wage_but_never_manager_fee(tmp
         assert fee["paid"] is False
         assert fee["reason"] == "unbound_legacy_order"
         assert c.execute("SELECT COUNT(*) FROM organization_order_starters_v1").fetchone()[0] == 0
-    assert core.advance_to_next_boundary(boundary(world, "legacy194"), world, people) == first
+    assert core.advance_to_next_boundary(request, world, people) == first
