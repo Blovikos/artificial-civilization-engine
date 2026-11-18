@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum
 from hashlib import sha256
 import json
 import sqlite3
@@ -31,6 +32,30 @@ class ProductionStarterBindingV1:
     start_event_id: str
     idempotency_key: str
     event_json_sha256: str
+
+
+
+class ProductionStarterRecoveryKind(str, Enum):
+    """What the complete owner-side provenance check established."""
+
+    VERIFIED = "verified"
+    ACTOR_ONLY_EVENT_JSON_CORRUPTION = "actor_only_event_json_corruption"
+
+
+@dataclass(frozen=True)
+class ProductionStarterRecoveryV1:
+    """Read-only classification; never itself authorizes a manager payment."""
+
+    binding: ProductionStarterBindingV1
+    kind: ProductionStarterRecoveryKind
+
+    @property
+    def starter_character_id(self) -> str:
+        return self.binding.starter_character_id
+
+    @property
+    def manager_fee_provenance_verified(self) -> bool:
+        return self.kind == ProductionStarterRecoveryKind.VERIFIED
 
 
 def install_production_starter_schema(c: sqlite3.Connection) -> None:
@@ -139,29 +164,29 @@ def load_production_starter_in_transaction(
     return b
 
 
-def verify_production_starter_in_transaction(
-    c: sqlite3.Connection, *, world_id: str, order_id: str,
-) -> ProductionStarterBindingV1:
-    """Fail closed on missing or altered SQL event, JSON event or starter binding.
+def _verify_bound_start_event_in_transaction(
+    c: sqlite3.Connection, b: ProductionStarterBindingV1, *,
+    event_json_override: str | None = None,
+) -> None:
+    """The one complete owner predicate shared by strict and recovery reads.
 
-    Does not update/insert anything. Core can call this *inside its existing*
-    BEGIN IMMEDIATE before selecting a manager, never via _starter(event_json).
+    The override is an IN-MEMORY reconstruction of the original event JSON.
+    The persisted event SQL and ALL other start-event uniqueness/order/facility
+    predicates are still checked by this same function. No SQL is modified.
     """
-    b = load_production_starter_in_transaction(c, world_id=world_id, order_id=order_id)
-    if b is None:
-        raise ProductionStarterProvenanceError("Unbound historical production order")
     er = c.execute("SELECT * FROM world_events WHERE event_id=?",
                    (b.start_event_id,)).fetchone()
     if er is None:
         raise ProductionStarterProvenanceError("Original production start event missing")
+    event_json = er["event_json"] if event_json_override is None else event_json_override
     if (er["event_id"] != b.start_event_id
         or er["world_id"] != b.world_id
         or er["occurred_at"] != b.started_at
         or er["event_type"] != EventType.ORGANIZATION_PRODUCTION_STARTED.value
-        or sha256(er["event_json"].encode("utf-8")).hexdigest() != b.event_json_sha256):
+        or sha256(event_json.encode("utf-8")).hexdigest() != b.event_json_sha256):
         raise ProductionStarterProvenanceError("Original production start event altered")
     try:
-        e = WorldEvent.model_validate_json(er["event_json"])
+        e = WorldEvent.model_validate_json(event_json)
         facility_row = c.execute(
             "SELECT location_id FROM organization_facilities WHERE facility_id=?",
             (b.facility_id,)).fetchone()
@@ -194,4 +219,70 @@ def verify_production_starter_in_transaction(
                 raise ProductionStarterProvenanceError("Duplicate production start event")
     except (ValueError, TypeError, KeyError) as exc:
         raise ProductionStarterProvenanceError("Unverified production-start event") from exc
+
+def verify_production_starter_in_transaction(
+    c: sqlite3.Connection, *, world_id: str, order_id: str,
+) -> ProductionStarterBindingV1:
+    """Strict persisted SQL/JSON verification; actor tampering ALWAYS raises.
+
+    This API is intentionally unchanged in behavior. It never recovers a
+    modified start event and never grants management entitlement.
+    """
+    b = load_production_starter_in_transaction(
+        c, world_id=world_id, order_id=order_id)
+    if b is None:
+        raise ProductionStarterProvenanceError("Unbound historical production order")
+    _verify_bound_start_event_in_transaction(c, b)
     return b
+
+
+def classify_production_starter_in_transaction(
+    c: sqlite3.Connection, *, world_id: str, order_id: str,
+) -> ProductionStarterRecoveryV1:
+    """Classify an exact event-JSON actor-only corruption using ALL owner guards.
+
+    A verified event is fee-eligible only subject to the independent fee writer.
+    An actor-only event returns the ORIGINAL SQL-bound starter for an explicit
+    unpaid management receipt while genuine worker/physical effects may commit.
+    Any additional corruption, duplicate start, stale SQL or broken replay
+    identity raises ProductionStarterProvenanceError. Read-only, no new BEGIN.
+    """
+    try:
+        verified = verify_production_starter_in_transaction(
+            c, world_id=world_id, order_id=order_id)
+    except ProductionStarterProvenanceError as strict_error:
+        # An event actor can be recovered only when every other owner invariant
+        # passes. Reuse the ENTIRE strict owner event predicate against the
+        # reconstructed original JSON, not Core's partial duplicate-blind test.
+        b = load_production_starter_in_transaction(
+            c, world_id=world_id, order_id=order_id)
+        if b is None:
+            raise strict_error
+        try:
+            row = c.execute(
+                "SELECT event_json FROM world_events WHERE event_id=?",
+                (b.start_event_id,)).fetchone()
+            if row is None:
+                raise ProductionStarterProvenanceError("Missing original event")
+            changed_json = row["event_json"]
+            changed = WorldEvent.model_validate_json(changed_json)
+            if (not changed.actor_character_id
+                or changed.actor_character_id == b.starter_character_id
+                or changed_json != changed.model_dump_json()):
+                raise ProductionStarterProvenanceError(
+                    "Start event is not an exact actor-only JSON mutation")
+            original = changed.model_copy(
+                update={"actor_character_id": b.starter_character_id})
+            original_json = original.model_dump_json()
+            if sha256(original_json.encode("utf-8")).hexdigest() != b.event_json_sha256:
+                raise ProductionStarterProvenanceError(
+                    "Other start-event JSON fields or original digest changed")
+            _verify_bound_start_event_in_transaction(
+                c, b, event_json_override=original_json)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ProductionStarterProvenanceError(
+                "Recovery refused: start provenance not exclusively actor-only") from exc
+        return ProductionStarterRecoveryV1(
+            binding=b, kind=ProductionStarterRecoveryKind.ACTOR_ONLY_EVENT_JSON_CORRUPTION)
+    return ProductionStarterRecoveryV1(
+        binding=verified, kind=ProductionStarterRecoveryKind.VERIFIED)
