@@ -927,3 +927,7 @@ output, and check real escrow release, shipment custody and credit repayment
 on a common timestamp, restart, exact-head drain and post-SQL rollback.
 All v3 cohort and Lead/Research/QA gates remain open; PR #148 final SHA
 and completed Python 3.11/3.12 CI must be checked separately. No merge.
+
+### Current candidate: Economist #151 / stacked PR #152 — restartable v3 decision slots
+
+Based explicitly on #146 @ `31ebf46348280e143369b8b5682a32bf5e89f7e4`, the opt-in six-firm dispatcher now has a PR candidate for one harvest, prework retail, work or postwork retail decision per step. Employer service offers precede independent worker consent; frozen actor decisions recover original material, ledger, production, purchase and paid-eating receipts after a crash. Single-authority elapsed time stays under Core/StudyTime. The implementation is **not yet accepted/merged or validated for any 30-day cohort**, and must pass four exact-head CI jobs plus independent QA before Lead's integration. [Specification](docs/specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md) · [PR #152](https://github.com/Blovikos/artificial-civilization-engine/pull/152).
