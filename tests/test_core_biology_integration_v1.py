@@ -128,7 +128,9 @@ def test_real_sleeps_survive_0700_due_partition_and_complete_before_0800_due(tmp
         assert c.execute("SELECT COUNT(*) FROM fixture_due_settled").fetchone()[0] == 1
         assert c.execute("SELECT COUNT(*) FROM core_activity_physical_receipts_v1").fetchone()[0] == 24
     # Equal-time rest completion precedes a physically neutral due callback.
-    store2, world2, people2, core2 = integration(tmp_path/"equal",due=FixtureDue(at_8))
+    equal_path = tmp_path / "equal"
+    equal_path.mkdir()
+    store2, world2, people2, core2 = integration(equal_path,due=FixtureDue(at_8))
     core2.start(sleep(world2,people2[0].character_id),world2,people2)
     tick = core2.advance_to_next_boundary(boundary(world2,"equal-0800"),world2,people2)
     assert len(tick["completion_receipt_ids"]) == 1
