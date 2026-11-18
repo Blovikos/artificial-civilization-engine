@@ -270,6 +270,32 @@ def test_paid_b_purchase_original_receipt_and_stock_fail_closed(
         c.close()
 
 
+
+@pytest.mark.parametrize("tamper", ["body_hunger", "employment_actor", "completed_output_event"])
+def test_body_wage_contract_and_actual_output_corruption_fail_closed(
+    completed_world, tmp_path, tamper
+):
+    c, wid, witness = _copy(tmp_path, completed_world)
+    try:
+        if tamper == "body_hunger":
+            row = c.execute("""SELECT rowid,state_json FROM core_activity_day_snapshots_v1
+                               WHERE world_id=? LIMIT 1""", (wid,)).fetchone()
+            state = json.loads(row["state_json"])
+            state["body"]["hunger"] = 0 if state["body"]["hunger"] > 0.5 else 1
+            c.execute("UPDATE core_activity_day_snapshots_v1 SET state_json=? WHERE rowid=?",
+                      (json.dumps(state), row["rowid"]))
+        elif tamper == "employment_actor":
+            c.execute("""UPDATE employment_contracts SET worker_character_id='other'
+                         WHERE rowid=(SELECT MIN(rowid) FROM employment_contracts)""")
+        else:
+            c.execute("""DELETE FROM world_events WHERE world_id=? AND
+                         event_type='organization.production_completed'""", (wid,))
+        with pytest.raises(BEconomicReportUnverified):
+            _assemble(c, wid, witness, SHA, SCENARIO)
+    finally:
+        c.close()
+
+
 def test_no_rebranding_legacy_or_rc3_and_no_unsupported_90d(completed_world, tmp_path):
     c, wid, witness = _copy(tmp_path, completed_world)
     try:
