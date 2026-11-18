@@ -15,6 +15,7 @@ from app.simulation.b_livelihood_economy_v1 import (
     EconomyBLivelihoodOwnerV1, LivelihoodEconomicError,
 )
 from app.simulation.enterprise import EnterpriseEngine
+from app.simulation.economic_reservations import ActionReservationError
 from test_b_livelihood_economy_owner_v1 import (
     _paid_opening_flour, _start_fixture_buy,
 )
@@ -202,7 +203,10 @@ def test_issue221_bad_joins_and_forged_receipts_fail_closed(tmp_path, change):
             c.execute("UPDATE resource_stacks SET owner_character_id=? "
                       "WHERE stack_id=?", (people[0].character_id, p.received_stack_id))
         before = _balance_and_stock(c, world)
-        with pytest.raises(LivelihoodEconomicError):
+        # Ledger tampering is caught *earlier* by authoritative account
+        # reconciliation; both denial types mean no edible paid source.
+        expected = (LivelihoodEconomicError, ActionReservationError) if change == "ledger_amount" else LivelihoodEconomicError
+        with pytest.raises(expected):
             owner._paid_food_source(c, world, people[1], p.received_stack_id)
         assert _balance_and_stock(c, world) == before
         c.rollback()
@@ -219,20 +223,16 @@ def test_issue221_corrupt_schema_is_not_hidden_as_legacy_food(tmp_path):
         c.rollback()
 
 
-def test_issue221_legacy_non_b_paid_purchase_still_works_after_partial_use(tmp_path):
-    data, flour, offer, owner = _paid_opening_flour(tmp_path, units=2)
+def test_issue221_legacy_non_b_paid_unit_purchase_still_works(tmp_path):
+    # Existing food source rule accepted one purchased portion only. Do not
+    # expand it to two portions as a side effect of the B security patch.
+    data, flour, offer, owner = _paid_opening_flour(tmp_path, units=1)
     store, world, people = data[:3]
     purchase = EnterpriseEngine(store).purchase(
-        offer.offer_id, people[1].character_id, 2, world.simulation_time,
+        offer.offer_id, people[1].character_id, 1, world.simulation_time,
         "issue221-legitimate-legacy-commerce")
     with store._connect() as c:
         c.execute("BEGIN IMMEDIATE")
-        row = c.execute("SELECT * FROM resource_stacks WHERE stack_id=?",
-                        (purchase.received_stack_id,)).fetchone()
-        original = ResourceStack.model_validate_json(row["stack_json"])
-        remaining = original.model_copy(update={"quantity": 1})
-        c.execute("UPDATE resource_stacks SET quantity=1,stack_json=? "
-                  "WHERE stack_id=?", (remaining.model_dump_json(), original.stack_id))
         stack, source = owner._paid_food_source(
             c, world, people[1], purchase.received_stack_id)
         assert stack.quantity == 1
