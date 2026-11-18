@@ -57,7 +57,17 @@ def next_slot(connection, world_id):
                         continue
                     return window, actor
         else:
-            return window, None
+            from app.experiments.v3_economic_slots import EconomicSlots
+            entry = EconomicSlots.next_pending(connection, world_id, window.phase, window.day)
+            if entry is None:
+                exists = connection.execute(
+                    "SELECT 1 FROM v3_economic_slot_plan WHERE world_id=? AND phase=? LIMIT 1",
+                    (world_id, window.phase),
+                ).fetchone()
+                if not exists:
+                    raise WorldIntervalBlocked("Missing immutable economic slot plan.")
+                continue
+            return window, f"econ:{entry['ordinal']}"
     raise WorldIntervalBlocked("Study calendar exhausted.")
 
 
@@ -95,10 +105,22 @@ class StudyDispatcher:
         self.store = fixture.store
         self.world_id = fixture.world.world_id
         hooks = StudyTime(self.store, self.world_id)
-        self.engine = SimulationEngine(self.store, v3_domain_time=hooks)
+        from app.simulation.economy import EconomicEngine
+        from app.simulation.employment import EmploymentEngine
+        from app.simulation.harvest_compensation import HarvestCompensationEngine
+        from app.simulation.timed_renewable_harvest import TimedRenewableHarvestAuthority
+        from app.experiments.v3_economic_slots import EconomicSlots
+        self.engine = SimulationEngine(
+            self.store, v3_domain_time=hooks,
+            employment_engine=EmploymentEngine(self.store, EconomicEngine(self.store)),
+            timed_harvest_authority=TimedRenewableHarvestAuthority(
+                compensation=HarvestCompensationEngine(self.store),
+            ),
+        )
         self.core = CoreWorldIntervalEngine(self.engine, hooks)
         self.care = DailyPersonalRecovery(self.store)
         self.care.engine = self.engine
+        self.economic = EconomicSlots(fixture, self.engine)
 
     def step(self):
         """Process due obligations, then expose the earliest unresolved slot or commit quiet."""
@@ -112,6 +134,8 @@ class StudyDispatcher:
         with self.store._connect() as connection:
             first, actor = next_slot(connection, self.world_id)
         if world.simulation_time >= first.opens:
+            if first.phase != "care":
+                return self.economic.run(world, first, actor)
             if world.simulation_time >= first.closes and first.phase == "care":
                 # Real preceding actions may consume the entire window. A missed
                 # opportunity carries zero seconds and never fabricates a refusal.
@@ -132,7 +156,7 @@ class StudyDispatcher:
                 return first
             if first.phase == "care":
                 return self.care.run_day(world, first.day, [actor])
-            raise WorldIntervalBlocked(f"Missing durable {first.phase} slot handler.")
+
         cap = min(3600, int((first.opens - world.simulation_time).total_seconds()))
         request = CoreWorldIntervalRequestV1(
             world_id=self.world_id, interval_id=f"{CALENDAR_VERSION}:{world.simulation_tick}",
