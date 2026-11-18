@@ -193,6 +193,13 @@ class SQLiteStore:
                     PRIMARY KEY(world_id, interval_id)
                 )
             """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_v3_day_evidence_enrollment_v1 (
+                    world_id TEXT PRIMARY KEY,
+                    contract_version TEXT NOT NULL,
+                    start_utc TEXT NOT NULL
+                )
+            """)
             # Research v3 only: 0=opening and 1..30=real UTC day-end.
             # Append-only records are written by the SAME action/quiet SQLite
             # writer; historical worlds and snapshot schemas remain untouched.
