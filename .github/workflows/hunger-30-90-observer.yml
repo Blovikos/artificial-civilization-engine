@@ -1,0 +1,85 @@
+name: ACE hunger 30/90 day observer (offline)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hunger-30-90-observer.yml'
+      - 'scripts/hunger_horizons_report.py'
+      - 'tests/test_hunger_horizons_report.py'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'Deterministic seed (both 30 and 90 days; two fatigue states)'
+        type: choice
+        required: true
+        default: '77'
+        options: ['77', '88']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  hunger-horizons:
+    # Four existing deterministic renewable worlds; no paid API or user laptop.
+    # Not the frozen RC3 30-day protocol and not the pending opt-in B #212.
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      STUDY_SEED: ${{ github.event.inputs.seed || '77' }}
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install deterministic offline runtime
+        run: python -m pip install -e ".[dev]"
+      - name: Check observer reporting and fail-closed summaries
+        run: python -m pytest -q tests/test_hunger_horizons_report.py
+      - name: Run one seed for 30 and 90 virtual study days, rested and fatigued
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/ace-hunger-$GITHUB_RUN_ID"
+          mkdir -p "$ROOT"
+          python -m app.experiments.physiology_supply_study \
+            --days 30 --seed "$STUDY_SEED" --output "$ROOT/30"
+          python -m app.experiments.physiology_supply_study \
+            --days 90 --seed "$STUDY_SEED" --output "$ROOT/90"
+          python scripts/hunger_horizons_report.py "$ROOT" \
+            --seed "$STUDY_SEED" \
+            --source-sha "$SOURCE_SHA" \
+            --checkout-sha "$(git rev-parse HEAD)" \
+            --output "$ROOT/hunger-horizons-summary.json" \
+            | tee "$ROOT/hunger-horizons-table.md"
+          {
+            echo "### ACE hunger 30 / 90 days — legacy renewable, seed $STUDY_SEED"
+            echo
+            cat "$ROOT/hunger-horizons-table.md"
+            echo
+            echo "These are legacy renewable scenarios, not RC3 or the pending B #212."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload sanitized comparative observations and original reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hunger-30-90-seed${{ github.event.inputs.seed || '77' }}-${{ github.run_id }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/ace-hunger-${{ github.run_id }}/hunger-horizons-summary.json
+            ${{ runner.temp }}/ace-hunger-${{ github.run_id }}/hunger-horizons-table.md
+            ${{ runner.temp }}/ace-hunger-${{ github.run_id }}/30/physiology-supply-comparison.json
+            ${{ runner.temp }}/ace-hunger-${{ github.run_id }}/30/unfatigued/renewable-report.json
+            ${{ runner.temp }}/ace-hunger-${{ github.run_id }}/30/fatigued/renewable-report.json
+            ${{ runner.temp }}/ace-hunger-${{ github.run_id }}/90/physiology-supply-comparison.json
+            ${{ runner.temp }}/ace-hunger-${{ github.run_id }}/90/unfatigued/renewable-report.json
+            ${{ runner.temp }}/ace-hunger-${{ github.run_id }}/90/fatigued/renewable-report.json
