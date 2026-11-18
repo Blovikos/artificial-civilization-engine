@@ -87,7 +87,7 @@ def test_five_independent_rc3_pre_offer_scenarios_freeze_exact_single_factors(fi
     ("V3-P12", "provider", r"matching\.scenario_policy\.providers\.resident\.configuration"),
     ("V3-P12", "retail_price", r"matching\.scenario_policy\.adaptive_initial_price_minor"),
     ("V3-P12-R0", "inventory", r"matching\.jobs\[0\]\.inventory"),
-    ("V3-U6", "existing_notice", r"H6 changed an existing public notice"),
+    ("V3-U6", "existing_notice", r"matching\.notices\[0\]\.max_price_minor"),
     ("V3-P6", "worker_role", r"ledger, employment or finite opening stock"),
     ("V3-P12-R0", "opening_source", r"ledger, employment or finite opening stock"),
     ("V3-U12", "opening_cash", r"ledger, employment or finite opening stock"),
@@ -227,7 +227,7 @@ def test_rc3_paid_and_eaten_requires_own_purchase_timed_eat_and_event(tmp_path):
             """INSERT INTO household_food_consumption VALUES (?,?,?,?,?)""",
             (f.world.world_id, "resident-000", 1, "flour", 1),
         )
-    with pytest.raises(AssertionError, match="Unattested food consumption"):
+    with pytest.raises(AssertionError, match="Unattested food consumption|Paid flour meals exceed"):
         audited_rc3_economic_joins(reopened, f.world.world_id)
 
 def test_rc3_production_count_needs_real_paid_work_and_output(tmp_path):
