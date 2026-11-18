@@ -347,3 +347,5 @@ Post-merge main push [run #44334212361](https://github.com/Blovikos/artificial-c
 ### Core #231 — B90 causal clock (staged, HOLD)
 
 Separate 90-day B opt-in, original #229 physical coverage reader, real 12-body Core UTC day snapshots and bounded seed77 rested/fatigued offline driver. Preserve historical B30, RC3 and all global constants. Pending Biology #225 receipt approval, Economist #226 read-only observer, Research #227 eligibility, independent QA #228 and 4/4 exact-head Actions. No heavy research runs authorized.
+
+- [ ] **Core #231 / Biology #225 v2 gate:** review exact PR #232 `biology.physical_effect_receipt.v2` source, full canonical rates and 12-body opening/final anchors; complete negative receipt/carry/food/water/sleep/harvest/payment/restart/rollback tests, independent Biology signed PASS/HOLD, Economist #226 read-only observer compatibility, Research #230 and QA #228. B30/RC3 unchanged, heavy B30/B90 blocked pending Lead. See ADR 0007.
