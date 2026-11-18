@@ -443,6 +443,27 @@ class SQLiteStore:
                     timed_harvest.authorization.duration_seconds
                     if timed_harvest is not None else original.tick_duration_seconds
                 )
+                if original.properties.get("research_v3_core_idle_v1") is True:
+                    # Trust only the persisted opt-in flag, not a caller's
+                    # observer preflight. Protect 60s denial and 600q harvest
+                    # under the same population/world BEGIN IMMEDIATE CAS.
+                    from datetime import datetime, timezone
+                    start = original.simulation_time
+                    if (original.tick_duration_seconds != 60
+                            or start.tzinfo is None
+                            or start.utcoffset().total_seconds() != 0
+                            or start.microsecond != 0
+                            or not datetime(2035,1,1,tzinfo=timezone.utc)
+                                    <= start < datetime(2035,1,31,tzinfo=timezone.utc)):
+                        raise ValueError("Invalid v3 harvest start or denial tick.")
+                    midnight = datetime.combine(
+                        (start + timedelta(days=1)).date(),
+                        datetime.min.time(), tzinfo=timezone.utc,
+                    )
+                    if start + timedelta(seconds=duration) > min(
+                        midnight, datetime(2035,1,31,tzinfo=timezone.utc)
+                    ):
+                        raise ValueError("V3 time-bearing harvest crosses next event day/cutoff.")
                 if (world.simulation_tick != original.simulation_tick + 1
                         or world.simulation_time != original.simulation_time + timedelta(
                             seconds=duration)
