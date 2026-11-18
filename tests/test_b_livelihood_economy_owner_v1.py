@@ -248,6 +248,8 @@ def test_buy_duration_swapped_offer_and_forged_core_time_fail_closed(tmp_path):
         with pytest.raises(LivelihoodEconomicError, match="signed positive-time"):
             owner.complete_purchase(
                 c, world, people[1], action_id="unsigned-active", offer_id=offer.offer_id)
+        c.execute("""UPDATE core_activity_actions_v1 SET status='completed'
+            WHERE action_id='unsigned-active'""")
         _start_fixture_buy(c, world, people[1], owner, offer.offer_id, "signed-buy")
         with pytest.raises(LivelihoodEconomicError, match="signed positive-time"):
             owner.complete_purchase(c, world, people[1],
