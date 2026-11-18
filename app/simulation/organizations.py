@@ -233,9 +233,11 @@ class OrganizationEngine:
                         ).fetchall()
                         freight=sum(a.quantity for row in contracts
                             if (a:=FreightAgreement.model_validate_json(row["agreement_json"])).stack_id==s.stack_id)
-                    action_held=c.execute("""SELECT COALESCE(SUM(quantity),0) AS q FROM economic_action_materials_v1
-                        WHERE world_id=? AND kind='organization' AND stack_id=? AND state='active'""",
-                        (org.world_id,s.stack_id)).fetchone()["q"]
+                    action_held=0
+                    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='economic_action_materials_v1'").fetchone():
+                        action_held=c.execute("""SELECT COALESCE(SUM(quantity),0) AS q FROM economic_action_materials_v1
+                            WHERE world_id=? AND kind='organization' AND stack_id=? AND state='active'""",
+                            (org.world_id,s.stack_id)).fetchone()["q"]
                     take=min(max(s.quantity-int(reserved)-offered-freight-int(action_held),0),remaining)
                     if take:reserves.append((s.stack_id,take));remaining-=take
                     if not remaining:break
