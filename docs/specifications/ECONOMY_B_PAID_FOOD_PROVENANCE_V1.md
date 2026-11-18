@@ -18,6 +18,6 @@ No extra sale, funding, resource, action time or nutrition credit is generated. 
 
 ## Regression and limits
 
-Independent QA #219 / PR #220 deliberately changes **only** a valid `EnterprisePurchase.purchase_json.received_stack_id` to an unrelated unpaid carried flour stack while leaving the B receipt and authentic paid stack intact. The independent red test must remain unchanged and be rerun after Core imports this owner patch. Owner negatives additionally cover missing/duplicate/tampered receipts; SQL indexes, actor/world/offer/action/fingerprint/transaction/ledger, ownership, and corrupt schema; positives cover a genuine paid B source, replay, repricing and partially used non-B paid stock.
+Independent QA #219 / PR #220 deliberately changes **only** a valid `EnterprisePurchase.purchase_json.received_stack_id` to an unrelated unpaid carried flour stack while leaving the B receipt and authentic paid stack intact. The independent red test must remain unchanged and be rerun after Core imports this owner patch. Owner negatives additionally cover missing/duplicate/tampered receipts; SQL indexes, actor/world/offer/action/fingerprint/transaction/ledger, ownership, and corrupt schema; positives cover a genuine paid B source, replay, repricing and existing single-unit non-B paid stock.
 
 This is relational inconsistency detection, not cryptographic integrity against an adversary who rewrites **all** tables, action history and receipts consistently. Owner-only CI is not independent Core integration or QA certification. Long-run hunger research remains HOLD.
