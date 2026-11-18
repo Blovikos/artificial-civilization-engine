@@ -379,18 +379,47 @@ def test_legacy_worlds_do_not_opt_in_or_gain_new_writer_effects(tmp_path):
 
 
 def test_no_unsigned_biology_time_or_financial_completion_in_production(tmp_path):
-    store, world, people, core = enabled(tmp_path,fixture_mode=False,
-                                        completion=FixtureCompletion())
-    proposal = start(world,people[0].character_id)
-    assert core.start(proposal,world,people)["status"] == "active"
-    with pytest.raises(ActivityBlocked,match="Biology"):
-        core.advance_to_next_boundary(boundary(world),world,people)
-    with pytest.raises(ActivityBlocked,match="Domain completion"):
-        core.complete_or_cancel(ActivityTerminalV1(
-            world.world_id,proposal.action_id,"unapproved",world.simulation_time,
-            "complete"),world,people)
-    assert world.simulation_tick == 0 and totals(store) == (1,1,0)
+    # Production installs now reject an unsigned fixture BEFORE start. Never
+    # weaken the stronger guard just to reach an obsolete late assertion.
+    store, world, people, _ = _case(tmp_path)
+    world.simulation_time = world.simulation_time.replace(hour=6)
+    resources, physical, due = FixtureResources(), FixturePhysical(), FixtureDue()
+    world.properties.update({
+        LIFECYCLE_PROPERTY: 1,
+        PHYSICAL_PROPERTY: physical.contract_version,
+        DUE_PROPERTY: due.contract_version,
+        RESOURCE_PROPERTY: resources.contract_version,
+    })
+    store.save_world(world)
+    old_world = store.load_world(world.world_id)
+    old_people = bodies(store, people)
+    core = ResidentActivityLifecycleV1(
+        store, resources, physical, due, FixtureCompletion(), fixture_mode=False)
+    with pytest.raises(ActivityBlocked, match="Unapproved production lifecycle adapter"):
+        core.install_schema(world)
+    with store._connect() as c:
+        assert c.execute("""SELECT COUNT(*) FROM sqlite_master
+            WHERE type='table' AND name='core_activity_schema_v1'""").fetchone()[0] == 0
+    assert store.load_world(world.world_id) == old_world
+    assert bodies(store, people) == old_people
 
+
+def test_post_install_signed_physics_rejects_unauthorized_transitions(tmp_path):
+    from test_core_biology_integration_v1 import integration
+    store, world, people, core = integration(tmp_path)
+    old_world = store.load_world(world.world_id)
+    old_people = bodies(store, people)
+    with pytest.raises(ActivityBlocked, match="Unsupported paid or physical"):
+        core.start(ActivityStartV1(
+            world.world_id, "forged-work", people[0].character_id, "work",
+            world.simulation_time, 100), world, people)
+    with pytest.raises(ActivityBlocked, match="Real completion"):
+        core.complete_or_cancel(ActivityTerminalV1(
+            world.world_id, "forged-work", "bad-complete",
+            world.simulation_time, "complete"), world, people)
+    assert store.load_world(world.world_id) == old_world
+    assert bodies(store, people) == old_people
+    assert totals(store) == (0, 0, 0)
 
 def test_legacy_entrypoints_reject_b_world_without_touching_any_snapshot(tmp_path):
     from app.domain.models import ActionResult
