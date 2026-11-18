@@ -292,6 +292,9 @@ class BiologyNoDueV1:
     contract_version = "core.biology_no_due.v1"
 
     def next_due_at(self, c: sqlite3.Connection, world: WorldState):
+        if (type(world.properties.get("core_activity_physical_only_no_economy_v1")) is not int
+                or world.properties["core_activity_physical_only_no_economy_v1"] != 1):
+            raise ValueError("No-due adapter requires explicit physical-only world declaration")
         return None
 
     def next_opportunity_at(self, c: sqlite3.Connection, world: WorldState):
