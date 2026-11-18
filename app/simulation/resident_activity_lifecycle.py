@@ -414,6 +414,9 @@ class ResidentActivityLifecycleV1:
                 claims = tuple(ResourceClaimV1(r["resource_key"], r["units"])
                                for r in claim_rows)
                 actor = by_actor[action["actor_id"]]
+                if action["kind"] == "drink" and not self.fixture_mode:
+                    self.completion.validate_active(c, world, actor, action)
+                    continue
                 self.resources.authorize(c, world, actor, action["kind"], claims)
                 for claim in claims:
                     capacity = self.resources.capacity(
@@ -442,16 +445,23 @@ class ResidentActivityLifecycleV1:
             if seconds <= 0:
                 raise ActivityBlocked("No positive interval may be committed.")
             ending = [a for a in active if a["ends_at"] == end.isoformat()]
-            # Exact-time physical+financial precedence is unsigned: refuse a
-            # tie rather than silently choose action-first or loan-first.
-            if ending and due == end and not self.fixture_mode:
-                raise ActivityBlocked("Economist exact-head precedence unsigned.")
+            # Financial completions stay disabled; lawful Biology completion
+            # precedes a same-head due in this one authoritative transaction.
+            if ending and due == end and not self.fixture_mode and any(
+                a["kind"] not in ("sleep", "drink") for a in ending
+            ):
+                raise ActivityBlocked("Economic completion/due not integrated.")
             clones = [p.model_copy(deep=True) for p in
                       sorted(people, key=lambda p: p.character_id)]
             before = _body_hash(clones)
             unchanged = {p.character_id: p.model_dump(mode="json", exclude={"body"})
                          for p in clones}
-            self.physical.advance_all(clones, seconds, end)
+            physical_receipts = ()
+            if self.fixture_mode:
+                self.physical.advance_all(clones, seconds, end)
+            else:
+                physical_receipts = self.physical.advance_all_persisted(
+                    c, world, clones, seconds, end, req.boundary_id)
             if {p.character_id: p.model_dump(mode="json", exclude={"body"})
                 for p in clones} != unchanged:
                 raise ActivityBlocked("Physical adapter attempted non-body changes.")
@@ -469,12 +479,48 @@ class ResidentActivityLifecycleV1:
             ):
                 raise ActivityBlocked("Invalid production-progress receipt.")
             self._fault("after_progress_sql")
-            # Domain completions are NOT called here. In a future signed
-            # adapter they must precede exact-tie discrete due events.
-            if ending and due == end:
-                if not self.fixture_mode:
-                    raise ActivityBlocked("Unsigned economic same-head order.")
-                # Fixture-only ties do not settle real money or sleep rewards.
+            # Passive interval, actual reserved actor completions, then discrete
+            # dues share one BEGIN IMMEDIATE. Do not promise financial completions.
+            completion_receipts = []
+            if not self.fixture_mode:
+                by_copy = {p.character_id: p for p in clones}
+                for ending_action in ending:
+                    action = dict(ending_action)
+                    actor = by_copy[action["actor_id"]]
+                    self.completion.validate_active(c, next_world, actor, action)
+                    domain_receipts = self.completion.complete(c, next_world, actor, action)
+                    if not isinstance(domain_receipts, tuple) or any(
+                        not isinstance(v, str) or not v for v in domain_receipts
+                    ):
+                        raise ActivityBlocked("Invalid Biology domain receipt.")
+                    self.physical.rebind_carry(c, next_world, actor)
+                    self.store._upsert_character(c, actor)
+                    operation_id = "boundary:" + req.boundary_id + ":" + action["action_id"]
+                    terminal_identity = _fingerprint({
+                        "world_id": req.world_id, "action_id": action["action_id"],
+                        "operation_id": operation_id, "at_utc": end.isoformat(),
+                        "outcome": "complete", "version": 1,
+                        "completion": self.completion.contract_version,
+                    })
+                    event_id = _event(c, req.world_id, operation_id,
+                                      "activity.completed", end, action["actor_id"],
+                                      {"action_id": action["action_id"],
+                                       "domain_receipt_ids": list(domain_receipts)})
+                    terminal = {"version": 1, "world_id": req.world_id,
+                                "action_id": action["action_id"], "operation_id": operation_id,
+                                "status": "completed", "at_utc": end.isoformat(),
+                                "event_id": event_id,
+                                "domain_receipt_ids": list(domain_receipts)}
+                    result = c.execute("""UPDATE core_activity_actions_v1 SET
+                        status='completed',terminal_id=?,terminal_fingerprint=?,
+                        terminal_receipt=? WHERE action_id=? AND status='active'""",
+                        (operation_id,terminal_identity,_json(terminal),action["action_id"]))
+                    if result.rowcount != 1:
+                        raise ActivityBlocked("Lost terminal occupancy CAS.")
+                    completion_receipts.extend(domain_receipts)
+                if ending:
+                    self.store._upsert_world(c, next_world)
+                self._fault("after_biology_completion_sql")
             due_receipts = self.due.settle_due(c, world, end, req.boundary_id)
             if not isinstance(due_receipts, tuple) or any(
                 not isinstance(r, str) or not r for r in due_receipts
@@ -484,6 +530,7 @@ class ResidentActivityLifecycleV1:
             if remaining is not None and remaining <= end:
                 raise ActivityBlocked("Due event left unsettled at boundary.")
             self._fault("after_due_sql")
+            after = _body_hash(clones)
             event = _event(c, req.world_id, req.boundary_id, "activity.boundary",
                            end, None, {"start": req.at_utc.isoformat(),
                            "end": end.isoformat(), "elapsed_seconds": seconds,
@@ -502,6 +549,8 @@ class ResidentActivityLifecycleV1:
                        "after_body_sha256": after, "event_id": event,
                        "ending_action_ids": [a["action_id"] for a in ending],
                        "progress_receipt_ids": list(progress),
+                       "physical_receipt_ids": list(physical_receipts),
+                       "completion_receipt_ids": completion_receipts,
                        "due_receipt_ids": list(due_receipts)}
             c.execute("INSERT INTO core_activity_boundaries_v1 VALUES(?,?,?,?)",
                       (req.world_id,req.boundary_id,identity,_json(receipt)))
@@ -509,6 +558,8 @@ class ResidentActivityLifecycleV1:
         # In-memory state changes ONLY after successful SQLite commit.
         world.simulation_time = end
         world.simulation_tick = next_world.simulation_tick
+        if not self.fixture_mode:
+            world.objects = next_world.objects
         by_id = {p.character_id: p for p in clones}
         for person in people:
             person.body = by_id[person.character_id].body
@@ -522,6 +573,8 @@ class ResidentActivityLifecycleV1:
                 or req.outcome not in ("cancel", "complete")
                 or not _utc_second(req.at_utc)):
             raise ActivityBlocked("Malformed typed terminal request.")
+        if req.outcome == "complete" and not self.fixture_mode:
+            raise ActivityBlocked("Real completion is atomic inside authoritative boundary.")
         identity = _fingerprint({**asdict(req), "at_utc": req.at_utc.isoformat(),
                                  "completion": (self.completion.contract_version
                                                 if req.outcome == "complete" and
@@ -593,6 +646,8 @@ class ResidentActivityLifecycleV1:
                 ):
                     raise ActivityBlocked("Invalid domain completion receipts.")
                 self.store._upsert_character(c, actor_copy)
+            if req.outcome == "cancel" and not self.fixture_mode:
+                self.completion.cancel(c, world, dict(action))
             self._fault("after_completion_sql")
             event = _event(c, req.world_id, req.operation_id,
                            "activity." + ("completed" if req.outcome == "complete" else "cancelled"),
