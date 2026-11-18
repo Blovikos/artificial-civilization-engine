@@ -1,7 +1,6 @@
 # Architecture Overview
 
-> **Economist #194 (unmerged owner candidate, QA #197 follow-up):** accepted production starts now insert a separate versioned SQL starter binding atomically with order/event, and management compensation fails closed if event JSON is corrupted. V1.1 typed actor-only recovery shares every strict owner predicate (notably duplicate start exclusion) and must replace Core's digest-only fallback; other corruption rolls back shared time/physiology/payroll. Existing Core writer remains sole transaction/clock owner. Contract: [authoritative production starter V1](specifications/AUTHORITATIVE_PRODUCTION_STARTER_V1.md).
-
+> **2026-11-18 accepted bounded engineering contract, Lead #175:** Core #192 `15a65316...` + signed Economist #198 `82325b9...` + immutable independent QA #199 `034d143...` passed scoped QA #189 (11 new independent negative cases; QA full 1000/1000 on Python 3.11/3.12, 4/4 CI). Opt-in B alone owns clock, all 12 world/body CAS, Biology carry and finite drink, Economist cash/material reservation, real paid work/production/fee and same-head finance settlement in one SQLite writer. Owner's duplicate-aware event-origin classifier is authoritative; only actor-only event JSON corruption can preserve independently valid work while refusing manager fees; mixed/duplicate/binding damage rolls back the whole boundary. This does **not** ship a general autonomous actor-private provider, full simultaneous admission, `eat`/`harvest`, all due classes, or validated 30-day survival. Historic draft/HOLD sections below describe earlier source states; integration with RC3 PR #185 is a separate gate.
 
 **Document status:** Foundational draft  
 **Version:** 0.1
