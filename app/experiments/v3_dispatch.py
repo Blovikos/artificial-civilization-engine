@@ -68,7 +68,7 @@ def next_slot(connection, world_id):
                     raise WorldIntervalBlocked("Missing immutable economic slot plan.")
                 continue
             return window, f"econ:{entry['ordinal']}"
-    raise WorldIntervalBlocked("Study calendar exhausted.")
+    return None, None  # Every decision slot has a durable outcome.
 
 
 class StudyTime(SixFirmTransactionalWorldTime):
@@ -86,7 +86,8 @@ class StudyTime(SixFirmTransactionalWorldTime):
     def require_quiet(self, connection, world):
         self._require_covered_world(connection, world)
         first, _ = next_slot(connection, world.world_id)
-        if world.simulation_time >= first.opens:
+        boundary = first.opens if first is not None else V3_END_UTC
+        if world.simulation_time >= boundary:
             raise WorldIntervalBlocked("Pending appointment requires a decision receipt.")
         due = super().next_due_at(connection, world)
         if due is not None and due <= world.simulation_time:
@@ -97,7 +98,7 @@ class StudyTime(SixFirmTransactionalWorldTime):
             PRIMARY KEY(world_id,tick))""")
         connection.execute("INSERT INTO v3_quiet_attestations VALUES (?,?,?,?,?)",
                            (world.world_id, world.simulation_tick, world.simulation_time.isoformat(),
-                            CALENDAR_VERSION, first.opens.isoformat()))
+                            CALENDAR_VERSION, boundary.isoformat()))
 
 
 class StudyDispatcher:
@@ -133,7 +134,7 @@ class StudyDispatcher:
         self.core.drain_due_at_head(world, people)
         with self.store._connect() as connection:
             first, actor = next_slot(connection, self.world_id)
-        if world.simulation_time >= first.opens:
+        if first is not None and world.simulation_time >= first.opens:
             if first.phase != "care":
                 return self.economic.run(world, first, actor)
             if world.simulation_time >= first.closes and first.phase == "care":
@@ -157,7 +158,8 @@ class StudyDispatcher:
             if first.phase == "care":
                 return self.care.run_day(world, first.day, [actor])
 
-        cap = min(3600, int((first.opens - world.simulation_time).total_seconds()))
+        boundary = first.opens if first is not None else V3_END_UTC
+        cap = min(3600, int((boundary - world.simulation_time).total_seconds()))
         request = CoreWorldIntervalRequestV1(
             world_id=self.world_id, interval_id=f"{CALENDAR_VERSION}:{world.simulation_tick}",
             start_utc=world.simulation_time, expected_tick=world.simulation_tick,
