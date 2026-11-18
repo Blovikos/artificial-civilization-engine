@@ -20,12 +20,14 @@ from app.domain.labor import WorkRecord
 from app.domain.models import CharacterState, WorldState, WorldEvent, EventType
 from app.domain.organization import Organization, OrganizationLaborContribution, OrganizationProductionOrder
 from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.causal_time import _body_hash
 from app.simulation.renewable_resources import RenewableHarvest, RenewableSource
 
 CONTRACT = "economy.b_economic_truth_report.v1"
 CORE_V1 = "core.b_physical_time_coverage.v1"
 _REQUIRED = frozenset({
     "world_snapshots", "core_activity_actions_v1", "core_activity_day_snapshots_v1",
+    "core_activity_boundaries_v1",
     "core_activity_livelihood_receipts_v1", "core_activity_paid_receipts_v1",
     "work_records", "organization_labor_contributions", "organization_production_orders",
     "organization_production_costs", "economic_accounts", "economic_transactions",
@@ -92,6 +94,8 @@ def _action_map(c: sqlite3.Connection, world_id: str, start: datetime,
                   len(terminal["domain_receipt_ids"]),
                   "Untrusted Core completion or elapsed time")
             if start < at <= end:
+                _need(_at(r["started_at"]) >= start,
+                      "Completed action began before signed observation enrollment")
                 completed[aid] = (r, terminal, at)
         elif r["status"] not in ("active", "cancelled"):
             raise BEconomicReportUnverified("Unrecognized Core action state")
@@ -257,6 +261,26 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
         grouped[row["day_end_utc"]][row["actor_id"]] = person
     _need(all(set(grouped[k]) == set(resident_seconds) for k in check_ends),
           "Partial twelve-person census")
+    # The physical witness and economic observer currently open separate read
+    # transactions. Rebind every used midnight body to a Core boundary CAS
+    # *inside this economic snapshot* to reject stale or rewritten day samples.
+    bound_days = {}
+    for row in _rows(c, "core_activity_boundaries_v1", world_id):
+        receipt = _object(row["receipt_json"])
+        at = receipt.get("end_utc")
+        if at not in check_ends:
+            continue
+        _need(receipt.get("world_id") == world_id
+              and receipt.get("boundary_id") == row["boundary_id"]
+              and receipt.get("fingerprint") == row["fingerprint"]
+              and at not in bound_days
+              and isinstance(receipt.get("after_body_sha256"), str),
+              "Missing/duplicate signed Core body checkpoint boundary")
+        bound_days[at] = receipt["after_body_sha256"]
+    _need(set(bound_days) == set(check_ends), "Day-end body has no Core boundary")
+    for checkpoint in check_ends:
+        _need(_body_hash(list(grouped[checkpoint].values())) == bound_days[checkpoint],
+              "Day-end bodies modified since authoritative Core boundary")
     finance, accounts, txs = _financial(c, world_id, start, head)
     all_actions, completed = _action_map(c, world_id, start, head)
     per_day = [Counter() for _ in range(days)]
