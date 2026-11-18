@@ -497,7 +497,8 @@ class ResidentActivityLifecycleV1:
             raise ActivityBlocked("Malformed typed terminal request.")
         identity = _fingerprint({**asdict(req), "at_utc": req.at_utc.isoformat(),
                                  "completion": (self.completion.contract_version
-                                                if req.outcome == "complete" else None)})
+                                                if req.outcome == "complete" and
+                                                self.completion is not None else None)})
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
             action = c.execute("SELECT * FROM core_activity_actions_v1 WHERE action_id=?",
