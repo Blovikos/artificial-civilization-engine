@@ -353,6 +353,7 @@ def test_midnight_ordinary_physiology_is_charged_once_for_all_twelve(tmp_path):
         body = person.body
         body.hunger, body.thirst, body.energy = 0.20, 0.10, 0.15
         body.age_days = 6570
+        body.weight_kg = 70.0
         body.physical_condition = PhysicalConditionState(
             skeletal_muscle_mass_kg=25, fat_mass_kg=15,
             strength_capacity=0.5, endurance_capacity=0.5, acute_fatigue=0.4,
