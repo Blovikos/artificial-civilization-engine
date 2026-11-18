@@ -6,6 +6,7 @@ The Core BEGIN IMMEDIATE transaction owns every SQL write and all twelve bodies.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from hashlib import sha256
 import json
 import sqlite3
 
@@ -26,6 +27,11 @@ from app.simulation.economic_reservations import (
 from app.simulation.employment import record_work_in_transaction
 from app.simulation.organizations import OrganizationEngine
 from app.simulation.manager_writer import settle_verified_manager_service_in_transaction
+from app.simulation.production_starter import (
+    ProductionStarterProvenanceError,
+    load_production_starter_in_transaction,
+    verify_production_starter_in_transaction,
+)
 from app.simulation.finance import EnterpriseFinanceEngine
 from app.simulation.enterprise import EnterpriseEngine
 from app.simulation.supply_chain import SupplyChainEngine
@@ -165,15 +171,49 @@ class BiologyEconomyCompletionV1(BiologyActivityCompletionV1):
                            terms["production_order_id"])
 
     @staticmethod
-    def _starter(c, world_id, order_id):
-        rows = c.execute("""SELECT event_json FROM world_events
-            WHERE world_id=? AND event_type=? ORDER BY occurred_at,event_id""",
-            (world_id, EventType.ORGANIZATION_PRODUCTION_STARTED.value)).fetchall()
-        candidates = [e.actor_character_id for row in rows
-                      if (e := WorldEvent.model_validate_json(row["event_json"])).payload.get("order_id") == order_id]
-        if len(candidates) != 1 or candidates[0] is None:
-            raise ValueError("No unique authoritative manager start provenance")
-        return candidates[0]
+    def _starter(c, world_id: str, order_id: str) -> str:
+        """Select only an independently recorded accepted starter, never a JSON actor.
+
+        The strict owner verifier must pass for payment eligibility. The sole
+        recoverable exception is an *actor-only* mutation in the original event
+        JSON: reconstructing that one field must reproduce the stored start
+        digest exactly, while the SQL event identity remains intact. Returning
+        the SQL starter in that case lets the owner writer durably deny the
+        manager fee without undoing genuine physical work and payroll.
+        """
+        binding = load_production_starter_in_transaction(
+            c, world_id=world_id, order_id=order_id)
+        if binding is None:
+            # The owner API requires a nonempty claim for a fee attempt, but
+            # a legacy order has NO proven manager. This audit-only marker
+            # is not a character ID; the owner writer records unpaid legacy.
+            return "unbound-legacy-order:" + order_id
+        try:
+            verified = verify_production_starter_in_transaction(
+                c, world_id=world_id, order_id=order_id)
+            return verified.starter_character_id
+        except ProductionStarterProvenanceError:
+            event_row = c.execute(
+                "SELECT * FROM world_events WHERE event_id=?",
+                (binding.start_event_id,)).fetchone()
+            if (event_row is None
+                or event_row["world_id"] != binding.world_id
+                or event_row["event_id"] != binding.start_event_id
+                or event_row["event_type"] != EventType.ORGANIZATION_PRODUCTION_STARTED.value
+                or event_row["occurred_at"] != binding.started_at):
+                raise
+            # Do not broadly reinterpret corrupt order/binding/SQL evidence
+            # as a recoverable event attack. A single forged JSON actor may
+            # not invalidate unrelated paid labor or elapsed-time physics.
+            altered = WorldEvent.model_validate_json(event_row["event_json"])
+            if altered.actor_character_id == binding.starter_character_id:
+                raise
+            original = altered.model_copy(
+                update={"actor_character_id": binding.starter_character_id})
+            if (sha256(original.model_dump_json().encode("utf-8")).hexdigest()
+                    != binding.event_json_sha256):
+                raise
+            return binding.starter_character_id
 
     def complete(self, c, world, actor, action):
         if action["kind"] != "work":

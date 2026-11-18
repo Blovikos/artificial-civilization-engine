@@ -96,3 +96,57 @@ and additional bounded offline adversarial review remain blocking.
 Economist #188 signed owner delta `3d7d26249c5d8f95c74215515345b74c86e8af2f` → `ec296d3264c78e8c5eaa10566b6b9a2d09f85fc8` is imported without rewriting economic policy. Work-start reservation and settlement now revalidate registered SQL/JSON employment contract and originating job; material claims require on-site owner/source with immutable claim terms. At production completion, the existing Core `BiologyEconomyCompletionV1.complete` calls `settle_verified_manager_service_in_transaction` on its already-open `BEGIN IMMEDIATE` connection after real work/production attribution and before loan due. The owner writer requires matched real work and labor contribution plus a `wage_payment` transaction and two signed ledger entries; attribution alone never creates management entitlement. The independent unchanged E1 negative `tests/test_qa_189_manager_payroll_provenance.py` and C1 fixture takeover negative `tests/test_qa_189_production_fixture_boundary.py` accompany this integration. A positive manager fee remains payable only from genuinely unreserved treasury cash. This does not attest arbitrary administrator rewrites of all evidence.
 
 Historical sequential saved worlds remain opt-out; no schema reset, second writer, synthetic wages/materials/clock, or scientific RC3 cohort. Approval requires fresh four-job completed/success CI at the **new combined SHA** and independent QA #189. **HOLD / NO MERGE / NO-RUN**.
+
+## Core #195 — authoritative starter adapter handoff (Economist #194)
+
+Owner import: [Economist PR #196](https://github.com/Blovikos/artificial-civilization-engine/pull/196)
+at signed head `c55ff0a7ecbe33d835d29225f7cefb09c8f8e239`,
+based on Core #192 `a6b43670206a5859b32f4ceab5af3ba17452fdd7`.
+This candidate remains **HOLD / NO MERGE** pending fresh integrated CI and QA #189.
+
+**Problem/invariants:** a mutable `world_events.event_json.actor_character_id` is
+not a manager entitlement. Core `_starter` now uses the Economist version-1
+order-starter binding via `load_production_starter_in_transaction` and
+`verify_production_starter_in_transaction` on the already-open Core
+`BEGIN IMMEDIATE` connection. No second writer, generated wage, choice, event,
+resource, clock or biology policy is introduced. The worker's real payroll,
+attributed labor, flour output, twelve body carries and same-head loan due
+remain causally independent of an **actor-only tamper** of the start-event JSON.
+
+**Tampered actor:** the strict verifier fails; Core allows the narrow
+work-preserving case only if the SQL event ID/world/type/time still match the
+binding AND restoring precisely the bound actor to the altered JSON reproduces
+the original recorded event digest. Core passes that independent bound starter
+to the owner writer. The writer strictly re-verifies and commits a
+`paid=False, reason=unverified_start_provenance` fee receipt, original manager
+ID and zero fee ledger transfer, alongside the genuine worker wage/output.
+Core does not use the forged JSON actor to identify any beneficiary.
+
+**Other corruption:** invalid order/facility/binding, changed SQL event
+identity, digest-only corruption, other JSON field tamper or duplicate event
+fails the boundary transaction instead of suppressing a world/financial CAS
+error. A missing V1 binding is an unbound historical order, **not** a recovered
+manager. The owner writer requires a nonempty manager argument: Core passes an
+explicit `unbound-legacy-order:<order_id>` audit marker (not a character identity).
+Owner writes `unbound_legacy_order` unpaid; there is no retrospective
+binding, founder fallback or fee. This marker is not an admission of a manager.
+
+**Replay/restart/rollback:** the original Core action/boundary fingerprint,
+12-body world CAS and existing owner journal/idempotency constraints are
+unchanged. Replay after a paid fee with newly corrupt event is rejected by the
+owner fee writer; a previously committed Core boundary can return its
+immutable historical receipt without repeating any transfer. A fault after
+payroll and fee preparation rolls back work, bodies, clock, materials,
+management receipt and credit due together. Migration is additive only;
+existing sequential worlds are unchanged. Rollback of deployment means
+disable new B admission, preserve durable V1 binding/receipt data and do not
+reinterpret unknown old orders as eligible.
+
+**Tests/gate:** Core `test_core_195_production_starter.py` covers event-only
+attack with a second eligible manager, original manager/worker identity,
+full 12-body time, physical stock conversion, ledger wage, unpaid fee,
+legacy unbound, SQL/binding/digest tamper rollback, paid-fee later tamper,
+fault restart and replay. Independent original QA #190, #191, #193 files
+remain byte-identical; their results, full pytest matrices on Python
+3.11/3.12 and the independent QA #189 verdict must be checked against the
+new final SHA, not predecessor or owner-only runs. No RC3 cohort.

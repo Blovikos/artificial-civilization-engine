@@ -1,5 +1,7 @@
 # ACE — Project Progress & Working Context
 
+> **2026-11-18 Core #195 integration candidate / HOLD:** imported Economist #194 PR #196 signed head `c55ff0a7ecbe33d835d29225f7cefb09c8f8e239` into Core PR #192, using authoritative starter validation with only the independently proven JSON-actor-only work-preserving denial. Unbound old orders remain unpaid; #190/#191/#193 remain unchanged. Requires new combined SHA CI 4/4 and independent QA #189, no main merge or RC3. [Core contract](docs/specifications/CORE_BIOLOGY_ECONOMY_INTEGRATION_V1.md).
+
 > **2026-11-18 Economist #194 owner candidate — NOT MERGED:** independent production-starter V1 binding fixes the P1 event-JSON manager-fee hijack within the existing transaction. Old C1/E1 contract remains; unbound historical orders fail closed for manager fees. QA #193 imported unchanged and P1 verification is gated by exact-head CI and Core/QA acceptance. [Spec](docs/specifications/AUTHORITATIVE_PRODUCTION_STARTER_V1.md).
 
 
