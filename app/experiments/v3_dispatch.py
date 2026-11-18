@@ -122,6 +122,10 @@ class StudyDispatcher:
         self.care = DailyPersonalRecovery(self.store)
         self.care.engine = self.engine
         self.economic = EconomicSlots(fixture, self.engine)
+        # Versioned, restart-safe enrollment occurs only at the real opening
+        # snapshot. Subsequent Core writers own every day-end record.
+        from app.simulation.v3_day_evidence import enroll_v3_day_evidence
+        enroll_v3_day_evidence(self.store, self.world_id)
 
     def step(self):
         """Process due obligations, then expose the earliest unresolved slot or commit quiet."""
@@ -131,6 +135,9 @@ class StudyDispatcher:
             raise WorldIntervalBlocked("Incomplete persisted study population.")
         if not V3_START_UTC <= world.simulation_time < V3_END_UTC:
             raise WorldIntervalBlocked("Study head outside dispatch horizon.")
+        from app.simulation.v3_day_evidence import assert_rc3_enrollment
+        with self.store._connect() as connection:
+            assert_rc3_enrollment(connection, self.world_id, required=True)
         self.core.drain_due_at_head(world, people)
         with self.store._connect() as connection:
             first, actor = next_slot(connection, self.world_id)
@@ -142,6 +149,7 @@ class StudyDispatcher:
                 # opportunity carries zero seconds and never fabricates a refusal.
                 with self.store._connect() as connection:
                     connection.execute("BEGIN IMMEDIATE")
+                    assert_rc3_enrollment(connection, self.world_id, required=True)
                     persisted = connection.execute(
                         "SELECT state_json FROM world_snapshots WHERE world_id=?", (self.world_id,)
                     ).fetchone()

@@ -1,0 +1,372 @@
+{
+  "schema": "ace.research_v3_rc3_freeze_candidate.v1",
+  "protocol_id": "ACE-RS-96-V3-RC3",
+  "status": "OWNER_REVIEW_RESEARCH_HOLD_NO_RUN",
+  "created_utc_date": "2026-11-18",
+  "base_main_sha": "dc132c3285b065a96fc47d2e2625f143c475aac5",
+  "base_rc2_path": "docs/experiments/PROTOCOL_MATCHED_VOLUNTARY_TIMED_HARVEST_V3.md",
+  "base_rc2_blob_sha": "093a1bea46223dd5450f19852d16833a42f4169e",
+  "qa_domain_tested_head_sha": "7fb189cb2211a2ed49f8fa600472152cfae0895c",
+  "merged_integration_commit_sha": "28ec0035502bdf6f3376de08659ca25e41d6f99b",
+  "code_blob_sha": {
+    "app/experiments/v3_dispatch.py": "e0c8da80f55eb9ea6861b302e69a8aaf5e52ef05",
+    "app/experiments/v3_economic_slots.py": "92a9e79e3ba8c86a285699bce64cd854d5e84e77",
+    "app/experiments/renewable_economy.py": "19600606bc6ff5bbee013b1c80274c7bb4d140c1",
+    "app/experiments/paid_harvest_economic_audit.py": "bb4edb02e470c9739f14a4802c1e2d721657efb8",
+    "app/simulation/individual_economic_agency.py": "14dd108ad43b4e186bc641c2f15036ccc3d8547e"
+  },
+  "science_freeze": {
+    "ratified": false,
+    "lead_signature": null,
+    "core_signature": null,
+    "biology_signature": null,
+    "economist_signature": null,
+    "qa_final_harness_verdict": null,
+    "cohort_authorized": false,
+    "paid_llm_authorized": false,
+    "cohort_workflow_path": null,
+    "cohort_workflow_run_id": null,
+    "future_harness_sha": null,
+    "protocol_blob_sha_at_lead_freeze": null
+  },
+  "design": {
+    "unit": "whole world",
+    "primary_effect": "V3-P12 minus V3-U12 offered-fee total intention-to-offer under H12/R6",
+    "provider_direct_fee_response": false,
+    "provider": "NeedsAwareHarvestProvider: fee-blind at identical decision state",
+    "seeds": [
+      77,
+      88,
+      101,
+      202,
+      303,
+      404,
+      505,
+      606
+    ],
+    "exposed_bridge_seeds": [
+      77,
+      88
+    ],
+    "future_seed_candidates": [
+      101,
+      202,
+      303,
+      404,
+      505,
+      606
+    ],
+    "strata": [
+      {
+        "name": "rested_E1.0",
+        "initial_fatigue": false,
+        "initial_energy": 1,
+        "initial_acute_fatigue": 0
+      },
+      {
+        "name": "energy_depleted_E0.15",
+        "legacy_code_flag_name": "initial_fatigue",
+        "initial_fatigue": true,
+        "initial_energy": 0.15,
+        "initial_acute_fatigue": 0
+      }
+    ],
+    "arms": [
+      {
+        "id": "V3-U12",
+        "timed_harvest_fee_minor": 0,
+        "study_food_invites": 12,
+        "regeneration_per_day": 6,
+        "role": "primary_control"
+      },
+      {
+        "id": "V3-P12",
+        "timed_harvest_fee_minor": 20,
+        "study_food_invites": 12,
+        "regeneration_per_day": 6,
+        "role": "primary_treatment"
+      },
+      {
+        "id": "V3-U6",
+        "timed_harvest_fee_minor": 0,
+        "study_food_invites": 6,
+        "regeneration_per_day": 6,
+        "role": "secondary_invitation_fee"
+      },
+      {
+        "id": "V3-P6",
+        "timed_harvest_fee_minor": 20,
+        "study_food_invites": 6,
+        "regeneration_per_day": 6,
+        "role": "secondary_invitation_fee"
+      },
+      {
+        "id": "V3-P12-R0",
+        "timed_harvest_fee_minor": 20,
+        "study_food_invites": 12,
+        "regeneration_per_day": 0,
+        "role": "secondary_ecology"
+      }
+    ],
+    "potential_worlds": 80,
+    "newly_executed_rc3_worlds": 0,
+    "treatment_fields": [
+      "timed_harvest_fee_minor",
+      "study_food_invites",
+      "regeneration_per_day"
+    ],
+    "matching_exclusions": {
+      "P0_P20_only": [
+        "timed_harvest_fee_minor"
+      ],
+      "H6_H12_only": [
+        "study_food_invites"
+      ],
+      "R0_R6_only": [
+        "regeneration_per_day"
+      ]
+    }
+  },
+  "time": {
+    "start_utc": "2035-01-01T00:00:00Z",
+    "end_exclusive_utc": "2035-01-31T00:00:00Z",
+    "seconds": 2592000,
+    "actual_days": 30,
+    "daily_boundary_resident_snapshots_required": 360,
+    "opening_resident_snapshots_required": 12,
+    "final_ten_start_utc": "2035-01-21T00:00:00Z",
+    "appointment_policy": "ace.v3_appointments.v1",
+    "windows_utc_hours": [
+      {
+        "phase": "care",
+        "hour": 6
+      },
+      {
+        "phase": "harvest",
+        "hour": 8
+      },
+      {
+        "phase": "prework_market",
+        "hour": 10
+      },
+      {
+        "phase": "work",
+        "hour": 12
+      },
+      {
+        "phase": "postwork_market",
+        "hour": 18
+      }
+    ],
+    "valid_committed_denial_seconds": 60,
+    "voluntary_decline_gateway_seconds": 0,
+    "maximum_quiet_interval_seconds": 3600,
+    "quiet_needs_full_head_eligibility_attestation": true
+  },
+  "physics": {
+    "approval": "BIOLOGY_REQUIRED_NOT_CALIBRATED",
+    "resource_type": "grain",
+    "unit": "units",
+    "seconds_per_unit": 600,
+    "max_q": 6,
+    "max_duration_seconds": 3600,
+    "labor_intensity": 0.5,
+    "gates": {
+      "minimum_health": 0.3,
+      "minimum_energy": 0.1,
+      "maximum_hunger": 0.9,
+      "maximum_thirst": 0.9,
+      "maximum_acute_fatigue": 0.9
+    },
+    "initial_body": {
+      "weight_kg": 70,
+      "skeletal_muscle_mass_kg": 25,
+      "fat_mass_kg": 15,
+      "strength_capacity": 0.5,
+      "endurance_capacity": 0.5
+    },
+    "severe_hunger_day_end_gt": 0.9,
+    "eat_action_seconds": 1800
+  },
+  "opening_fixture": {
+    "residents": 12,
+    "managers": 6,
+    "independent_contracted_workers": 6,
+    "firms": 6,
+    "sources": 6,
+    "locations": 3,
+    "source_capacity_each": 12,
+    "source_available_initial_each": 6,
+    "organization_grain_initial_each": 20,
+    "organization_flour_initial_each": 0,
+    "firm_capital_minor_each": 2500,
+    "opening_wallet_minor_each": 100,
+    "firm_treasury_after_wallets_minor_each": 2300,
+    "combined_owned_money_minor": 15000,
+    "public_community_meals_initial": 0,
+    "allowed_day_zero_regeneration_units": 0,
+    "equal_price_public_offer_policy": "ace.paired_public_offer_order.v1",
+    "pre_offer_schema": "ace.paired_harvest_pre_offer.v3"
+  },
+  "fixed_renewable_trial_args_excluding_seed_stratum_arm_output": {
+    "days": 30,
+    "adaptive": true,
+    "individual_households": true,
+    "individual_work_and_harvest": true,
+    "learn_paid_work": false,
+    "learn_livelihood_plans": false,
+    "harvest_feasibility_audit": false,
+    "work_food_pipeline_audit": false,
+    "nutrition_readiness_audit": false,
+    "care_clock_audit": false,
+    "harvest_reserve_batches": 4,
+    "food_capacity_profile": "dense-meals",
+    "recovery_order": "sorted",
+    "enforce_attendance": false,
+    "individual_recovery": true,
+    "finite_community_food": true,
+    "coordinated_labor_market": true,
+    "workforce_departure_day": null,
+    "sequential_care": true,
+    "community_meals_per_location": 0,
+    "paid_morning_care": true,
+    "paid_food_world_time": true,
+    "paid_food_postmeal_rest": false,
+    "afternoon_paid_meals": false,
+    "prework_paid_market": false,
+    "learn_local_food_shortages": false,
+    "prework_flour_listing": false,
+    "keep_afternoon_flour_listing": false,
+    "afternoon_fresh_flour_only": false,
+    "postpayroll_paid_market": false,
+    "household_food_reserve_days": 0,
+    "household_protected_cash_minor": 0,
+    "adaptive_initial_price_minor": 95,
+    "afternoon_purchase_order": "sorted",
+    "afternoon_purchase_role_audit": false,
+    "opening_flour_per_mill": 0,
+    "opening_wallet_minor": 100,
+    "adaptive_flour_price_minor": null,
+    "enterprise_provider": null,
+    "resident_provider": null,
+    "firm_cash_discipline": true,
+    "firm_crisis_management": false,
+    "strict_persisted_clock": false,
+    "transactional_world_time_setup": true
+  },
+  "endpoints_primary": [
+    "paid_and_eaten_meal_person_days_with_paid_purchase_and_committed_eat",
+    "severe_hunger_person_days_hunger_gt_0_9_at_actual_utc_day_end_for_all_12",
+    "completed_labor_attested_production_orders_shifts",
+    "committed_finite_harvest_quantity_and_action_count_joined_to_P0_or_P20_payment_receipts"
+  ],
+  "required_artifacts": [
+    "manifest.json",
+    "pretreatment.json",
+    "daily_12.jsonl",
+    "slots.jsonl",
+    "committed_events.jsonl",
+    "world_aggregates.json",
+    "paired_deltas.csv",
+    "audit.json",
+    "exposure_register.json"
+  ],
+  "exposure_register": [
+    {
+      "exposure_id": "QA132_20261118_seed77_rested_H12_P20_R6",
+      "category": "KNOWN_ENGINEERING_PILOT_NOT_PROSPECTIVE_CONFIRMATION",
+      "observed_before_this_rc3": true,
+      "seed": 77,
+      "initial_fatigue": false,
+      "arm": "V3-P12",
+      "source_domain_sha": "7f6f62ce5453edeab0ca98bdae088debaf2be0a4",
+      "qa_run_head_sha": "af1489d8a620bbb0c65b170b102b2bdb9d974273",
+      "workflow_run_id": 44242773459,
+      "workflow_path": ".github/workflows/qa-issue132-dispatch.yml",
+      "artifact_id": 14399589270,
+      "outcome_disclosure": {
+        "final_elapsed_seconds": 2592000,
+        "dispatcher_calls": 3175,
+        "quiet_interval_receipts": 654,
+        "committed_harvest_actions": 3,
+        "grain_units_harvested": 12,
+        "harvest_wages_minor": 60,
+        "completed_production_orders": 6,
+        "paid_personal_flour_purchases": 12,
+        "bought_and_eaten_flour_portions": 12
+      },
+      "limits": [
+        "single world",
+        "not paired P0/P20 comparison",
+        "no full independently reconstructed 12x30 intermediate body/meal snapshots",
+        "not one-to-one unit harvest-to-meal lineage",
+        "not sustainability evidence"
+      ]
+    },
+    {
+      "exposure_id": "historic_16world_seeds77_88",
+      "category": "OLDER_HISTORICAL_BRIDGE_NOT_BLINDED",
+      "seeds": [
+        77,
+        88
+      ],
+      "protocol": "ANALYSIS_ENDOGENOUS_FOOD_CAPACITY_30DAY",
+      "limits": [
+        "older different scenarios",
+        "cannot be pooled as unseen v3 confirmations"
+      ]
+    }
+  ],
+  "blocker_codes": [
+    "OWNER_SIGNOFF_CORE",
+    "OWNER_SIGNOFF_BIOLOGY",
+    "OWNER_SIGNOFF_ECONOMIST",
+    "FROZEN_CROSS_ARM_PRETREATMENT_MATCHES",
+    "TWELVE_BY_THIRTY_IMMUTABLE_DAILY_RECEIPTS",
+    "FULL_STUDY_SPECIFIC_OFFLINE_HARNESS_WITH_FAIL_CLOSED_AUDITS",
+    "INDEPENDENT_QA_FINAL_HARNESS",
+    "FINAL_SHA_4_JOB_PY311_PY312_CI",
+    "LEAD_PROTO_CONFIG_BLOB_APPROVAL",
+    "LEAD_BOUNDED_RUN_AND_SEPARATE_COHORT_BUDGET_APPROVAL"
+  ],
+  "integration_review_164": {
+    "status": "RESEARCH_HOLD_SOURCE_INVENTORY_NOT_SCIENCE_FREEZE",
+    "review_version": "ACE-RS-96-V3-RC3-INTEGRATION-REVIEW-1",
+    "review_document": "docs/experiments/RESEARCH_V3_RC3_INTEGRATION_REVIEW_164.md",
+    "integration_candidate_head_sha": "e480d5b4f9ac444e76732816f6562097197632d8",
+    "historical_base_main_sha": "dc132c3285b065a96fc47d2e2625f143c475aac5",
+    "research_pr_157_head_sha": "cefa5e68b9ad6597c7e73a50652ed93540e5375f",
+    "core_pr_161_head_sha": "fcf6a1e758dcfe51b1216405c3308333bb09ed07",
+    "economist_pr_162_head_sha": "6d8a2bfefaa9ec6aac4006fd33071f23e3249011",
+    "biology_issue_159_status": "UNCALIBRATED_PHYSICAL_FIXTURE_SIGNED_SCIENTIFIC_HISTORY_HOLD",
+    "previous_candidate_config_blob_sha": "c6de9ca8cd2a10c3ea4c81cb45a1622a72466a78",
+    "original_code_blob_sha_meaning": "HISTORICAL_RESEARCH_BASE_SNAPSHOT_NOT_INTEGRATED_EXECUTION_TREE",
+    "integrated_code_blob_sha": {
+      "app/experiments/v3_dispatch.py": "6bed0fdaa3682f36d79c0a8d53d1aa7d25483ba0",
+      "app/experiments/v3_economic_slots.py": "92a9e79e3ba8c86a285699bce64cd854d5e84e77",
+      "app/experiments/renewable_economy.py": "19600606bc6ff5bbee013b1c80274c7bb4d140c1",
+      "app/experiments/paid_harvest_economic_audit.py": "bb4edb02e470c9739f14a4802c1e2d721657efb8",
+      "app/simulation/individual_economic_agency.py": "14dd108ad43b4e186bc641c2f15036ccc3d8547e",
+      "app/experiments/rc3_economic_prescreen.py": "2d5ca13e9e43cfe9d793c0184fb8908203931b71",
+      "app/experiments/rc3_economic_receipts.py": "1851593fe5c363412ff53d4879b9c0a36ec8c1ed",
+      "app/simulation/v3_day_evidence.py": "941bc96fb7ec9d4ca21e1e6d07a72acc80098866",
+      "app/experiments/rc3_study_evidence.py": "c017308d2cf305ccdf9e6d24283f1543d58321f8",
+      ".github/workflows/tests.yml": "4d3ef004eca42743cd837cd8f3f11c0688ae5e48"
+    },
+    "final_code_sha_and_protocol_blob_frozen_by_lead": false,
+    "one_bounded_360_body_core_test": "COMPONENT_ENGINEERING_TEST_ONLY",
+    "combined_rc3_joined_30_day_positive_test": "NOT_YET_INDEPENDENTLY_DEMONSTRATED",
+    "independent_qa_final_integration": "PENDING",
+    "integration_ci_run_id_observed": 44251233070,
+    "integration_ci_status_at_initial_review": "IN_PROGRESS_REQUERY_ALL_FOUR_FINAL_SHA_JOBS",
+    "cohort_run_authorization": false,
+    "integration_ci_reverified_status": "COMPLETED_SUCCESS_FOUR_FINAL_CODE_SHA_JOBS",
+    "integration_ci_reverified_sha": "e480d5b4f9ac444e76732816f6562097197632d8",
+    "integration_ci_completed_job_names": [
+      "paid-food-fast (3.11)",
+      "paid-food-fast (3.12)",
+      "test (3.11)",
+      "test (3.12)"
+    ]
+  }
+}

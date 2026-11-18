@@ -1,3 +1,6 @@
+
+> **Core #206 RC3/B trust-boundary candidate (2026-11-18; HOLD until new SHA CI + independent QA #204):** One authoritative SQLite transaction now checks current exclusive writer not just during installation: B live/CAS/receipt replay refuses RC3 markers, RC3 action/quiet/due refuses missing enrollment against a separate durable obligation, and read-only day export rejects a mixed B marker. Public single-world/body/event writes are forbidden after either enrollment (including original stored world on character relinking). `core_v3_day_evidence_obligation_v1` is additive and migrates only earlier explicit enrollment rows, not generic serial worlds or missing day records. Historical seed77/biology/economy laws and virtual-time semantics do not change; source older than #206 has a confirmed six-negative QA HOLD. See Core spec and Issue #206.
+
 # Architecture Overview
 
 > **2026-11-18 accepted bounded engineering contract, Lead #175:** Core #192 `15a65316...` + signed Economist #198 `82325b9...` + immutable independent QA #199 `034d143...` passed scoped QA #189 (11 new independent negative cases; QA full 1000/1000 on Python 3.11/3.12, 4/4 CI). Opt-in B alone owns clock, all 12 world/body CAS, Biology carry and finite drink, Economist cash/material reservation, real paid work/production/fee and same-head finance settlement in one SQLite writer. Owner's duplicate-aware event-origin classifier is authoritative; only actor-only event JSON corruption can preserve independently valid work while refusing manager fees; mixed/duplicate/binding damage rolls back the whole boundary. This does **not** ship a general autonomous actor-private provider, full simultaneous admission, `eat`/`harvest`, all due classes, or validated 30-day survival. Historic draft/HOLD sections below describe earlier source states; integration with RC3 PR #185 is a separate gate.
@@ -466,6 +469,40 @@ Research-v3 causal identification, comprehensive intermediate body-history
 reconstruction, and the 80-world cohort remain unapproved; observer evidence
 does not confer write authority or establish scientific conclusions.
 
+### RC3 opt-in day-end history (Core #158)
+
+The v3 StudyDispatcher explicitly enrolls an opening 12-resident world into a versioned, additive SQLite day-evidence contract. Existing Core action/quiet `BEGIN IMMEDIATE` writers append UTC-boundary body rows together with world/12 snapshots and domain receipts; due-at-head zero-second drains do not create a second clock or body sample. The read-only exporter verifies 12 opening + 360 day-end bodies, real UTC boundaries, chain/causal identifiers and terminal snapshot equality, refusing missing historical evidence. Ordinary older simulations and legacy `StrictStudyClock` observer proofs are not migrated or backfilled. Details and limitations: `docs/specifications/RESEARCH_V3_AUTHORITATIVE_DAY_EVIDENCE_V1.md`.
+
+
+
+### Lead #163 read-only joined RC3 engineering evidence
+
+`app/experiments/rc3_study_evidence.py` binds five canonical independent pre-offer fixtures to one **already completed and known-exposed** real StudyDispatcher world. It validates the exact opening world hash against Core's 12-person authoritative opening boundary, requires 360 real UTC day-end bodies and full Jan31-exclusive clock, calls Economist's committed six-source/finance/work/purchase+eat auditor, and emits 360 study-local pseudonymous person-days with actual day-end needs and genuinely bought-and-eaten flags. No world writes, new scheduler, private cognition or inferred unit-level grain→meal lineage. It refuses unexposed future seeds while Research RC3 remains unratified. The Jan31 day-30 renewal is labeled as next-day opening, never within-window production. This is only a **finite engineering evidence assembler**, not an authorized scientific run, a complete cohort runner or independently QA-verified export. Regression: `tests/test_rc3_study_evidence.py`. QA #132 must independently test a bounded complete world on the final integrated SHA and raw artifacts before merge.
+
+
+### RC3 observer-owned historical reference provenance and diagnostic boundary (#168/#169; draft)
+
+The cross-arm pre-offer matching SHA intentionally excludes independently generated raw database UUIDs. At the original validated six-firm pre-offer setup, Economist PR #170 adds a distinct application-immutable raw handle attestation, written before first ecological or economic actions; the read-only joined exporter fails closed when it is absent/forged or when source, job, membership-linked organization, facility, contract and immutable dispatcher identities conflict with persisted SQLite. It returns only attestation hash, never private or globally omniscient actor context. This metadata is **not** a second SQLite authority, virtual clock, ledger, license to invent future source history, or an external cryptographic trust anchor against DBA rewrite. Older worlds without that opening attestation remain unverified.
+
+P1 #169 adds a **separate read-only observer** on actual StudyDispatcher slot outputs: phase-level before-decision physiology, locally observable offers and affordability, worker bodily gate statuses, durable real consent/refusals, Core day-end 12-person hash chain and receipts for finite ecological flows, wages, production, purchases and meals. The observer cannot modify actions, providers or snapshots or serve its global findings to a resident. The sole Core full-population writer remains authoritative for clock, bodies, transactions, and rollback. The fixed seed77 diagnosis is a historically exposed engineering failure, not an independently preregistered prospective hypothesis effect.
+
+
+### Economist #168 — account-owner provenance closure (owner PR, pending independent gate)
+
+Independent QA #173 reproduced two P2 certification bypasses: a worker
+contract pointing at another real worker's wallet, and an organization's
+treasury plus its employment contract pointing at a different firm's real
+account. The owner follow-up checks persisted economic_accounts SQL AND
+account_json for matched world, owner, account type, currency, account ID
+and internal row coherence, separately for each worker and treasury;
+it retains the write-once opening raw-ID attestation. These are false
+proof failures, not demonstrated wage theft. The previously red #166 raw
+organization forgery remains an unchanged QA regression. Implementation
+remains unmerged until exact final-SHA 3.11/3.12 CI, one bounded
+exposed-world offline result and independent QA/Lead integration PASS.
+Scientific RC3 cohort remains HOLD/NO-RUN. Economic and physical laws
+are unchanged.
+
 
 ## Staged opt-in overlapping resident lifecycle (Issue #178, NOT RELEASED)
 
@@ -499,3 +536,8 @@ contribution, wage transaction and balanced ledger legs, with all checks in
 the same transaction that may post the manager fee or an immutable no-fee
 receipt. Material claims stay on-site and SQL/JSON provenance is reconciled.
 Core owns time/actor authorization, not a second ledger writer.
+
+
+### Core #201 — incompatible writer enrollment fails closed
+
+RC3 v3 day evidence runs only inside serial action/quiet Core SQLite commits. The B activity lifecycle uses its own exclusive writer; no B day snapshots count as RC3 evidence. Enrollment to RC3 rejects installed B; B installation rejects enrolled RC3, both under BEGIN IMMEDIATE. Existing persisted snapshots are untouched and the underlying signed domain adapters remain unchanged. See `docs/specifications/CORE_RC3_B_DAY_EVIDENCE_COMPATIBILITY_V1.md`.

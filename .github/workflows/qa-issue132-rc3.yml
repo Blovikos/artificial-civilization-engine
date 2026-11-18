@@ -1,0 +1,46 @@
+name: QA #132 RC3 one exposed world joined + adversarial controls
+
+on:
+  push:
+    branches: [qa/132-rc3-seed77-joined-3629077]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-132-rc3-exposed-seed77
+  cancel-in-progress: true
+
+jobs:
+  qa-rc3-exposed-seed77:
+    name: Bounded exposed seed77 H12-P20-R6 30-day joined proof
+    runs-on: [self-hosted, linux, x64, ace-heavy]
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install offline dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Assert exact QA source and never invoke paid LLM or cohort
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor 3629077d2f4bdc3d14fe77ce35dfdd7013769c73 HEAD
+      - name: Run one exposed P12 real world and falsifiable joined-export negatives
+        shell: bash
+        run: python -u scripts/qa_rc3_one_world.py
+      - name: Preserve sanitized positive and negative evidence on PASS or HOLD
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa132-rc3-seed77-joined-sanitized
+          path: qa132-rc3-evidence/*.json
+          if-no-files-found: warn

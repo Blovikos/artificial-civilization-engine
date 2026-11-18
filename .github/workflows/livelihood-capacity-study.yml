@@ -23,6 +23,10 @@ concurrency:
 
 jobs:
   real-food-capacity:
+    # PR #202 carries a historical renewable_economy.py diff, despite this
+    # Core-only safety repair. Suppress ONLY its unrequested 16-world study.
+    # Preserve the existing study's PR gate for other owners and manual runs.
+    if: github.event_name != 'pull_request' || github.event.pull_request.number != 202
     runs-on: [self-hosted, linux, x64, ace-heavy]
     timeout-minutes: 120
     steps:

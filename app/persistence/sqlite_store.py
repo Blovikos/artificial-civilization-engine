@@ -193,6 +193,70 @@ class SQLiteStore:
                     PRIMARY KEY(world_id, interval_id)
                 )
             """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_v3_day_evidence_enrollment_v1 (
+                    world_id TEXT PRIMARY KEY,
+                    contract_version TEXT NOT NULL,
+                    start_utc TEXT NOT NULL
+                )
+            """)
+            # Independent, durable enrollment obligation: deleting the mutable
+            # enrollment row must not silently downgrade an already-enrolled
+            # RC3 world into an unobserved legacy writer. No day data is made up.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_v3_day_evidence_obligation_v1 (
+                    world_id TEXT PRIMARY KEY,
+                    contract_version TEXT NOT NULL,
+                    start_utc TEXT NOT NULL
+                )
+            """)
+            # Additive migration of pre-#206 RC3 databases only: copy explicit
+            # EXISTING enrollment claims, never guess from a generic v3 flag
+            # or backfill a missing day/body record.
+            connection.execute("""
+                INSERT OR IGNORE INTO core_v3_day_evidence_obligation_v1
+                    (world_id,contract_version,start_utc)
+                SELECT world_id,contract_version,start_utc
+                FROM core_v3_day_evidence_enrollment_v1
+            """)
+            # Research v3 only: 0=opening and 1..30=real UTC day-end.
+            # Append-only records are written by the SAME action/quiet SQLite
+            # writer; historical worlds and snapshot schemas remain untouched.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_v3_day_boundaries_v1 (
+                    world_id TEXT NOT NULL,
+                    day_index INTEGER NOT NULL CHECK(day_index BETWEEN 0 AND 30),
+                    boundary_utc TEXT NOT NULL,
+                    simulation_tick INTEGER NOT NULL,
+                    world_sha256 TEXT NOT NULL,
+                    population_sha256 TEXT NOT NULL,
+                    previous_sha256 TEXT NOT NULL,
+                    boundary_sha256 TEXT NOT NULL,
+                    cause_kind TEXT NOT NULL,
+                    cause_id TEXT NOT NULL,
+                    event_ids_json TEXT NOT NULL,
+                    domain_receipt_ids_json TEXT NOT NULL,
+                    PRIMARY KEY(world_id,day_index)
+                )
+            """)
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS core_v3_day_bodies_v1 (
+                    world_id TEXT NOT NULL,
+                    day_index INTEGER NOT NULL CHECK(day_index BETWEEN 0 AND 30),
+                    resident_id TEXT NOT NULL,
+                    body_json TEXT NOT NULL,
+                    body_sha256 TEXT NOT NULL,
+                    PRIMARY KEY(world_id,day_index,resident_id)
+                )
+            """)
+            for table in ("core_v3_day_boundaries_v1", "core_v3_day_bodies_v1"):
+                for operation in ("UPDATE", "DELETE"):
+                    connection.execute(f"""
+                        CREATE TRIGGER IF NOT EXISTS
+                        immutable_{table}_{operation.lower()}
+                        BEFORE {operation} ON {table}
+                        BEGIN SELECT RAISE(ABORT, 'v3 evidence is append-only'); END
+                    """)
             # Additive event-time receipts: ordinary actions and zero-second
             # head drains retain provenance without altering old snapshots.
             connection.execute("""
@@ -251,9 +315,39 @@ class SQLiteStore:
         ).fetchone() is not None:
             raise ValueError("B lifecycle world requires atomic Core transaction.")
 
+    @staticmethod
+    def _reject_direct_snapshot_write(connection: sqlite3.Connection, world_id: str) -> None:
+        """Public one-row writers cannot bypass either opt-in Core authority."""
+        SQLiteStore._reject_direct_b_write(connection, world_id)
+        for table in (
+            "core_v3_day_evidence_enrollment_v1",
+            "core_v3_day_evidence_obligation_v1",
+            "core_v3_day_boundaries_v1",
+        ):
+            if connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (table,),
+            ).fetchone() is not None and connection.execute(
+                f"SELECT 1 FROM {table} WHERE world_id=? LIMIT 1", (world_id,),
+            ).fetchone() is not None:
+                raise ValueError("RC3 enrolled world requires an atomic Core writer.")
+
+    @staticmethod
+    def _reject_direct_character_write(
+        connection: sqlite3.Connection, character: CharacterState,
+    ) -> None:
+        SQLiteStore._reject_direct_snapshot_write(connection, character.world_id)
+        original = connection.execute(
+            "SELECT world_id FROM character_snapshots WHERE character_id=?",
+            (character.character_id,),
+        ).fetchone()
+        if original is not None:
+            SQLiteStore._reject_direct_snapshot_write(connection, original["world_id"])
+
     def save_world(self, world: WorldState) -> None:
         with self._connect() as connection:
-            self._reject_direct_b_write(connection, world.world_id)
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_snapshot_write(connection, world.world_id)
             self._upsert_world(connection, world)
 
     @staticmethod
@@ -287,13 +381,8 @@ class SQLiteStore:
 
     def save_character(self, character: CharacterState) -> None:
         with self._connect() as connection:
-            self._reject_direct_b_write(connection, character.world_id)
-            original = connection.execute(
-                "SELECT world_id FROM character_snapshots WHERE character_id=?",
-                (character.character_id,),
-            ).fetchone()
-            if original is not None:
-                self._reject_direct_b_write(connection, original["world_id"])
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_character_write(connection, character)
             self._upsert_character(connection, character)
 
     @staticmethod
@@ -325,7 +414,8 @@ class SQLiteStore:
 
     def append_event(self, event: WorldEvent) -> None:
         with self._connect() as connection:
-            self._reject_direct_b_write(connection, event.world_id)
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_snapshot_write(connection, event.world_id)
             self._insert_event(connection, event)
 
     @staticmethod
@@ -499,6 +589,8 @@ class SQLiteStore:
             # caller world without the B flag cannot downgrade a B snapshot.
             connection.execute("BEGIN IMMEDIATE")
             self._reject_direct_b_write(connection, world.world_id)
+            from app.simulation.v3_day_evidence import assert_rc3_enrollment
+            assert_rc3_enrollment(connection, world.world_id)
             if harvest_request_identity is not None:
                 # BOTH accepted and rejected harvest attempts reserve one SQLite
                 # writer and verify the *entire* persisted pre-step population.
@@ -879,6 +971,23 @@ class SQLiteStore:
                 action_result.completed_at.isoformat(),
                 action_result.model_dump_json(),
             ))
+            if v3_preconditions is not None:
+                from app.simulation.v3_day_evidence import record_v3_boundary_transition
+                before_people = [
+                    CharacterState.model_validate_json(encoded)
+                    for encoded in v3_preconditions.expected_characters.values()
+                ]
+                record_v3_boundary_transition(
+                    connection, before_world=original, after_world=world,
+                    before_people=before_people,
+                    after_people=[character, *additional_characters],
+                    cause_kind="action", cause_id=action_result.action_id,
+                    event_ids=tuple(dict.fromkeys([
+                        *(event.event_id for event in events),
+                        *action_result.resulting_event_ids,
+                    ])),
+                    domain_receipt_ids=receipts if v3_domain_hook is not None else (),
+                )
         # Return only AFTER the context manager successfully commits.
         # Do not echo a provisional material event on failure.
         return material_event if timed_harvest is not None else None
@@ -910,6 +1019,9 @@ class SQLiteStore:
         if event.world_id != message.world_id or event.correlation_id != message.message_id:
             raise ValueError("Interaction event must refer to the delivered message.")
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_character_write(connection, sender)
+            self._reject_direct_character_write(connection, recipient)
             connection.execute(
                 "INSERT INTO social_messages(message_id, world_id, sender_character_id, recipient_character_id, sent_at, message_json, conversation_id, turn_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (message.message_id, message.world_id, message.sender_character_id,
@@ -980,6 +1092,8 @@ class SQLiteStore:
             if event.world_id != character.world_id or event.actor_character_id != character.character_id:
                 raise ValueError("Social motivation event provenance does not match character.")
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_character_write(connection, character)
             self._upsert_character(connection, character)
             for memory in memories:
                 self._insert_memory(connection, memory)
@@ -1101,6 +1215,10 @@ class SQLiteStore:
         ):
             raise ValueError("Both ownership request participants must be included.")
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_snapshot_write(connection, world.world_id)
+            for participant in characters:
+                self._reject_direct_character_write(connection, participant)
             connection.execute(
                 "INSERT INTO ownership_requests(request_id, world_id, status, created_at, request_json) VALUES (?, ?, ?, ?, ?)",
                 (request.request_id, request.world_id, request.status.value,
@@ -1130,6 +1248,10 @@ class SQLiteStore:
         ):
             raise ValueError("Both ownership request participants must be included.")
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_snapshot_write(connection, world.world_id)
+            for participant in characters:
+                self._reject_direct_character_write(connection, participant)
             cursor = connection.execute(
                 "UPDATE ownership_requests SET status = ?, request_json = ? WHERE request_id = ? AND status = 'pending'",
                 (request.status.value, request.model_dump_json(), request.request_id),

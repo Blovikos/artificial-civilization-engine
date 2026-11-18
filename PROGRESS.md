@@ -969,6 +969,39 @@ pre-registration, independently matched P0/P20 and H6/H12/R0/R6 arms across
 seeds/fatigue, privacy and intermediate physiology evidence remain separate
 scientific requirements. No paid LLM use or 80-world launch is authorized.
 
+## Core #158 — RC3 authoritative UTC day evidence (PR candidate, 2026-11-18)
+
+From `main@dc132c3285b065a96fc47d2e2625f143c475aac5`: introduced versioned dispatcher-only enrollment plus atomic 12-body opening/UTC day-end evidence for the 30-day Research v3 horizon. Every real v3 action or quiet interval uses the existing full-population Core writer, with append-only boundary and body tables, continuity hashes, committed cause/event/receipt identifiers, read-only verification/export, and no retroactive backfill. Full certification requires exactly 12 opening and 360 day-end bodies and terminal `2035-01-31T00:00:00Z`. Historical snapshots and Biology/Economist laws remain unchanged. See `docs/specifications/RESEARCH_V3_AUTHORITATIVE_DAY_EVIDENCE_V1.md`. Engineering and CI evidence require final PR checks and independent QA; Research #157 stays **HOLD / NO RUN** until owner reviews (#159/#160) and Lead #156 approval.
+
+
+## Lead integration #163 — Research v3 RC3 combined review candidate (2026-11-18)
+
+**DRAFT / NOT MERGED / SCIENTIFIC HOLD—NO-RUN.** This proposed branch combines Core #158 / PR #161 authoritative 12 opening plus 360 actual UTC day-end body records, Biology #159's explicit uncalibrated E1.0/E0.15 physical contract (no law changes), Economist #160 / PR #162 five independently initialized P/H/R pre-offer parity checks and read-only, paid-and-eaten/material/money receipt joins, and Research #96 / PR #157 exposure-aware RC3 candidate documentation. Component CI successes do not certify this combined tree. Lead #156/#163 must validate a finite offline study harness, exact future freeze identity and final-HEAD four Python jobs; independent QA #132 must adjudicate negative controls and artifact/privacy provenance. QA's seed-77 rested H12/P20/R6 pilot is already exposed. The Jan31 00:00 UTC day-30 source regeneration pulse is next-day opening, not resource available in study days 1–30. **No 80-world cohort, paid provider, or causal treatment claim is authorized.**
+
+
+### Economist #168/#169 — RC3 evidence provenance and seed77 observational failure (2026-11-18; draft PRs)
+
+- Separate owner P2 PR [#170](https://github.com/Blovikos/artificial-civilization-engine/pull/170), stacked on unchanged independent QA #166, anchors raw pre-offer organization/facility/contract/source references in application-level immutable opening SQLite provenance. Original forged-org QA negative reran and is **rejected** in bounded offline [#44257477500](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44257477500). This does not retroactively validate unanchored historical databases or defeat privileged DBA rewriting.
+- Separate observer-only P1 PR [#171](https://github.com/Blovikos/artificial-civilization-engine/pull/171), single previously exposed seed77 H12/P20/R6 30-day causal phase/day waterfall, full material/ledger/accepted meal reconciliation. [One-world run #44257393229](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44257393229): 336/360 severe hunger, 3 paid harvests/12 grain/60 minor, 6 paid worker shifts/600 minor and 600 minor management service, 6 production orders/12 flour, 12 paid/eaten; first day worker refusals and missing local offers precede four day2 hunger-blocked workers, then 11/12 missed daily care and all-worker energy lockout day3. No changes to economy or biology parameters. Analysis detail: docs/experiments/RC3_SEED77_CAUSAL_DIAGNOSIS_169.md.
+- Proposed **not implemented** single-factor future economic study: buyer ordering worker-first among existing voluntary postwork locally affordable offers, same 12 wallets, sources, prices, work and physiology; requires prospective Research/Lead approval. No scientific RC3 freeze, 80 worlds, or main merge approved. Final exact-SHA CI on 3.11/3.12 and independent acceptance must be verified separately from past green commits.
+
+
+### Economist #168 — account-owner provenance closure (owner PR, pending independent gate)
+
+Independent QA #173 reproduced two P2 certification bypasses: a worker
+contract pointing at another real worker's wallet, and an organization's
+treasury plus its employment contract pointing at a different firm's real
+account. The owner follow-up checks persisted economic_accounts SQL AND
+account_json for matched world, owner, account type, currency, account ID
+and internal row coherence, separately for each worker and treasury;
+it retains the write-once opening raw-ID attestation. These are false
+proof failures, not demonstrated wage theft. The previously red #166 raw
+organization forgery remains an unchanged QA regression. Implementation
+remains unmerged until exact final-SHA 3.11/3.12 CI, one bounded
+exposed-world offline result and independent QA/Lead integration PASS.
+Scientific RC3 cohort remains HOLD/NO-RUN. Economic and physical laws
+are unchanged.
+
 
 ### 2026-11-18 — Core #178 staged B lifecycle (branch-only; unmerged)
 
@@ -1006,3 +1039,15 @@ entries before a manager fee can be considered. Also enforces local material
 reservation and immutable replayed material terms. Core #192 must reimport
 this new owner SHA and obtain its own independent combined QA + final-SHA CI.
 Scientific HOLD/NO-RUN and no-merge remain intact.
+
+
+## Core #201 — RC3/B compatibility integration (NOT YET RELEASED)
+
+Import exact RC3 PR #185 `6c2c9410b7907d8a11ddb06a7da0690bab892e0f` on main PR #200 `b8f0fb43cb7714c0158d39a8e79af0b5c22127ba`. Serial RC3 day-evidence and opt-in B activity are mutually exclusive Core SQLite writers, with dual enrollment rejected under BEGIN IMMEDIATE. QA #132 and B #190/#191/#193/#197/#199 remain unmodified; final SHA CI/Lead/QA review required. No RC3 cohort or merge authorized.
+
+
+### Core #206 — RC3/B writer identity hardening (2026-11-18, PR #202 revised candidate; QA HOLD pending)
+
+- QA #204 / independent test-only PR #205 at `b76b39ddb06fbbd11f933102cb4375464acf1c8e` exposed six red trust boundaries against prior integration source `cda2da2ba5953a2713e73689f1a2346e12d76208`; prior CI 4/4 predates these negatives and is not a release pass.
+- New Core candidate retains the original QA file byte-identical and protects B live/replay writer checks, RC3 fail-closed enrollment, read-only export, and public world/character/event writes. An independent durable enrollment obligation is inserted atomically; old explicitly enrolled stores migrate additively via `initialize()` with no fake day history. Non-enrolled legacy v3 and unrelated worlds remain unmodified.
+- Regression additions cover marker loss after restart, SQL fault rollback, explicit migration, B cached replay, cross-world identity and direct writer bypass. Original 12-body CAS, event/receipt provenance, SQLite rollback and Economist/Biology contracts remain authoritative; **4/4 final-SHA Python CI and independent QA #204 are still required**. No Research seed77 rerun or prospective cohort, no paid providers, no main merge. See `docs/specifications/CORE_RC3_B_DAY_EVIDENCE_COMPATIBILITY_V1.md`.

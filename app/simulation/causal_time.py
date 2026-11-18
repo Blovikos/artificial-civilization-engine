@@ -211,6 +211,8 @@ class CoreWorldIntervalEngine:
         store = self.engine.store
         with store._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            from app.simulation.v3_day_evidence import assert_rc3_enrollment
+            assert_rc3_enrollment(connection, world.world_id)
             saved = connection.execute(
                 "SELECT state_json FROM world_snapshots WHERE world_id=?",
                 (world.world_id,),
@@ -305,6 +307,8 @@ class CoreWorldIntervalEngine:
 
         with store._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            from app.simulation.v3_day_evidence import assert_rc3_enrollment
+            assert_rc3_enrollment(connection, request.world_id)
             replay = connection.execute(
                 """SELECT request_fingerprint, receipt_json FROM core_world_intervals_v1
                    WHERE world_id=? AND interval_id=?""",
@@ -445,6 +449,14 @@ class CoreWorldIntervalEngine:
                    VALUES(?,?,?,?)""",
                 (request.world_id, request.interval_id, request_fingerprint,
                  receipt.to_json()),
+            )
+            from app.simulation.v3_day_evidence import record_v3_boundary_transition
+            record_v3_boundary_transition(
+                connection, before_world=original, after_world=next_world,
+                before_people=characters, after_people=updated,
+                cause_kind="quiet", cause_id=request.interval_id,
+                event_ids=tuple(event.event_id for event in events),
+                domain_receipt_ids=domain_receipts,
             )
             publish = (next_world, updated)
         # Only after successful SQLite commit may in-memory state change.
