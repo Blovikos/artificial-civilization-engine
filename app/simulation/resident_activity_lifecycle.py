@@ -521,6 +521,24 @@ class ResidentActivityLifecycleV1:
             if req.outcome == "complete":
                 if req.at_utc != ends:
                     raise ActivityBlocked("Only full real duration can complete.")
+                # Due settlement at the head may have changed rights or stock:
+                # check the held source again before domain completion SQL.
+                actor = residents[action["actor_id"]]
+                rows = c.execute("""SELECT resource_key,units FROM core_activity_claims_v1
+                    WHERE action_id=? ORDER BY resource_key""",
+                    (req.action_id,)).fetchall()
+                claims = tuple(ResourceClaimV1(r["resource_key"],r["units"]) for r in rows)
+                self.resources.authorize(c, world, actor, action["kind"], claims)
+                for claim in claims:
+                    available = self.resources.capacity(
+                        c, world, actor, claim.resource_key)
+                    total = c.execute("""SELECT COALESCE(SUM(r.units),0) AS n
+                        FROM core_activity_claims_v1 r
+                        JOIN core_activity_actions_v1 a ON a.action_id=r.action_id
+                        WHERE r.world_id=? AND r.resource_key=? AND a.status='active'""",
+                        (req.world_id,claim.resource_key)).fetchone()["n"]
+                    if type(available) is not int or available < total:
+                        raise ActivityBlocked("Completion resource reservation is invalid.")
                 previous = c.execute("""SELECT action_id FROM core_activity_actions_v1
                     WHERE world_id=? AND status='active' AND ends_at=?
                     ORDER BY phase_order,actor_id,action_id LIMIT 1""",
