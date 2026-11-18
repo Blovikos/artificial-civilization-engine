@@ -308,7 +308,7 @@ def test_no_rebranding_legacy_or_rc3_and_no_unsupported_90d(completed_world, tmp
     finally:
         c.close()
     store = SQLiteStore(completed_world[0])
-    with pytest.raises(BEconomicReportUnverified, match="B90 Core"):
+    with pytest.raises(BEconomicReportUnverified):
         certify_b_economic_report_v1(store, wid, source_sha=SHA,
                                      scenario={**SCENARIO, "days": 90})
     # Core #229 staged outside owner main: never substitute arbitrary fixture

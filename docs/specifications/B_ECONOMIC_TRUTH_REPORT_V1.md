@@ -18,8 +18,9 @@ public `coverage=` argument: neither an arbitrary JSON document, daily counter,
 human signature nor downstream reporter can certify physics. The internal
 `_assemble` function is a unit-test seam only. Core #229 is staged outside
 `main`; until integrated, the public API **raises**
-`BEconomicReportUnverified`. A B90 call is **explicitly blocked** until Core
-#231 integrates a separately signed >30-day horizon and compatible verifier.
+`BEconomicReportUnverified`. A B90 call is accepted **only** with Core #231/PR #232's signed
+90-day horizon and the same trusted 12-body physical-time verifier; until
+integration, it fails closed.
 
 A completed report is **engineering evidence, not a science-freeze acceptance**.
 The supplied `source_sha` is a required 40-hex source **claim**, not a trusted
@@ -105,9 +106,11 @@ decision, fatigue, or state change. Partial snapshots are invalid, not zeros.
    06:00 UTC, not a prospectively signed 00:00 D30 experiment. Some internal
    tests use a fabricated **unit-only** midnight witness to exercise SQL joins:
    **never** publish its denominator or interpret it as Core/Biology evidence.
-2. B90 requires #231 horizon enrollment, durable writer/carries/clock,
-   all-body checkpoint chain, and a newly agreed verifier contract; the current
-   code intentionally refuses any 90-day export. No modification of `V3_END_UTC`.
+2. B90 requires #231/PR #232 signed horizon enrollment, durable
+   writer/carries/clock, and all-body checkpoint chain. Only a trusted
+   `livelihood_b_horizon_90_v1` with real 90-day Core certificate is accepted.
+   On current `main`, both public horizons fail closed. No change to
+   `V3_END_UTC`.
 3. Historical offers and exact physically consumed recipe input quantities
    currently have *unknown provenance*; these fields are marked unverified/null,
    not silently derived from mutable listings or recipes. The observer does not

@@ -44,7 +44,8 @@
         "core_coverage_contract",
         "biology_physical_contract",
         "world_checkpoint_utc",
-        "economy_record_policy"
+        "economy_record_policy",
+        "core_horizon_contract"
       ],
       "properties": {
         "source_sha_claimed": {
@@ -69,6 +70,13 @@
         },
         "economy_record_policy": {
           "const": "strict_read_only_verified_joins"
+        },
+        "core_horizon_contract": {
+          "type": "string",
+          "enum": [
+            "signed_b_30_v1",
+            "livelihood_b_horizon_90_v1"
+          ]
         }
       }
     },
