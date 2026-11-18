@@ -389,18 +389,35 @@ class ResidentActivityLifecycleV1:
                     not isinstance(req.paid_work, PaidWorkTermsV1)
                     or not self._check_id(req.paid_work.contract_id)
                     or (req.paid_work.production_order_id is not None
-                        and not self._check_id(req.paid_work.production_order_id))))):
+                        and not self._check_id(req.paid_work.production_order_id))))
+                or (req.livelihood is not None and (
+                    type(req.livelihood) is not LivelihoodTermsV1
+                    or any(not self._check_id(v) for v in
+                           (req.livelihood.offer_id, req.livelihood.stack_id,
+                            req.livelihood.source_id, req.livelihood.organization_id,
+                            req.livelihood.facility_id, req.livelihood.contract_id)
+                           if v is not None)))):
             raise ActivityBlocked("Malformed typed activity proposal.")
         if not self.fixture_mode:
             if self.completion is None or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS:
                 raise ActivityBlocked("Unapproved production completion adapter.")
-            if req.kind == "work":
-                if (self.completion.contract_version != "core.biology_economy_completion.v1"
+            if req.kind in ("harvest", "buy", "eat"):
+                if (self.completion.contract_version != "core.biology_livelihood_completion.v1"
                         or self.due.contract_version != "core.economy_due.v1"
-                        or self.resources.contract_version != "core.biology_economy_resources.v1"
-                        or req.paid_work is None or req.claims):
+                        or self.resources.contract_version != "core.biology_livelihood_resources.v1"
+                        or req.livelihood is None or req.paid_work is not None or req.claims):
+                    raise ActivityBlocked("B livelihood requires signed typed owner binding.")
+            elif req.kind == "work":
+                if (self.completion.contract_version not in (
+                        "core.biology_economy_completion.v1",
+                        "core.biology_livelihood_completion.v1")
+                        or self.due.contract_version != "core.economy_due.v1"
+                        or self.resources.contract_version not in (
+                            "core.biology_economy_resources.v1",
+                            "core.biology_livelihood_resources.v1")
+                        or req.paid_work is None or req.claims or req.livelihood is not None):
                     raise ActivityBlocked("Paid work requires signed Economic completion; no unsourced Core stock claim.")
-            elif req.kind not in ("sleep", "drink") or req.paid_work is not None:
+            elif req.kind not in ("sleep", "drink") or req.paid_work is not None or req.livelihood is not None:
                 raise ActivityBlocked("Unsupported paid or physical activity.")
         identity = _start_fingerprint(req)
         with self.store._connect() as c:
@@ -520,7 +537,7 @@ class ResidentActivityLifecycleV1:
                 claims = tuple(ResourceClaimV1(r["resource_key"], r["units"])
                                for r in claim_rows)
                 actor = by_actor[action["actor_id"]]
-                if action["kind"] == "drink" and not self.fixture_mode:
+                if action["kind"] in ("drink", "harvest", "buy", "eat") and not self.fixture_mode:
                     self.completion.validate_active(c, world, actor, action)
                     continue
                 self.resources.authorize(c, world, actor, action["kind"], claims)
@@ -555,7 +572,9 @@ class ResidentActivityLifecycleV1:
             # discrete credit due; unsupported owners still fail closed.
             if ending and due == end and not self.fixture_mode and any(
                 a["kind"] not in ("sleep", "drink") for a in ending
-            ) and self.completion.contract_version != "core.biology_economy_completion.v1":
+            ) and self.completion.contract_version not in (
+                "core.biology_economy_completion.v1", "core.biology_livelihood_completion.v1"
+            ):
                 raise ActivityBlocked("Economic completion/due not integrated.")
             clones = [p.model_copy(deep=True) for p in
                       sorted(people, key=lambda p: p.character_id)]
