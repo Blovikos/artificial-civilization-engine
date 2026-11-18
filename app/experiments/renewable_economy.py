@@ -88,6 +88,10 @@ class SixFirmTimeFixture:
     invited_buyers: frozenset[str]
     paired_order: PairedMarketOrder
 
+    def dispatcher(self):
+        from app.experiments.v3_dispatch import StudyDispatcher
+        return StudyDispatcher(self)
+
 
 def _paired_provider_fingerprint(provider, *, default: str) -> dict:
     """Require explicit safe public config for an injected paired-arm provider.

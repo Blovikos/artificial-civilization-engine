@@ -972,3 +972,22 @@ def test_issue147_freight_and_loan_due_head_recovery_zero_seconds(tmp_path, monk
     assert _money_snapshot(reopened, world.world_id) == after
     assert reopened.load_world(world.world_id).model_dump_json() == before_world
     assert _bodies(f) == before_bodies
+
+
+def test_v3_dispatch_reopens_and_stops_for_first_resident_decision(tmp_path):
+    fixture = _six_firms(tmp_path / "dispatch", regeneration=0)
+    start = fixture.world.simulation_time
+    for tick in range(6):
+        receipt = fixture.dispatcher().step()
+        assert receipt.duration_seconds == 3600
+        assert fixture.store.load_world(fixture.world.world_id).simulation_time == (
+            start + timedelta(hours=tick + 1)
+        )
+    fixture.dispatcher().step()
+    with fixture.store._connect() as c:
+        rows = c.execute(
+            "SELECT actor_id FROM daily_recovery_decisions WHERE world_id=? AND local_day=0",
+            (fixture.world.world_id,),
+        ).fetchall()
+        assert [r["actor_id"] for r in rows] == ["resident-000"]
+        assert c.execute("SELECT COUNT(*) FROM v3_quiet_attestations").fetchone()[0] == 6
