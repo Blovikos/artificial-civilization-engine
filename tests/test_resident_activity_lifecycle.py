@@ -390,3 +390,84 @@ def test_no_unsigned_biology_time_or_financial_completion_in_production(tmp_path
             world.world_id,proposal.action_id,"unapproved",world.simulation_time,
             "complete"),world,people)
     assert world.simulation_tick == 0 and totals(store) == (1,1,0)
+
+
+def test_legacy_entrypoints_reject_b_world_without_touching_any_snapshot(tmp_path):
+    from app.domain.models import ActionResult
+    from app.simulation.engine import SimulationEngine
+    from app.simulation.world_scheduler import WorldSimulationScheduler
+    from app.simulation.causal_time import (
+        CoreWorldIntervalEngine, CoreWorldIntervalRequestV1, WorldIntervalBlocked,
+    )
+    store, world, people, core = enabled(tmp_path)
+    initial = store.load_world(world.world_id)
+    initial_bodies = bodies(store,people)
+    with pytest.raises(ValueError,match="B lifecycle"):
+        store.commit_step(world,people[0],[],[],ActionResult(
+            action_id="legacy-mixing",accepted=False,reason="test"))
+    legacy = WorldSimulationScheduler(SimulationEngine(store))
+    with pytest.raises(ValueError,match="B lifecycle"):
+        legacy.run_tick(world,people)
+    class EmptyQuiet:
+        contract_version = "test"
+        def require_quiet(self,c,w): return None
+        def next_due_at(self,c,w): return None
+        def settle_elapsed(self,c,w,e,s,i): return ()
+    legacy_clock = CoreWorldIntervalEngine(SimulationEngine(store), EmptyQuiet())
+    quiet = CoreWorldIntervalRequestV1(
+        world.world_id, "mixed-clock", world.simulation_time, world.simulation_tick)
+    with pytest.raises(WorldIntervalBlocked,match="B lifecycle"):
+        legacy_clock.commit(quiet,world,people)
+    with pytest.raises(WorldIntervalBlocked,match="B lifecycle"):
+        legacy_clock.drain_due_at_head(world,people)
+    assert store.load_world(world.world_id) == initial
+    assert bodies(store,people) == initial_bodies
+    assert totals(store) == (0,0,0)
+
+
+def test_active_resource_rights_or_capacity_lost_aborts_boundary(tmp_path):
+    resources = FixtureResources(capacity=1)
+    store, world, people, core = enabled(tmp_path,resources=resources)
+    core.start(start(world,people[0].character_id,claims=(
+        ResourceClaimV1("fixture:shared-bed",1),)),world,people)
+    before = (store.load_world(world.world_id),bodies(store,people),totals(store))
+    resources.units = 0
+    with pytest.raises(ActivityBlocked,match="reservation"):
+        core.advance_to_next_boundary(boundary(world),world,people)
+    assert (store.load_world(world.world_id),bodies(store,people),totals(store)) == before
+    resources.units = 1
+    resources.place = "some-other-location"
+    with pytest.raises(ActivityBlocked,match="co-located"):
+        core.advance_to_next_boundary(boundary(world),world,people)
+    assert (store.load_world(world.world_id),bodies(store,people),totals(store)) == before
+
+
+def test_cancel_after_partial_real_elapsed_never_awards_full_rest(tmp_path):
+    store,world,people,core=enabled(tmp_path)
+    receipt=core.start(start(world,people[0].character_id),world,people)
+    half=boundary(world,name="one-hour",horizon=world.simulation_time+timedelta(hours=1))
+    assert core.advance_to_next_boundary(half,world,people)["elapsed_seconds"]==3600
+    cancelled=ActivityTerminalV1(
+        world.world_id,receipt["action_id"],"cancel-half",world.simulation_time,"cancel")
+    assert core.complete_or_cancel(cancelled,world,people)["status"]=="cancelled"
+    assert core.complete_or_cancel(cancelled,world,people)["status"]=="cancelled"
+    assert people[0].body.energy == pytest.approx(.98)
+    assert world.simulation_tick == 1
+    with pytest.raises(ActivityBlocked,match="Terminal replay"):
+        core.complete_or_cancel(replace(cancelled,outcome="complete"),world,people)
+    with store._connect() as c:
+        assert c.execute("""SELECT COUNT(*) FROM core_activity_actions_v1
+            WHERE status='completed'""").fetchone()[0] == 0
+
+
+def test_ending_action_blocks_future_time_until_terminal_receipt(tmp_path):
+    store,world,people,core=enabled(tmp_path,completion=FixtureCompletion())
+    first=core.start(start(world,people[0].character_id),world,people)
+    core.advance_to_next_boundary(boundary(world,name="end"),world,people)
+    with pytest.raises(ActivityBlocked,match="Already finished"):
+        core.advance_to_next_boundary(boundary(world,name="forbidden"),world,people)
+    core.complete_or_cancel(ActivityTerminalV1(
+        world.world_id,first["action_id"],"finish",world.simulation_time,"complete"),world,people)
+    assert core.advance_to_next_boundary(
+        boundary(world,name="next",horizon=world.simulation_time+timedelta(minutes=1)),
+        world,people)["elapsed_seconds"] == 60
