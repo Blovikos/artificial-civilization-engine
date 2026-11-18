@@ -229,3 +229,42 @@ def test_rc3_paid_and_eaten_requires_own_purchase_timed_eat_and_event(tmp_path):
         )
     with pytest.raises(AssertionError, match="Unattested food consumption"):
         audited_rc3_economic_joins(reopened, f.world.world_id)
+
+def test_rc3_production_count_needs_real_paid_work_and_output(tmp_path):
+    from app.simulation.individual_economic_agency import WorkChoice
+
+    f = _six_firms(tmp_path / "real-production", fee=0, h=12, regeneration=0)
+    runner = f.dispatcher()
+    _reach(runner, "work")
+    runner.economic.work_policy = type("IndependentWorkConsent", (), {
+        "decide": lambda self, request: WorkChoice(
+            action="work", reason="Independent worker accepts actual paid shift",
+        ),
+    })()
+    before = audited_rc3_economic_joins(f.store, f.world.world_id)
+    assert before["production_receipts"] == []
+    result = runner.step()
+    assert result.operation == "work" and result.status == "committed"
+    assert result.action_id is not None
+    audited = audited_rc3_economic_joins(f.store, f.world.world_id)
+    assert len(audited["production_receipts"]) == 1
+    product = audited["production_receipts"][0]
+    assert product["output_type"] == "flour"
+    assert product["output_quantity"] > 0
+    with f.store._connect() as c:
+        labor = c.execute(
+            "SELECT COUNT(*) AS n FROM organization_labor_contributions WHERE order_id=?",
+            (product["order_id"],),
+        ).fetchone()["n"]
+        work = c.execute(
+            "SELECT COUNT(*) AS n FROM production_payroll_attributions WHERE order_id=?",
+            (product["order_id"],),
+        ).fetchone()["n"]
+        output = c.execute(
+            "SELECT 1 FROM organization_resources WHERE stack_id=? AND organization_id=?",
+            (product["output_stack_id"], product["organization_id"]),
+        ).fetchone()
+    assert labor >= 1 and work >= 1 and output is not None
+    restarted = SQLiteStore(f.store.database_path)
+    assert audited_rc3_economic_joins(restarted, f.world.world_id) == audited
+
