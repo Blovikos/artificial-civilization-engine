@@ -137,3 +137,40 @@ not excuses to weaken Core validators.
 No forced harvest/work/sale/consumption, hidden subsidies, extra clock,
 biology calibration, old RC3 fixture edits, speculative cohort or science
 sustainability claim. Science freeze remains HOLD / NO-RUN.
+
+
+## 7. Biology #210 signed food adapter alignment (PR #213)
+
+Biology #210 signed biology.owned_food_eat.v1 at
+https://github.com/Blovikos/artificial-civilization-engine/issues/210#issuecomment-6984084902.
+The Economy owner supplies a **connection-bound original paid source** before
+the active Core eat action is stored:
+
+    authorize_eat_start(c, start_world, start_actor, *, action_id,
+        fingerprint, stack_id, duration_seconds) -> OwnedFoodClaimV1
+
+The returned .stack is a SQL/JSON-reconciled ResourceStack, and .purchase is
+the unique paid EnterprisePurchase; Core passes both to Biology's pure
+authorize_owned_food(world,actor,action_id,stack,purchase,active). The owner
+records an eat claim and installs hard SQLite triggers against changing
+reserved personal food even through old market/consume code. Core persists
+the Biology reservation under its own CAS, in the same transaction as the
+Economic claim. The exact signed duration defaults to 1800 virtual seconds
+and remains owned by Biology, not a provider or Economics.
+
+On real due, Economy debit_eaten_food now returns EatenStockDebitV1 with
+the **exact fields** required by Biology TrustedOwnedFoodDebitV1:
+world_id, action_id, actor_id, location_id, stack_id, purchase_id,
+purchase_transaction_id, debit_receipt_id, resource_type='flour',
+unit='units', consumed_units=1, quantity_before_units,
+quantity_after_units and completed_at. Core may validate the returned
+owner object into Biology's TrustedOwnedFoodDebitV1, then call
+complete_owned_food with its persisted Biology reservation. Source rows
+are deleted or reduced by one only after the matching owner's claim
+switches to consumed within the transaction; all other active holds stay
+protected. When cancelling, cancel_eat(c,world,action_id,fingerprint)
+releases only the owner claim; Core/Biology close their separate
+reservation with no food or body credit. No second writer.
+
+This remains an **owner-signed proposed interface** until Core #212 and
+independent QA validate the actual end-to-end writer.
