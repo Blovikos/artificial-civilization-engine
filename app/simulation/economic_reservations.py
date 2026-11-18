@@ -170,8 +170,23 @@ def _material_owner(c: sqlite3.Connection, world_id: str,
                 row["location_id"],row["resource_type"],row["quantity"]):
             raise ActionReservationError("Stock SQL/JSON mismatch.")
         # Existing production/offer/freight reservations are senior commitments.
-        from app.simulation.enterprise import EnterpriseEngine
-        other = EnterpriseEngine._active_reservations(c,claim.stack_id)
+        other = 0
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_production_reservations'").fetchone():
+            other += int(c.execute("""SELECT COALESCE(SUM(quantity),0) AS q
+                FROM organization_production_reservations WHERE stack_id=?""",
+                (claim.stack_id,)).fetchone()["q"])
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='enterprise_offers'").fetchone():
+            from app.domain.enterprise import EnterpriseOffer
+            rows=c.execute("""SELECT offer_json FROM enterprise_offers
+                WHERE stack_id=? AND status='active'""",(claim.stack_id,)).fetchall()
+            other += sum(EnterpriseOffer.model_validate_json(r["offer_json"]).remaining_quantity
+                         for r in rows)
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='freight_agreements'").fetchone():
+            from app.domain.freight import FreightAgreement
+            rows=c.execute("""SELECT agreement_json FROM freight_agreements
+                WHERE status IN ('offered','funded')""").fetchall()
+            other += sum(a.quantity for r in rows
+                         if (a:=FreightAgreement.model_validate_json(r["agreement_json"])).stack_id==claim.stack_id)
     elif claim.kind == "personal":
         row = c.execute("""SELECT * FROM resource_stacks
             WHERE stack_id=? AND world_id=?""",(claim.stack_id,world_id)).fetchone()
@@ -310,7 +325,7 @@ def reserve_paid_action_in_transaction(
             raise ActionReservationError("Insufficient unreserved owned material.")
     try:
         c.execute("""INSERT INTO economic_action_claims_v1
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active')""",
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'active')""",
             (world_id,action_id,fingerprint,kind,contract_id,worker_id,org_id,
              payer.account_id,payee.account_id,amount,contract.currency,
              starts_at.isoformat(),(starts_at+timedelta(seconds=duration_seconds)).isoformat()))
