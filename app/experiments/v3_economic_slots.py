@@ -74,6 +74,8 @@ class EconomicSlots:
         self.harvest_policy = VoluntaryPaidHarvestScheduler(
             self.store, fee_minor=self.fee_minor,
         )
+        # The legacy driver's private engine must never dispatch v3 actions.
+        self.harvest_policy.engine = self.engine
         if len(self.jobs) != 6 or len(self.sources) != 6:
             raise ValueError("v3 economic slots require six distinct firms and sources.")
         sellers = sorted(fixture.jobs, key=lambda job: job.manager_id)
@@ -315,17 +317,31 @@ class EconomicSlots:
         prior = self.store.get_action_result(intent["action_id"])
         if prior is None and world.simulation_time + timedelta(seconds=600 * quantity) > ap.closes:
             return self._finish(ap, slot, "missed_duration")
-        offer = self.compensation.offer(
-            organization_id=job.organization_id, source_id=source_id,
-            facility_id=job.facility_id, manager_id=job.manager_id,
-            worker_id=job.worker_id, employment_contract_id=job.contract_id,
-            fee_minor=self.fee_minor,
-            occurred_at=datetime.fromisoformat(intent["started_at"]),
-        )
-        self.compensation.accept(
-            offer.agreement_id, job.worker_id,
-            datetime.fromisoformat(intent["started_at"]),
-        )
+        if prior is not None:
+            # A completed action is authoritative even if the original source
+            # or actor is no longer eligible at the new, later head.
+            from app.simulation.harvest_compensation import HarvestServiceAgreement
+            with self.store._connect() as c:
+                row = c.execute(
+                    """SELECT agreement_json FROM harvest_service_agreements_v1
+                       WHERE world_id=? AND organization_id=? AND source_id=? AND worker_id=?""",
+                    (self.world_id, job.organization_id, source_id, job.worker_id),
+                ).fetchone()
+            if row is None:
+                raise AssertionError("Completed harvest has no contract provenance.")
+            offer = HarvestServiceAgreement.model_validate_json(row["agreement_json"])
+        else:
+            offer = self.compensation.offer(
+                organization_id=job.organization_id, source_id=source_id,
+                facility_id=job.facility_id, manager_id=job.manager_id,
+                worker_id=job.worker_id, employment_contract_id=job.contract_id,
+                fee_minor=self.fee_minor,
+                occurred_at=datetime.fromisoformat(intent["started_at"]),
+            )
+            self.compensation.accept(
+                offer.agreement_id, job.worker_id,
+                datetime.fromisoformat(intent["started_at"]),
+            )
         result = self._action(world, ap, slot, intent, "harvest_renewable", {
             "source_id": source_id, "organization_id": job.organization_id,
             "facility_id": job.facility_id, "local_day": ap.day,
