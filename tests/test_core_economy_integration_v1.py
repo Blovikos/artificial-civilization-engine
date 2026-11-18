@@ -270,3 +270,34 @@ def test_forged_contract_and_stale_population_fail_before_cash_escrow(tmp_path):
     with store._connect() as c:
         assert c.execute("SELECT COUNT(*) FROM economic_action_claims_v1").fetchone()[0]==0
         assert c.execute("SELECT COUNT(*) FROM core_activity_actions_v1").fetchone()[0]==0
+
+
+def test_core_cash_hold_rejects_other_real_economic_debit(tmp_path):
+    (store,world,people,core,econ,orgs,org,labor,contract,
+     order,wallet,manager_wallet,finance,loan)=funded_world(tmp_path,capital=100)
+    core.start(paid_start(world,people[1],contract,order),world,people)
+    system=econ.create_system_account(world.world_id,"external-expense","RUB")
+    with pytest.raises(Exception,match="reserved|Insufficient"):
+        econ._transfer(world.world_id,org.treasury_account_id,system.account_id,
+                       1,"double-spend","enterprise_operating_expense",world.simulation_time)
+    assert econ.get_account(org.treasury_account_id).balance_minor==100
+    assert econ.get_account(wallet.account_id).balance_minor==0
+    with store._connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM economic_ledger_entries WHERE amount_minor=-1").fetchone()[0]==0
+
+
+def test_restart_changed_manager_fee_fails_closed_without_pay_or_time(tmp_path):
+    (store,world,people,core,econ,orgs,org,labor,contract,
+     order,wallet,manager_wallet,finance,loan)=funded_world(tmp_path,capital=200,manager_fee=100)
+    core.start(paid_start(world,people[1],contract,order),world,people)
+    untrusted=ResidentActivityLifecycleV1(
+        store,BiologyEconomyResourcesV1(),BiologyPhysicalTimeAdapterV1(),
+        EconomyDueV1(store),BiologyEconomyCompletionV1(store,manager_fee_minor=20))
+    before_world=store.load_world(world.world_id)
+    before_bodies=bodies(store,people)
+    with pytest.raises(ValueError,match="fee configuration"):
+        untrusted.advance_to_next_boundary(boundary(world,"changed-owner-fee"),world,people)
+    assert store.load_world(world.world_id)==before_world
+    assert bodies(store,people)==before_bodies
+    assert econ.get_account(wallet.account_id).balance_minor==0
+    assert orgs.get_order(order.order_id).status==OrganizationProductionStatus.ACTIVE
