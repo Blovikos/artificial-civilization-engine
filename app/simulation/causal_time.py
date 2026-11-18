@@ -442,6 +442,14 @@ class CoreWorldIntervalEngine:
                 (request.world_id, request.interval_id, request_fingerprint,
                  receipt.to_json()),
             )
+            from app.simulation.v3_day_evidence import record_v3_boundary_transition
+            record_v3_boundary_transition(
+                connection, before_world=original, after_world=next_world,
+                before_people=characters, after_people=updated,
+                cause_kind="quiet", cause_id=request.interval_id,
+                event_ids=tuple(event.event_id for event in events),
+                domain_receipt_ids=domain_receipts,
+            )
             publish = (next_world, updated)
         # Only after successful SQLite commit may in-memory state change.
         assert publish is not None
