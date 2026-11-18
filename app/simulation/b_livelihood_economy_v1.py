@@ -116,11 +116,30 @@ class PaidLocalPurchaseV1:
 
 
 @dataclass(frozen=True)
+class OwnedFoodClaimV1:
+    """Authoritative personal resource and original paid purchase for Biology."""
+    stack: ResourceStack
+    purchase: EnterprisePurchase
+    duration_seconds: int
+
+
+@dataclass(frozen=True)
 class EatenStockDebitV1:
-    receipt_id: str
+    """Fields align with Biology #210 TrustedOwnedFoodDebitV1."""
+    world_id: str
+    action_id: str
+    actor_id: str
+    location_id: str
+    stack_id: str
     purchase_id: str
-    consumed_stack_id: str
-    quantity: int
+    purchase_transaction_id: str
+    debit_receipt_id: str
+    resource_type: str
+    unit: str
+    consumed_units: int
+    quantity_before_units: int
+    quantity_after_units: int
+    completed_at: datetime
 
 
 def order_local_buyer_opportunities_v1(
@@ -210,6 +229,34 @@ class EconomyBLivelihoodOwnerV1:
             world_id TEXT NOT NULL, action_id TEXT NOT NULL PRIMARY KEY,
             actor_id TEXT NOT NULL, offer_id TEXT NOT NULL,
             receipt_json TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS economy_b_eat_claims_v1(
+            world_id TEXT NOT NULL, action_id TEXT NOT NULL PRIMARY KEY,
+            actor_id TEXT NOT NULL, stack_id TEXT NOT NULL,
+            purchase_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
+            started_at TEXT NOT NULL, ends_at TEXT NOT NULL,
+            state TEXT NOT NULL CHECK(state IN ('active','consumed','cancelled')))""")
+        c.execute("""CREATE INDEX IF NOT EXISTS idx_economy_b_eat_claim_stock_v1
+            ON economy_b_eat_claims_v1(world_id,stack_id,state)""")
+        # Protect *all* legacy and new stock modifications while B eat has
+        # an outstanding hold, not just the new owner completion path.
+        c.execute("""CREATE TRIGGER IF NOT EXISTS guard_b_eat_stock_update_v1
+            BEFORE UPDATE ON resource_stacks
+            WHEN NEW.quantity < (SELECT COUNT(*) FROM economy_b_eat_claims_v1
+                WHERE world_id=OLD.world_id AND stack_id=OLD.stack_id
+                  AND state='active')
+              OR (EXISTS(SELECT 1 FROM economy_b_eat_claims_v1
+                WHERE world_id=OLD.world_id AND stack_id=OLD.stack_id
+                  AND state='active') AND (
+                NEW.world_id!=OLD.world_id OR NEW.owner_character_id!=OLD.owner_character_id
+                OR NEW.location_id!=OLD.location_id OR NEW.resource_type!=OLD.resource_type
+                OR NEW.is_carried!=OLD.is_carried))
+            BEGIN SELECT RAISE(ABORT,'reserved B food cannot move or be spent'); END""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS guard_b_eat_stock_delete_v1
+            BEFORE DELETE ON resource_stacks
+            WHEN EXISTS(SELECT 1 FROM economy_b_eat_claims_v1
+                WHERE world_id=OLD.world_id AND stack_id=OLD.stack_id
+                  AND state='active')
+            BEGIN SELECT RAISE(ABORT,'reserved B food cannot be deleted'); END""")
         c.execute("""CREATE TABLE IF NOT EXISTS economy_b_eat_debits_v1(
             world_id TEXT NOT NULL, action_id TEXT NOT NULL PRIMARY KEY,
             actor_id TEXT NOT NULL, stack_id TEXT NOT NULL,
@@ -441,16 +488,129 @@ class EconomyBLivelihoodOwnerV1:
                         (credit.account_id, tx.amount_minor)))):
             raise LivelihoodEconomicError("Food purchase ledger must reconcile.")
 
+    def _paid_food_source(
+        self, c: sqlite3.Connection, world: WorldState, actor: CharacterState,
+        stack_id: str,
+    ) -> tuple[ResourceStack, EnterprisePurchase]:
+        """Trusted, SQL-reconciled personal flour and one genuine paid origin."""
+        _writer(c)
+        _signed_person(c, world, actor)
+        row = c.execute("""SELECT * FROM resource_stacks WHERE stack_id=? AND world_id=?""",
+                        (stack_id, world.world_id)).fetchone()
+        if row is None:
+            raise LivelihoodEconomicError("Personally held food does not exist.")
+        stack = ResourceStack.model_validate_json(row["stack_json"])
+        if (stack.stack_id != row["stack_id"] or stack.world_id != row["world_id"]
+                or stack.owner_character_id != row["owner_character_id"]
+                or stack.location_id != row["location_id"]
+                or stack.resource_type != row["resource_type"]
+                or stack.is_carried != bool(row["is_carried"])
+                or stack.quantity != row["quantity"]
+                or stack.owner_character_id != actor.character_id
+                or stack.location_id != actor.body.location_id
+                or not stack.is_carried or stack.resource_type != "flour"
+                or stack.unit != "units" or stack.quantity < 1):
+            raise LivelihoodEconomicError("Personal flour ownership or SQL/JSON differs.")
+        matches = []
+        for r in c.execute("""SELECT * FROM enterprise_purchases
+            WHERE world_id=?""", (world.world_id,)):
+            p = EnterprisePurchase.model_validate_json(r["purchase_json"])
+            if p.received_stack_id != stack_id:
+                continue
+            if (p.purchase_id != r["purchase_id"] or p.world_id != r["world_id"]
+                    or p.offer_id != r["offer_id"]
+                    or p.idempotency_key != r["idempotency_key"]
+                    or p.buyer_character_id != actor.character_id
+                    or p.buyer_organization_id is not None
+                    or p.quantity < 1):
+                raise LivelihoodEconomicError("Forged food purchase SQL/JSON title.")
+            self._verify_purchase(c, world.world_id, actor.character_id, p)
+            matches.append(p)
+        if len(matches) != 1:
+            raise LivelihoodEconomicError("Personal flour lacks unique paid origin.")
+        return stack, matches[0]
+
+    @staticmethod
+    def _unencumbered_food(c, world_id: str, stack_id: str,
+                           stack_quantity: int) -> int:
+        """Include legacy production/sale promises and existing B claims."""
+        from app.simulation.economy import EconomicEngine
+        reserved = EconomicEngine._reserved_by_production(c, stack_id)
+        if c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+            AND name='resource_offers'""").fetchone():
+            from app.domain.inventory import ResourceOffer
+            active = c.execute("""SELECT offer_json FROM resource_offers
+                WHERE stack_id=? AND status='active'""", (stack_id,)).fetchall()
+            reserved += sum(ResourceOffer.model_validate_json(r["offer_json"]).quantity
+                            for r in active)
+        if c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+            AND name='economic_action_materials_v1'""").fetchone():
+            reserved += c.execute("""SELECT COALESCE(SUM(quantity),0)
+                FROM economic_action_materials_v1
+                WHERE world_id=? AND kind='personal' AND stack_id=? AND state='active'""",
+                (world_id, stack_id)).fetchone()[0]
+        reserved += c.execute("""SELECT COUNT(*) FROM economy_b_eat_claims_v1
+            WHERE world_id=? AND stack_id=? AND state='active'""",
+            (world_id, stack_id)).fetchone()[0]
+        return stack_quantity - int(reserved)
+
+    def authorize_eat_start(
+        self, c: sqlite3.Connection, world: WorldState, actor: CharacterState,
+        *, action_id: str, fingerprint: str, stack_id: str,
+        duration_seconds: int,
+    ) -> OwnedFoodClaimV1:
+        """Before active action insert, hold an actual paid portion for Biology.
+
+        Core invokes Biology.authorize_owned_food on these owner-certified
+        records inside this SAME transaction and persists Biology's reservation.
+        """
+        _writer(c)
+        if (not action_id or not fingerprint or len(fingerprint)>200 or
+                type(duration_seconds) is not int or not 1<=duration_seconds<=86400
+                or not stack_id):
+            raise LivelihoodEconomicError("Unsigned/untimed food request.")
+        stack, purchase = self._paid_food_source(c, world, actor, stack_id)
+        # This is the signed Biology #210 model input, not an adjustable
+        # Economy parameter. Core/Biology verify it again when creating the
+        # physical reservation.
+        duration = world.properties.get("paid_food_duration_seconds", 1800)
+        if (type(duration) is not int or duration!=duration_seconds):
+            raise LivelihoodEconomicError("Food duration is not owner-defined.")
+        if self._unencumbered_food(c, world.world_id, stack_id, stack.quantity) < 1:
+            raise LivelihoodEconomicError("Paid portion is already reserved.")
+        if c.execute("""SELECT 1 FROM economy_b_eat_claims_v1
+            WHERE world_id=? AND actor_id=? AND state='active'""",
+            (world.world_id, actor.character_id)).fetchone():
+            raise LivelihoodEconomicError("Resident already holds another food portion.")
+        c.execute("""INSERT INTO economy_b_eat_claims_v1 VALUES(?,?,?,?,?,?,?,?,'active')""",
+                  (world.world_id, action_id, actor.character_id, stack_id,
+                   purchase.purchase_id, fingerprint, world.simulation_time.isoformat(),
+                   (world.simulation_time+timedelta(seconds=duration)).isoformat()))
+        return OwnedFoodClaimV1(stack,purchase,duration)
+
+    @staticmethod
+    def cancel_eat(c: sqlite3.Connection, world: WorldState, *,
+                   action_id: str, fingerprint: str) -> None:
+        _writer(c)
+        row = c.execute("""SELECT * FROM economy_b_eat_claims_v1
+            WHERE world_id=? AND action_id=?""", (world.world_id,action_id)).fetchone()
+        if (row is None or row["state"]!="active" or row["fingerprint"]!=fingerprint):
+            raise LivelihoodEconomicError("No matching active food hold to cancel.")
+        c.execute("""UPDATE economy_b_eat_claims_v1 SET state='cancelled'
+            WHERE action_id=? AND world_id=? AND state='active'""",
+            (action_id,world.world_id))
+
     def debit_eaten_food(
         self, c: sqlite3.Connection, world: WorldState, actor: CharacterState,
         *, action_id: str, stack_id: str,
     ) -> EatenStockDebitV1:
-        """Debit one *paid personally held* portion; Biology applies hunger relief.
+        """Consume an actually held paid portion. Biology owns its body effect.
 
-        If Biology fails later in the same Core transaction, both stock and
-        receipt revert. Purchased-only portions are NOT counted as eaten.
+        Biology #210's TrustedOwnedFoodDebitV1.model_validate(result.__dict__)
+        accepts the precise fields below. Core must use its *persisted* Biology
+        reservation, never a provider-constructed physical record.
         """
-        _action(c, world, actor.character_id, action_id, "eat")
+        action = _action(c, world, actor.character_id, action_id, "eat")
         _signed_person(c, world, actor)
         previous = c.execute("""SELECT * FROM economy_b_eat_debits_v1
             WHERE world_id=? AND action_id=?""",
@@ -458,65 +618,50 @@ class EconomyBLivelihoodOwnerV1:
         if previous is not None:
             if previous["actor_id"] != actor.character_id or previous["stack_id"] != stack_id:
                 raise LivelihoodEconomicError("Eaten receipt replay changed ownership.")
-            return EatenStockDebitV1(**json.loads(previous["receipt_json"]))
-        row = c.execute("SELECT * FROM resource_stacks WHERE stack_id=?",
-                        (stack_id,)).fetchone()
-        if row is None or row["world_id"] != world.world_id:
-            raise LivelihoodEconomicError("No personally owned local portion.")
-        stack = ResourceStack.model_validate_json(row["stack_json"])
-        if (stack.stack_id != row["stack_id"] or stack.world_id != row["world_id"]
-                or stack.owner_character_id != row["owner_character_id"]
-                or stack.location_id != row["location_id"]
-                or bool(stack.is_carried) != bool(row["is_carried"])
-                or stack.resource_type != row["resource_type"]
-                or stack.quantity != row["quantity"]
-                or stack.owner_character_id != actor.character_id
-                or stack.location_id != actor.body.location_id
-                or not stack.is_carried or stack.resource_type != "flour"
-                or stack.unit != "units" or stack.quantity < 1):
-            raise LivelihoodEconomicError("Food is unowned, remote or not a usable portion.")
-        purchases = c.execute("""SELECT purchase_json FROM enterprise_purchases
-            WHERE world_id=?""", (world.world_id,)).fetchall()
-        proofs = [p for r in purchases
-                  if (p := EnterprisePurchase.model_validate_json(
-                      r["purchase_json"])).received_stack_id == stack_id
-                  and p.buyer_character_id == actor.character_id
-                  and p.buyer_organization_id is None]
-        if len(proofs) != 1:
-            raise LivelihoodEconomicError("Personally held food lacks unique paid provenance.")
-        self._verify_purchase(c, world.world_id, actor.character_id, proofs[0])
-        # A food action cannot consume an item already promised to another use.
-        if c.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
-            AND name='economic_action_materials_v1'""").fetchone():
-            held = c.execute("""SELECT COALESCE(SUM(quantity),0) AS n
-                FROM economic_action_materials_v1
-                WHERE world_id=? AND kind='personal' AND stack_id=? AND state='active'""",
-                (world.world_id, stack_id)).fetchone()["n"]
-            if held > stack.quantity - 1:
-                raise LivelihoodEconomicError("Portion is claimed by another action.")
-        from app.simulation.economy import EconomicEngine
-        if EconomicEngine._reserved_by_production(c, stack_id):
-            raise LivelihoodEconomicError("Portion is reserved for production.")
-        if c.execute("""SELECT 1 FROM sqlite_master
-            WHERE type='table' AND name='resource_offers'""").fetchone():
-            from app.domain.inventory import ResourceOffer
-            active = c.execute("""SELECT offer_json FROM resource_offers
-                WHERE stack_id=? AND status='active'""", (stack_id,)).fetchall()
-            if sum(ResourceOffer.model_validate_json(r["offer_json"]).quantity
-                   for r in active) > stack.quantity - 1:
-                raise LivelihoodEconomicError("Portion is already offered for sale.")
-        if stack.quantity == 1:
+            old = json.loads(previous["receipt_json"])
+            old["completed_at"] = datetime.fromisoformat(old["completed_at"])
+            return EatenStockDebitV1(**old)
+        claim = c.execute("""SELECT * FROM economy_b_eat_claims_v1
+            WHERE action_id=? AND world_id=?""", (action_id,world.world_id)).fetchone()
+        if (claim is None or claim["actor_id"]!=actor.character_id
+                or claim["stack_id"]!=stack_id or claim["state"]!="active"
+                or claim["fingerprint"]!=action["fingerprint"]
+                or claim["started_at"]!=action["started_at"]
+                or claim["ends_at"]!=action["ends_at"]):
+            raise LivelihoodEconomicError("No matching signed eat reservation.")
+        stack, purchase = self._paid_food_source(c, world, actor, stack_id)
+        if claim["purchase_id"]!=purchase.purchase_id:
+            raise LivelihoodEconomicError("Food purchase changed during active eat.")
+        # Exclude the actor's own hold but honor all other source claims.
+        if self._unencumbered_food(c, world.world_id, stack_id, stack.quantity) < 0:
+            raise LivelihoodEconomicError("Other material promises exceed actual food.")
+        before = stack.quantity
+        after = before - 1
+        # Removing the current hold *inside this transaction* permits only
+        # this authorized stock movement. Rollback restores both together.
+        updated = c.execute("""UPDATE economy_b_eat_claims_v1
+            SET state='consumed' WHERE action_id=? AND state='active'""",(action_id,))
+        if updated.rowcount!=1:
+            raise LivelihoodEconomicError("Food debit already consumed by another writer.")
+        if after == 0:
             c.execute("DELETE FROM resource_stacks WHERE stack_id=? AND world_id=?",
                       (stack_id, world.world_id))
         else:
             new = stack.model_copy(update={
-                "quantity": stack.quantity - 1, "updated_at": world.simulation_time})
+                "quantity": after, "updated_at": world.simulation_time})
             c.execute("""UPDATE resource_stacks SET quantity=?,stack_json=?
                 WHERE stack_id=? AND world_id=?""",
-                (new.quantity, new.model_dump_json(), stack_id, world.world_id))
+                (after, new.model_dump_json(), stack_id, world.world_id))
         result = EatenStockDebitV1(
-            "economy:b-eaten:" + action_id, proofs[0].purchase_id, stack_id, 1)
+            world_id=world.world_id, action_id=action_id,
+            actor_id=actor.character_id,location_id=actor.body.location_id,
+            stack_id=stack_id,purchase_id=purchase.purchase_id,
+            purchase_transaction_id=purchase.transaction_id,
+            debit_receipt_id="economy:b-eaten:" + action_id,
+            resource_type=stack.resource_type,unit=stack.unit,
+            consumed_units=1,quantity_before_units=before,quantity_after_units=after,
+            completed_at=world.simulation_time)
         c.execute("INSERT INTO economy_b_eat_debits_v1 VALUES(?,?,?,?,?)",
                   (world.world_id, action_id, actor.character_id, stack_id,
-                   _json(result.__dict__)))
+                   _json({**result.__dict__, "completed_at":result.completed_at.isoformat()})))
         return result
