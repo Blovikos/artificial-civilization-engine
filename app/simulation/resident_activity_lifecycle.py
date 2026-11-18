@@ -24,8 +24,8 @@ RESOURCE_PROPERTY = "core_activity_resource_contract_v1"
 KINDS = frozenset(("sleep", "eat", "drink", "work", "harvest", "travel"))
 # Until the domain owners sign and implement their adapters, real time and
 # completion are deliberately disabled. Tests use explicit fixture mode.
-APPROVED_PHYSICAL_CONTRACTS: frozenset[str] = frozenset()
-APPROVED_COMPLETION_CONTRACTS: frozenset[str] = frozenset()
+APPROVED_PHYSICAL_CONTRACTS: frozenset[str] = frozenset(('biology.physical_time.v1',))
+APPROVED_COMPLETION_CONTRACTS: frozenset[str] = frozenset(('biology.activity_completion.v1',))
 
 
 class ActivityBlocked(ValueError):
@@ -235,6 +235,13 @@ class ResidentActivityLifecycleV1:
                           (world.world_id,))
             elif existing["version"] != 1:
                 raise ActivityBlocked("Unknown persisted lifecycle schema version.")
+            if not self.fixture_mode:
+                if (self.physical.contract_version not in APPROVED_PHYSICAL_CONTRACTS
+                        or self.completion is None
+                        or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS):
+                    raise ActivityBlocked("Unapproved production lifecycle adapter.")
+                self.physical.install_carries(c, world, fresh=existing is None)
+                self.completion.install_schema(c, world)
 
     def _cas(self, c: sqlite3.Connection, world: WorldState,
              people: list[CharacterState]) -> dict[str, CharacterState]:
@@ -258,6 +265,8 @@ class ResidentActivityLifecycleV1:
         expected = {p.character_id: p.model_dump_json() for p in people}
         if {p["character_id"]: p["state_json"] for p in persisted} != expected:
             raise ActivityBlocked("Stale, foreign or incomplete 12-body population.")
+        if not self.fixture_mode:
+            self.physical.validate_carries(c, world, people)
         return {p.character_id: p for p in people}
 
     @staticmethod
@@ -280,6 +289,12 @@ class ResidentActivityLifecycleV1:
                 or len({x.resource_key for x in req.claims}) != len(req.claims)
                 or req.world_id != world.world_id):
             raise ActivityBlocked("Malformed typed activity proposal.")
+        if not self.fixture_mode and (
+            req.kind not in ("sleep", "drink")
+            or self.completion is None
+            or self.completion.contract_version not in APPROVED_COMPLETION_CONTRACTS
+        ):
+            raise ActivityBlocked("Work, wages and unsupported actions remain blocked.")
         identity = _fingerprint({
             **asdict(req), "started_at": req.started_at.isoformat(),
             "claims": [asdict(x) for x in sorted(req.claims, key=lambda c: c.resource_key)],
@@ -310,8 +325,15 @@ class ResidentActivityLifecycleV1:
                 (req.world_id, req.actor_id)).fetchone():
                 raise ActivityBlocked("Actor is occupied until terminal settlement.")
             actor = residents[req.actor_id]
-            self.resources.authorize(c, world, actor, req.kind, req.claims)
+            reservation = None
+            if not self.fixture_mode:
+                reservation = self.completion.authorize_start(c, world, actor, req)
+            if req.kind != "drink" or self.fixture_mode:
+                self.resources.authorize(c, world, actor, req.kind, req.claims)
             for claim in req.claims:
+                if req.kind == "drink" and not self.fixture_mode:
+                    # Biology validates actual source stock and all active holds.
+                    continue
                 capacity = self.resources.capacity(c, world, actor, claim.resource_key)
                 if type(capacity) is not int or capacity < 0:
                     raise ActivityBlocked("Resource capacity is not authoritative.")
@@ -342,6 +364,8 @@ class ResidentActivityLifecycleV1:
             for claim in req.claims:
                 c.execute("INSERT INTO core_activity_claims_v1 VALUES(?,?,?,?)",
                           (req.action_id,req.world_id,claim.resource_key,claim.units))
+            if not self.fixture_mode:
+                self.completion.persist_start(c, world, reservation)
             self._fault("after_start_sql")
         return receipt
 
