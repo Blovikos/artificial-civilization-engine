@@ -6,6 +6,7 @@ boundary contract. They do not claim that the current Core admits B buy/eat.
 from datetime import timedelta
 
 import pytest
+import sqlite3
 
 from app.simulation.b_livelihood_economy_v1 import (
     BUYER_ORDER_PROPERTY, EconomyBLivelihoodOwnerV1,
@@ -209,3 +210,64 @@ def test_unaffordable_or_nonlisted_food_cannot_create_a_receipt(tmp_path):
             owner.complete_purchase(
                 c, world, people[1], action_id="b-no-cash", offer_id="not-an-offer")
         assert c.execute("SELECT COUNT(*) FROM economy_b_purchase_receipts_v1").fetchone()[0] == 0
+
+
+
+def test_active_food_hold_blocks_legacy_debit_and_cancel_releases_only_hold(tmp_path):
+    data, flour, offer, owner = _paid_opening_flour(tmp_path)
+    store, world, people = data[:3]
+    actor = people[1]
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _active_fixture_row(c, world, actor, "b-before-food-hold", "buy")
+        purchase = owner.complete_purchase(
+            c, world, actor, action_id="b-before-food-hold", offer_id=offer.offer_id)
+        start_world = world.model_copy(deep=True)
+        start_world.simulation_time -= timedelta(seconds=1)
+        start_world.properties["paid_food_duration_seconds"] = 1
+        held = owner.authorize_eat_start(
+            c, start_world, actor, action_id="b-hold-only",
+            fingerprint="the-exact-core-start-fingerprint",
+            stack_id=purchase.received_stack_id, duration_seconds=1)
+        assert held.stack.quantity == 1 and held.purchase.purchase_id == purchase.purchase_id
+        with pytest.raises(sqlite3.IntegrityError, match="reserved B food"):
+            c.execute("DELETE FROM resource_stacks WHERE stack_id=?",
+                      (purchase.received_stack_id,))
+        with pytest.raises(LivelihoodEconomicError, match="already reserved"):
+            owner.authorize_eat_start(
+                c, start_world, actor, action_id="b-second-eater",
+                fingerprint="second-fingerprint",
+                stack_id=purchase.received_stack_id, duration_seconds=1)
+        owner.cancel_eat(c, start_world, action_id="b-hold-only",
+                         fingerprint="the-exact-core-start-fingerprint")
+        assert c.execute("""SELECT state FROM economy_b_eat_claims_v1
+            WHERE action_id='b-hold-only'""").fetchone()["state"] == "cancelled"
+        assert c.execute("""SELECT quantity FROM resource_stacks
+            WHERE stack_id=?""",(purchase.received_stack_id,)).fetchone()["quantity"] == 1
+        with pytest.raises(LivelihoodEconomicError):
+            owner.cancel_eat(c, start_world, action_id="b-hold-only",
+                             fingerprint="the-exact-core-start-fingerprint")
+
+
+def test_forged_paid_purchase_sql_identity_blocks_eat_before_stock_debit(tmp_path):
+    data, flour, offer, owner = _paid_opening_flour(tmp_path)
+    store, world, people = data[:3]
+    actor = people[1]
+    with store._connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        _active_fixture_row(c, world, actor, "b-owner-purchase", "buy")
+        real = owner.complete_purchase(
+            c, world, actor, action_id="b-owner-purchase", offer_id=offer.offer_id)
+        # SQL/JSON registry tampering is NOT a paid provenance receipt.
+        c.execute("""UPDATE enterprise_purchases SET offer_id='forged-offer'
+            WHERE purchase_id=?""",(real.purchase_id,))
+        before = c.execute("SELECT quantity FROM resource_stacks WHERE stack_id=?",
+                           (real.received_stack_id,)).fetchone()["quantity"]
+        with pytest.raises(LivelihoodEconomicError, match="SQL/JSON"):
+            owner.authorize_eat_start(
+                c, world, actor, action_id="b-forged-food",
+                fingerprint="malicious-payload", stack_id=real.received_stack_id,
+                duration_seconds=1800)
+        assert c.execute("SELECT quantity FROM resource_stacks WHERE stack_id=?",
+                         (real.received_stack_id,)).fetchone()["quantity"] == before
+        assert c.execute("SELECT COUNT(*) FROM economy_b_eat_debits_v1").fetchone()[0] == 0
