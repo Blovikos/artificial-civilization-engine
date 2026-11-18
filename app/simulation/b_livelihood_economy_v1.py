@@ -233,6 +233,24 @@ class EconomyBLivelihoodOwnerV1:
                 or agreement.employment_contract_id != contract_id
                 or agreement.fee_minor <= 0):
             raise LivelihoodEconomicError("Unfunded or physically mismatched harvest.")
+        # B start claims share the actual finite source. Two pending actions
+        # cannot reserve the same source quantity, even with different actors.
+        # Legacy/other-authority extraction must still be rechecked at settle.
+        active = c.execute("""SELECT request_json FROM economy_b_harvest_bindings_v1
+            WHERE world_id=? AND state='active'""",
+            (world.world_id,)).fetchall()
+        held = 0
+        for binding in active:
+            earlier = TimedHarvestRequest.model_validate_json(binding["request_json"])
+            if earlier.source_id == request.source_id:
+                held += earlier.quantity
+                if (earlier.organization_id == request.organization_id
+                        and earlier.local_day == request.local_day):
+                    raise LivelihoodEconomicError("This organization has pending source extraction.")
+        from app.simulation.renewable_resources import RenewableResourceEngine
+        source = RenewableResourceEngine._source(c, request.source_id)
+        if held + request.quantity > source.available_quantity:
+            raise LivelihoodEconomicError("Finite shared harvest stock already reserved.")
         reservation = reserve_paid_action_in_transaction(
             c, world_id=world.world_id, action_id=action_id,
             fingerprint=fingerprint, contract_id=contract_id,
@@ -410,8 +428,9 @@ class EconomyBLivelihoodOwnerV1:
                 or debit.owner_id != actor_id or debit.account_type.value != "character"
                 or credit.owner_id != org.organization_id
                 or credit.account_id != org.treasury_account_id
-                or tx.currency != offer.currency
-                or purchase.amount_minor != offer.unit_price_minor):
+                or tx.currency != offer.currency):
+            # The listing may be legitimately repriced AFTER a paid purchase;
+            # the immutable transaction amount is the historic price.
             raise LivelihoodEconomicError("Food must have a genuine paid personal transfer.")
         postings = c.execute("""SELECT account_id,amount_minor FROM economic_ledger_entries
             WHERE transaction_id=? AND world_id=?""",
