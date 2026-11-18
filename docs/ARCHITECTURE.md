@@ -473,7 +473,8 @@ claims, one SQLite writer, exact all-12 world/body CAS, deterministic boundary
 receipts, cancellation, restart/replay and daily midnight evidence. It is not a
 new scheduler: legacy `WorldSimulationScheduler` and serial `commit_step`
 remain unchanged. Product activation is deliberately blocked pending
-partition-stable Biology #181 and Economist same-time payroll/loan priority,
-reservations and atomic owner receipts; no real sleep or work completion is
-claimed. See [Core lifecycle v1](specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md)
+partition-stable Biology #181 integration and Economist-funded reservations
+and atomic owner receipts. Economist has ACKed completion-before-due
+precedence for B; actual payroll/loan settlement remains blocked. No real
+sleep or work completion is claimed. See [Core lifecycle v1](specifications/CORE_RESIDENT_ACTIVITY_LIFECYCLE_V1.md)
 and proposed [ADR #174](https://github.com/Blovikos/artificial-civilization-engine/pull/174).
