@@ -409,7 +409,7 @@ def test_post_install_signed_physics_rejects_unauthorized_transitions(tmp_path):
     store, world, people, core = integration(tmp_path)
     old_world = store.load_world(world.world_id)
     old_people = bodies(store, people)
-    with pytest.raises(ActivityBlocked, match="Unsupported paid or physical"):
+    with pytest.raises(ActivityBlocked, match="Paid work requires signed Economic completion"):
         core.start(ActivityStartV1(
             world.world_id, "forged-work", people[0].character_id, "work",
             world.simulation_time, 100), world, people)
