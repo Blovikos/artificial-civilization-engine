@@ -439,3 +439,7 @@ single existing transaction; restart never reuses an in-memory authority
 claim. Legacy worlds retain their original independent production API.
 This is an in-process enforcement boundary, not authorization to run
 Research v3 or a substitute for verified prospective dispatch.
+
+### Opt-in v3 economic appointment adapter (#151; stacked PR #152)
+
+The persisted six-firm dispatcher enters `app/experiments/v3_economic_slots.py` for one economic decision per `step()` (harvest, prework shop/list/eat, worker production, postwork shop/list/eat). Immutable per-world slot order and actor decisions are receipts, not authoritative balances; only existing harvest, production, enterprise, payroll, and action gateway services mutate money/material/clock. Time-bearing paths share `StudyTime`/`TransactionalWorldTimeHooks` in the same Core writer. Intent is persisted before an offer/reservation/purchase/action; restart must recover the original domain receipt using the same key. A worker's service consent is recorded separately **after** the manager's real offer. See [v3 appointment contract](specifications/V3_RESTARTABLE_ECONOMIC_APPOINTMENTS_V1.md). This is not a full population scheduler or a certified research run.
