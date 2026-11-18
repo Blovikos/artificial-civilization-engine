@@ -537,3 +537,45 @@ def test_issue144_due_at_head_fault_and_stale_cas_are_atomic(tmp_path, monkeypat
     monkeypatch.setattr(hooks.shipments, "advance_world", original)
     assert runner.run_due_events(f.world, f.residents) is not None
     assert len(_shipment_events(f, shipment)) == 1
+
+
+def test_v3_rejects_second_production_advance_without_new_world_time(tmp_path):
+    """#147 RED: a fresh legacy key cannot consume the same committed 900s twice."""
+    from app.domain.production import ProductionRecipe, ResourceRequirement, ProductionStatus
+    from app.simulation.economy import EconomicEngine
+    from app.simulation.production import ProductionEngine, ProductionError
+
+    f = _six_firms(tmp_path / "double-production", regeneration=0)
+    shipment, _ = _make_real_900s_shipment(f)
+    actor = f.residents[0]
+    economy = EconomicEngine(f.store)
+    economy.issue_resource(
+        f.world.world_id, actor.body.location_id,
+        "test-grain", "Test grain", 10, "kg",
+        "explicit regression fixture stock", owner_character_id=actor.character_id,
+    )
+    prod = ProductionEngine(f.store)
+    order = prod.start(
+        f.world.world_id, actor.character_id,
+        ProductionRecipe(
+            recipe_id="regression-mill", name="Test mill",
+            inputs=[ResourceRequirement(resource_type="test-grain", quantity=10, unit="kg")],
+            output_resource_type="test-flour", output_name="Test flour",
+            output_quantity=8, output_unit="kg", duration_seconds=1800,
+        ),
+        "start-regression",
+    )
+    start = f.world.simulation_time
+    assert _action_engine(f).step(
+        f.world, actor, _exercise(f, "exact-900-with-production", 900),
+        world_characters=f.residents,
+    ).result.accepted
+    assert f.world.simulation_time == shipment.arrives_at == start + timedelta(seconds=900)
+    assert prod.get_order(order.order_id).elapsed_seconds == 900
+    assert prod.get_order(order.order_id).status == ProductionStatus.ACTIVE
+
+    with pytest.raises(ProductionError, match="authoritative|trusted|Core|interval"):
+        prod.advance_world(
+            f.world.world_id, 900, f.world.simulation_time, "legacy-second-advance",
+        )
+    assert prod.get_order(order.order_id).elapsed_seconds == 900
