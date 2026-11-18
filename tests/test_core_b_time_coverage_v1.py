@@ -137,10 +137,12 @@ def test_corrupted_receipts_or_body_or_day_cannot_certify(tmp_path, attack):
             c.execute("DELETE FROM core_activity_boundaries_v1 WHERE rowid=("
                       "SELECT MIN(rowid) FROM core_activity_boundaries_v1)")
         else:
-            c.execute("CREATE TABLE IF NOT EXISTS core_v3_day_evidence_enrollment_v1("
-                      "world_id TEXT PRIMARY KEY)")
-            c.execute("INSERT INTO core_v3_day_evidence_enrollment_v1 VALUES(?)",
-                      (world.world_id,))
+            original = c.execute("SELECT state_json FROM world_snapshots "
+                                 "WHERE world_id=?", (world.world_id,)).fetchone()[0]
+            forged = json.loads(original)
+            forged["properties"]["research_v3_core_idle_v1"] = 1
+            c.execute("UPDATE world_snapshots SET state_json=? WHERE world_id=?",
+                      (json.dumps(forged), world.world_id))
     with pytest.raises(BTimeCoverageBlocked):
         certify_b_physical_time_v1(store, world.world_id)
 
