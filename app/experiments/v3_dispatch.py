@@ -69,7 +69,8 @@ class StudyTime(SixFirmTransactionalWorldTime):
         # decision inside the Core writer and never accepts an external vote.
         super().__init__(store, world_id, quiet_authorized=self._before_opening)
 
-    def _before_opening(self):
+    @staticmethod
+    def _before_opening():
         return False  # No independent caller can attest this dispatcher's quiet.
 
     def require_quiet(self, connection, world):

@@ -431,6 +431,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         PairedMarketOrder({job.organization_id: job.manager_id for job in jobs})
         if timed_harvest_fee_minor is not None else None
     )
+    if transactional_world_time_setup:
+        from app.experiments.v3_dispatch import CALENDAR_VERSION, WINDOWS
+        pre_offer_scenario_policy["appointment_calendar"] = {
+            "version": CALENDAR_VERSION, "daily_utc_windows": list(WINDOWS),
+            "care_order": "ascending public resident slot",
+        }
     if paired_offer_order is not None:
         pre_offer_scenario_policy["paired_market_public_order"] = (
             paired_offer_order.public_policy()
