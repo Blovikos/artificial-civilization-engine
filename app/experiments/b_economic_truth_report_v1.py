@@ -344,7 +344,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
         harvest = RenewableHarvest.model_validate_json(hr["harvest_json"])
         _need(harvest.world_id == world_id
               and harvest.harvest_id == d["harvest_id"]
-              and harvest.resulting_stack_id == d["resulting_stack_id"]
+              and harvest.resulting_stack_id == d["stock_id"]
               and harvest.source_id == hr["source_id"]
               and harvest.organization_id == hr["organization_id"]
               and harvest.occurred_at == at,
@@ -353,7 +353,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
         _need(pr.get("action_id") == aid and pr.get("harvest_id") == harvest.harvest_id
               and pr.get("transaction_id") == pay["transaction_id"]
               == d.get("wage_transaction_id")
-              and pay["amount_minor"] == d.get("wage_minor") == pr.get("amount_minor")
+              and pay["amount_minor"] == d.get("amount_minor") == pr.get("amount_minor")
               and pr.get("worker_id") == act["actor_id"],
               "Harvest payroll not linked to worker and source")
         _paid_transfer(txs, accounts, pay["transaction_id"], world_id,
