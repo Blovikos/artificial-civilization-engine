@@ -1198,6 +1198,28 @@ class SimulationEngine:
                 memories=[],
             )
 
+        # Every opted-in v3 action, not just harvest, must carry complete
+        # pre-step population/world snapshots for one authoritative CAS.
+        # Outside this opt-in fixture keep historical action semantics.
+        v3_preconditions = None
+        if world.properties.get("research_v3_core_idle_v1") is True:
+            if world_characters is None:
+                raise ValueError("V3 time-bearing actions require the full world population.")
+            expected_ids = {f"resident-{i:03d}" for i in range(12)}
+            population = {p.character_id: p for p in world_characters}
+            if (len(world_characters) != 12 or set(population) != expected_ids
+                    or character.character_id not in population
+                    or character.world_id != world.world_id
+                    or any(p.world_id != world.world_id for p in world_characters)
+                    or population[character.character_id].model_dump_json()
+                       != character.model_dump_json()):
+                raise ValueError("V3 action population does not match the full world.")
+            v3_preconditions = TimedHarvestPreconditions(
+                expected_world_json=world.model_dump_json(),
+                expected_characters={
+                    cid: p.model_dump_json() for cid, p in population.items()
+                },
+            )
         harvest_preconditions = None
         if selected_proposal.action_type == "harvest_renewable":
             # All NEW attempts, including malformed/missing-authority denials,
@@ -1588,6 +1610,8 @@ class SimulationEngine:
         # Preserve the pre-v1 commit_step calling shape for every legacy action
         # and for custom test stores that implement the historical signature.
         harvest_commit_kwargs = {}
+        if v3_preconditions is not None:
+            harvest_commit_kwargs["v3_preconditions"] = v3_preconditions
         if selected_proposal.action_type == "harvest_renewable":
             harvest_commit_kwargs["harvest_request_identity"] = attempt_identity(
                 selected_proposal
