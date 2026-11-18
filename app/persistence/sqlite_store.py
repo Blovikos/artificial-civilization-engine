@@ -332,6 +332,18 @@ class SQLiteStore:
             ).fetchone() is not None:
                 raise ValueError("RC3 enrolled world requires an atomic Core writer.")
 
+    @staticmethod
+    def _reject_direct_character_write(
+        connection: sqlite3.Connection, character: CharacterState,
+    ) -> None:
+        SQLiteStore._reject_direct_snapshot_write(connection, character.world_id)
+        original = connection.execute(
+            "SELECT world_id FROM character_snapshots WHERE character_id=?",
+            (character.character_id,),
+        ).fetchone()
+        if original is not None:
+            SQLiteStore._reject_direct_snapshot_write(connection, original["world_id"])
+
     def save_world(self, world: WorldState) -> None:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -370,13 +382,7 @@ class SQLiteStore:
     def save_character(self, character: CharacterState) -> None:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            self._reject_direct_snapshot_write(connection, character.world_id)
-            original = connection.execute(
-                "SELECT world_id FROM character_snapshots WHERE character_id=?",
-                (character.character_id,),
-            ).fetchone()
-            if original is not None:
-                self._reject_direct_snapshot_write(connection, original["world_id"])
+            self._reject_direct_character_write(connection, character)
             self._upsert_character(connection, character)
 
     @staticmethod
@@ -1013,6 +1019,9 @@ class SQLiteStore:
         if event.world_id != message.world_id or event.correlation_id != message.message_id:
             raise ValueError("Interaction event must refer to the delivered message.")
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_character_write(connection, sender)
+            self._reject_direct_character_write(connection, recipient)
             connection.execute(
                 "INSERT INTO social_messages(message_id, world_id, sender_character_id, recipient_character_id, sent_at, message_json, conversation_id, turn_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (message.message_id, message.world_id, message.sender_character_id,
@@ -1083,6 +1092,8 @@ class SQLiteStore:
             if event.world_id != character.world_id or event.actor_character_id != character.character_id:
                 raise ValueError("Social motivation event provenance does not match character.")
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_character_write(connection, character)
             self._upsert_character(connection, character)
             for memory in memories:
                 self._insert_memory(connection, memory)
@@ -1204,6 +1215,10 @@ class SQLiteStore:
         ):
             raise ValueError("Both ownership request participants must be included.")
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_snapshot_write(connection, world.world_id)
+            for participant in characters:
+                self._reject_direct_character_write(connection, participant)
             connection.execute(
                 "INSERT INTO ownership_requests(request_id, world_id, status, created_at, request_json) VALUES (?, ?, ?, ?, ?)",
                 (request.request_id, request.world_id, request.status.value,
@@ -1233,6 +1248,10 @@ class SQLiteStore:
         ):
             raise ValueError("Both ownership request participants must be included.")
         with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            self._reject_direct_snapshot_write(connection, world.world_id)
+            for participant in characters:
+                self._reject_direct_character_write(connection, participant)
             cursor = connection.execute(
                 "UPDATE ownership_requests SET status = ?, request_json = ? WHERE request_id = ? AND status = 'pending'",
                 (request.status.value, request.model_dump_json(), request.request_id),
