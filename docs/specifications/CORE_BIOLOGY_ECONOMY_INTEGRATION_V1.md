@@ -89,3 +89,10 @@ injection after payroll. All four focused/full Python 3.11/3.12 jobs on
 the exact final combined head are mandatory; a queued, draft-skipped,
 cancelled or failed job is not a pass. Independent QA #189, Lead #175
 and additional bounded offline adversarial review remain blocking.
+
+
+## E1 provenance import (Core #192; QA HOLD)
+
+Economist #188 signed owner delta `3d7d26249c5d8f95c74215515345b74c86e8af2f` → `ec296d3264c78e8c5eaa10566b6b9a2d09f85fc8` is imported without rewriting economic policy. Work-start reservation and settlement now revalidate registered SQL/JSON employment contract and originating job; material claims require on-site owner/source with immutable claim terms. At production completion, the existing Core `BiologyEconomyCompletionV1.complete` calls `settle_verified_manager_service_in_transaction` on its already-open `BEGIN IMMEDIATE` connection after real work/production attribution and before loan due. The owner writer requires matched real work and labor contribution plus a `wage_payment` transaction and two signed ledger entries; attribution alone never creates management entitlement. The independent unchanged E1 negative `tests/test_qa_189_manager_payroll_provenance.py` and C1 fixture takeover negative `tests/test_qa_189_production_fixture_boundary.py` accompany this integration. A positive manager fee remains payable only from genuinely unreserved treasury cash. This does not attest arbitrary administrator rewrites of all evidence.
+
+Historical sequential saved worlds remain opt-out; no schema reset, second writer, synthetic wages/materials/clock, or scientific RC3 cohort. Approval requires fresh four-job completed/success CI at the **new combined SHA** and independent QA #189. **HOLD / NO MERGE / NO-RUN**.

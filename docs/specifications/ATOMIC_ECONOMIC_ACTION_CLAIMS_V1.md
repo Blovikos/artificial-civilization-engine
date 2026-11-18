@@ -58,3 +58,31 @@ The reservation writer validates authority, not physical elapsed time, by itself
 At instant `u`, (1) physical/continuous `[t,u)` once; (2) previously accepted fully funded action completions, payroll/consumption and conditional management fees; (3) due shipment/freight/loan/renewal; (4) new opportunities. Treasury **100**, active wage reserve **100**, due loan **100**: paid wage **100**, free cash **0**, loan **DEFAULTED** with creditor **0**, remaining liability **100**, optional manager fee explicit `insufficient_unreserved_cash`. With 200 and two competing 100 wages, both may be admitted; with 100 only stable first.
 
 Owner tests cover replay/changed fingerprint, double reservation, material guard, cross-world IDs, free cash expenditure, SQL rollback, actual worker ledger and production, conditional manager receipt and 100/100/100 loan default. These are domain unit/integration checks, not Core all12/biology certification. Full-B activation remains blocked until Core PR #184, Biology #181 and QA signoff, final SHA CI 3.11/3.12 and bounded independent evidence. Scientific RC3 80-world cohort remains HOLD / NO-RUN.
+
+## QA #189 E1 closure — manager payroll evidence and material locality
+
+The manager writer no longer treats `production_payroll_attributions.paid_minor`
+as an authorization. Every contribution used for fee eligibility must match a
+real SQL+JSON `work_records` row, an originating contract/job (including
+worker, employer organization, wallet and location), a same-worker/same-time
+physical labor contribution, a `wage_payment` economic transaction with the
+correct idempotency key, and exactly two correctly signed ledger entries for
+the company treasury and worker wallet. A missing or inconsistent link makes
+the entire order's attributable paid wages unverified, yielding the immutable
+`paid=False, reason=unverified_paid_labor` result. No new fee obligation,
+treasury subsidy or after-commit transfer is introduced.
+
+At paid-action start and reserved payroll completion, employment SQL columns
+(world, job, employer, worker, status) must match its JSON and the job's
+original organization, payer, location, currency, wage and schedule.
+Organizational and personal material reservations are strictly local to the
+worker's contracted workplace, with personal location, carried flag and type
+also reconciled against SQL. Replays with different material quantities or
+stacks are rejected. No Core clock, Biology resource laws or historical
+research inputs are changed.
+
+This verifies SQL/ledger provenance under the trusted writer; it is **not**
+cryptographic attestation against a malicious principal with arbitrary
+permission to rewrite every economic source row and transaction. Existing
+legacy `VerifiedManagerServicePay.pay_completed_order` is not part of Core B
+and remains a separate integration boundary requiring review before use.

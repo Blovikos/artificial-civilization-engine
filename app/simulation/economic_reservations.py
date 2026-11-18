@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 import sqlite3
 
 from app.domain.economy import EconomicAccount, EconomicAccountType
-from app.domain.labor import EmploymentContract, EmploymentStatus
+from app.domain.labor import EmploymentContract, EmploymentStatus, JobPosting
 from app.domain.organization import OrganizationResourceStack
 from app.domain.inventory import ResourceStack
 
@@ -155,7 +155,8 @@ def available_cash_in_transaction(c: sqlite3.Connection, world_id: str,
 
 
 def _material_owner(c: sqlite3.Connection, world_id: str,
-                    claim: MaterialClaim, org_id: str | None, worker_id: str) -> int:
+                    claim: MaterialClaim, org_id: str | None, worker_id: str,
+                    workplace_id: str) -> int:
     if type(claim.quantity) is not int or claim.quantity < 1:
         raise ActionReservationError("Material quantity must be a positive integer.")
     if claim.kind == "organization":
@@ -169,6 +170,8 @@ def _material_owner(c: sqlite3.Connection, world_id: str,
                 row["stack_id"],row["world_id"],row["organization_id"],
                 row["location_id"],row["resource_type"],row["quantity"]):
             raise ActionReservationError("Stock SQL/JSON mismatch.")
+        if row["location_id"] != workplace_id:
+            raise ActionReservationError("Reserved organization stock is not at the contracted workplace.")
         # Existing production/offer/freight reservations are senior commitments.
         other = 0
         if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_production_reservations'").fetchone():
@@ -193,9 +196,14 @@ def _material_owner(c: sqlite3.Connection, world_id: str,
         if row is None or row["owner_character_id"] != worker_id:
             raise ActionReservationError("Unowned/foreign personal stock.")
         item = ResourceStack.model_validate_json(row["stack_json"])
-        if (item.stack_id,item.world_id,item.owner_character_id,item.quantity) != (
-                row["stack_id"],row["world_id"],row["owner_character_id"],row["quantity"]):
+        if (item.stack_id,item.world_id,item.owner_character_id,item.location_id,
+            item.is_carried,item.resource_type,item.quantity) != (
+                row["stack_id"],row["world_id"],row["owner_character_id"],
+                row["location_id"],bool(row["is_carried"]),row["resource_type"],
+                row["quantity"]):
             raise ActionReservationError("Personal stock SQL/JSON mismatch.")
+        if row["location_id"] != workplace_id:
+            raise ActionReservationError("Reserved personal stock is not at the contracted workplace.")
         from app.simulation.economy import EconomicEngine
         other = EconomicEngine._reserved_by_production(c,claim.stack_id)
         if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='resource_offers'").fetchone():
@@ -211,6 +219,47 @@ def _material_owner(c: sqlite3.Connection, world_id: str,
         WHERE world_id=? AND kind=? AND stack_id=? AND state='active'""",
         (world_id,claim.kind,claim.stack_id)).fetchone()["q"]
     return int(row["quantity"]) - int(other) - int(held)
+
+
+
+def _signed_employment_contract(c: sqlite3.Connection, contract_id: str,
+                                world_id: str) -> EmploymentContract:
+    """Reconcile persisted SQL registry, signed contract and originating job.
+
+    SQL columns must not silently override the actual worker, status or world.
+    The posting anchors the organization, workplace, wage and payer: none of
+    these identities is supplied by a resident or an attribution row.
+    """
+    row = c.execute("SELECT * FROM employment_contracts WHERE contract_id=?",
+                    (contract_id,)).fetchone()
+    if row is None or row["world_id"] != world_id:
+        raise ActionReservationError("No signed contract in this world.")
+    contract = EmploymentContract.model_validate_json(row["contract_json"])
+    if (contract.contract_id != row["contract_id"]
+        or contract.world_id != row["world_id"]
+        or contract.job_id != row["job_id"]
+        or contract.employer_character_id != row["employer_character_id"]
+        or contract.worker_character_id != row["worker_character_id"]
+        or contract.status.value != row["status"]):
+        raise ActionReservationError("Employment contract SQL/JSON registry mismatch.")
+    job_row = c.execute("SELECT * FROM job_postings WHERE job_id=?",
+                        (contract.job_id,)).fetchone()
+    if job_row is None:
+        raise ActionReservationError("Employment contract has no authoritative job.")
+    job = JobPosting.model_validate_json(job_row["job_json"])
+    if (job.job_id != job_row["job_id"] or job.world_id != job_row["world_id"]
+        or job.location_id != job_row["location_id"]
+        or job.status.value != job_row["status"]
+        or contract.world_id != job.world_id
+        or contract.employer_character_id != job.employer_character_id
+        or contract.employer_organization_id != job.employer_organization_id
+        or contract.employer_account_id != job.employer_account_id
+        or contract.location_id != job.location_id
+        or contract.currency != job.currency
+        or contract.hourly_wage_minor != job.hourly_wage_minor
+        or contract.work_schedule != job.work_schedule):
+        raise ActionReservationError("Employment job/contract provenance mismatch.")
+    return contract
 
 
 def _receipt(row) -> FundedActionReceipt:
@@ -246,11 +295,7 @@ def reserve_paid_action_in_transaction(
         raise ActionReservationError("Work start cannot supply harvest agreement.")
     row=c.execute("""SELECT * FROM economic_action_claims_v1
         WHERE world_id=? AND action_id=?""",(world_id,action_id)).fetchone()
-    contract_row=c.execute("""SELECT contract_json FROM employment_contracts
-        WHERE contract_id=? AND world_id=?""",(contract_id,world_id)).fetchone()
-    if contract_row is None:
-        raise ActionReservationError("No signed contract in this world.")
-    contract=EmploymentContract.model_validate_json(contract_row["contract_json"])
+    contract=_signed_employment_contract(c,contract_id,world_id)
     if (contract.status != EmploymentStatus.ACTIVE or
         contract.worker_character_id != worker_id or
         contract.contract_id != contract_id or contract.world_id != world_id or
@@ -264,6 +309,12 @@ def reserve_paid_action_in_transaction(
             or old.ends_at != starts_at+timedelta(seconds=duration_seconds)
             or old.kind != kind):
             raise ActionReservationError("Action ID replay has changed terms.")
+        committed = c.execute("""SELECT kind,stack_id,quantity
+            FROM economic_action_materials_v1 WHERE world_id=? AND action_id=?
+            ORDER BY kind,stack_id""",(world_id,action_id)).fetchall()
+        requested = sorted((m.kind,m.stack_id,m.quantity) for m in materials)
+        if [(m["kind"],m["stack_id"],m["quantity"]) for m in committed] != requested:
+            raise ActionReservationError("Action ID replay changed material terms.")
         return old
     char=c.execute("""SELECT state_json FROM character_snapshots
         WHERE world_id=? AND character_id=?""",(world_id,worker_id)).fetchone()
@@ -321,7 +372,7 @@ def reserve_paid_action_in_transaction(
         if (claim.kind,claim.stack_id) in seen:
             raise ActionReservationError("Duplicate material claim in one action.")
         seen.add((claim.kind,claim.stack_id))
-        if _material_owner(c,world_id,claim,org_id,worker_id)<claim.quantity:
+        if _material_owner(c,world_id,claim,org_id,worker_id,contract.location_id)<claim.quantity:
             raise ActionReservationError("Insufficient unreserved owned material.")
     try:
         c.execute("""INSERT INTO economic_action_claims_v1

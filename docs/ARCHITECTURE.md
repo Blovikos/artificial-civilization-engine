@@ -487,3 +487,13 @@ The opt-in `core_resident_activity_lifecycle_v1` can use `BiologyPhysicalTimeAda
 
 #### Experimental B Core/Biology/Economy transaction bridge (#178)
 The opt-in Core `ResidentActivityLifecycleV1` retains authority over one virtual clock, world/12-body CAS and one SQLite writer. `resident_activity_economy_v1.py` binds trusted Economist #188 wage escrow, actual production/payroll/manager receipt, and due-finance writer to partition-stable Biology #183 and Core #187. This is a reviewed *candidate*, not default-world behavior or merged B scheduler; see `docs/specifications/CORE_BIOLOGY_ECONOMY_INTEGRATION_V1.md`. Provider knowledge and unimplemented domains remain release gates.
+
+### Economist Core-B manager-pay provenance gate (unmerged #186)
+
+The conditional management fee is a single-writer settlement following
+committed work and production. Attribution metadata is not payment authority:
+the domain writer verifies employment registry/job, work record, physical
+contribution, wage transaction and balanced ledger legs, with all checks in
+the same transaction that may post the manager fee or an immutable no-fee
+receipt. Material claims stay on-site and SQL/JSON provenance is reconciled.
+Core owns time/actor authorization, not a second ledger writer.

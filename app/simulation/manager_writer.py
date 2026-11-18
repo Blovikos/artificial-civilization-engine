@@ -11,10 +11,16 @@ import json
 import sqlite3
 
 from app.domain.models import WorldEvent, EventType
-from app.domain.organization import OrganizationProductionOrder, OrganizationProductionStatus
+from app.domain.labor import WorkRecord
+from app.domain.economy import EconomicTransaction, EconomicLedgerEntry, EconomicAccountType
+from app.domain.organization import (
+    OrganizationProductionOrder, OrganizationProductionStatus,
+    OrganizationLaborContribution, OrganizationFacility,
+)
 from app.simulation.organizations import OrganizationEngine, OrganizationError
 from app.simulation.economic_reservations import (
-    ActionReservationError, _account, available_cash_in_transaction)
+    ActionReservationError, _account, available_cash_in_transaction,
+    _signed_employment_contract)
 from app.simulation.enterprise import EnterpriseEngine
 
 
@@ -28,6 +34,134 @@ class ManagerFeeOutcome:
     reason: str | None
     transaction_id: str | None
     occurred_at: datetime
+
+
+
+def _verified_production_wages(c: sqlite3.Connection,
+                               order: OrganizationProductionOrder,
+                               treasury_account_id: str, currency: str) -> int:
+    """Fail closed on ANY forged attribution; an attribution is not a wage.
+
+    The two signed payroll legs, their parent transaction, the work record,
+    the originating employment contract/job, and the physical contribution
+    must describe the same worker, workplace, world, time and paid amount.
+    Read all of them through the caller's uncommitted SQLite writer so actual
+    completion and the conditional fee remain atomic.
+    """
+    rows = c.execute("""SELECT * FROM production_payroll_attributions
+        WHERE order_id=? AND world_id=? ORDER BY work_record_id""",
+        (order.order_id, order.world_id)).fetchall()
+    if not rows:
+        return 0
+    facility_row = c.execute("""SELECT * FROM organization_facilities
+        WHERE facility_id=?""",(order.facility_id,)).fetchone()
+    if facility_row is None:
+        return 0
+    facility = OrganizationFacility.model_validate_json(facility_row["facility_json"])
+    if (facility.facility_id != facility_row["facility_id"]
+        or facility.world_id != facility_row["world_id"]
+        or facility.organization_id != facility_row["organization_id"]
+        or facility.location_id != facility_row["location_id"]
+        or facility.world_id != order.world_id
+        or facility.organization_id != order.organization_id):
+        return 0
+    total = 0
+    for a in rows:
+        if (a["organization_id"] != order.organization_id
+            or type(a["paid_minor"]) is not int or a["paid_minor"] < 0):
+            return 0
+        work_row = c.execute("""SELECT * FROM work_records
+            WHERE work_record_id=?""",(a["work_record_id"],)).fetchone()
+        labor_row = c.execute("""SELECT * FROM organization_labor_contributions
+            WHERE contribution_id=?""",(a["contribution_id"],)).fetchone()
+        if work_row is None or labor_row is None:
+            return 0
+        work = WorkRecord.model_validate_json(work_row["record_json"])
+        labor = OrganizationLaborContribution.model_validate_json(
+            labor_row["contribution_json"])
+        if (work.work_record_id != work_row["work_record_id"]
+            or work.world_id != work_row["world_id"]
+            or work.contract_id != work_row["contract_id"]
+            or work.idempotency_key != work_row["idempotency_key"]
+            or labor.contribution_id != labor_row["contribution_id"]
+            or labor.world_id != labor_row["world_id"]
+            or labor.order_id != labor_row["order_id"]
+            or labor.idempotency_key != labor_row["idempotency_key"]
+            or work.world_id != order.world_id
+            or labor.world_id != order.world_id
+            or labor.organization_id != order.organization_id
+            or labor.order_id != order.order_id
+            or work.worker_character_id != labor.character_id
+            or work.location_id != facility.location_id
+            or work.duration_seconds != labor.duration_seconds
+            or work.occurred_at != labor.occurred_at
+            or work.wage_paid_minor != a["paid_minor"]):
+            return 0
+        try:
+            contract = _signed_employment_contract(
+                c, work.contract_id, order.world_id)
+        except (ActionReservationError, ValueError):
+            return 0
+        if (contract.worker_character_id != work.worker_character_id
+            or contract.employer_organization_id != order.organization_id
+            or contract.employer_account_id != treasury_account_id
+            or contract.worker_account_id == treasury_account_id
+            or contract.location_id != work.location_id
+            or contract.currency != currency
+            or work.occurred_at < contract.started_at):
+            return 0
+        # Zero-wage work is real work but cannot independently finance a fee.
+        if a["paid_minor"] == 0:
+            if work.transaction_id is not None:
+                return 0
+            continue
+        if not work.transaction_id:
+            return 0
+        tx_row = c.execute("""SELECT * FROM economic_transactions
+            WHERE transaction_id=?""",(work.transaction_id,)).fetchone()
+        if tx_row is None:
+            return 0
+        tx = EconomicTransaction.model_validate_json(tx_row["transaction_json"])
+        if (tx.transaction_id != tx_row["transaction_id"]
+            or tx.world_id != tx_row["world_id"]
+            or tx.idempotency_key != tx_row["idempotency_key"]
+            or tx.created_at.isoformat() != tx_row["created_at"]
+            or tx.world_id != order.world_id
+            or tx.kind != "wage_payment"
+            or tx.currency != currency
+            or tx.amount_minor != a["paid_minor"]
+            or tx.debit_account_id != treasury_account_id
+            or tx.credit_account_id != contract.worker_account_id
+            or tx.reference_id != contract.contract_id
+            or tx.idempotency_key != "payroll:" + work.idempotency_key
+            or tx.created_at != work.occurred_at):
+            return 0
+        legs = c.execute("""SELECT * FROM economic_ledger_entries
+            WHERE transaction_id=?""",(tx.transaction_id,)).fetchall()
+        if len(legs) != 2:
+            return 0
+        signed = []
+        for leg_row in legs:
+            leg = EconomicLedgerEntry.model_validate_json(leg_row["entry_json"])
+            if (leg.entry_id != leg_row["entry_id"]
+                or leg.transaction_id != leg_row["transaction_id"]
+                or leg.world_id != leg_row["world_id"]
+                or leg.account_id != leg_row["account_id"]
+                or leg.amount_minor != leg_row["amount_minor"]
+                or leg.currency != leg_row["currency"]
+                or leg.transaction_id != tx.transaction_id
+                or leg.world_id != order.world_id
+                or leg.currency != currency
+                or leg.occurred_at != work.occurred_at):
+                return 0
+            signed.append((leg.account_id, leg.amount_minor))
+        if sorted(signed) != sorted((
+            (treasury_account_id, -a["paid_minor"]),
+            (contract.worker_account_id, a["paid_minor"]),
+        )):
+            return 0
+        total += a["paid_minor"]
+    return total
 
 
 def settle_verified_manager_service_in_transaction(
@@ -56,12 +190,18 @@ def settle_verified_manager_service_in_transaction(
             or receipt.occurred_at != occurred_at or receipt.world_id != prior["world_id"]):
             raise ActionReservationError("Manager receipt replay changed terms.")
         return receipt
-    row=c.execute("""SELECT order_json FROM organization_production_orders
+    row=c.execute("""SELECT * FROM organization_production_orders
         WHERE order_id=?""",(order_id,)).fetchone()
     if row is None:
         raise ActionReservationError("Manager compensation requires an actual production order.")
     order=OrganizationProductionOrder.model_validate_json(row["order_json"])
-    if order.status != OrganizationProductionStatus.COMPLETED or order.completed_at is None:
+    if (order.order_id != row["order_id"] or order.world_id != row["world_id"]
+        or order.organization_id != row["organization_id"]
+        or order.facility_id != row["facility_id"]
+        or order.status.value != row["status"]):
+        raise ActionReservationError("Management production SQL/JSON provenance mismatch.")
+    if (order.status != OrganizationProductionStatus.COMPLETED or order.completed_at is None
+        or order.completed_at > occurred_at):
         raise ActionReservationError("Management fee requires completed physical production.")
     org=OrganizationEngine._org(c,order.organization_id)
     if org.world_id != order.world_id:
@@ -78,10 +218,9 @@ def settle_verified_manager_service_in_transaction(
     if not starter:
         raise ActionReservationError("Manager did not personally start this production order.")
     reason=None
-    wages=c.execute("""SELECT COALESCE(SUM(paid_minor),0) AS paid
-        FROM production_payroll_attributions WHERE world_id=? AND order_id=?""",
-        (order.world_id,order_id)).fetchone()["paid"]
-    if int(wages)<fee_minor:
+    wages=_verified_production_wages(
+        c,order,org.treasury_account_id,org.currency)
+    if wages<fee_minor:
         reason="unverified_paid_labor"
     if reason is None:
         try:

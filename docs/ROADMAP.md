@@ -275,3 +275,13 @@ Full boundaries and migration: [Core lifecycle v1](specifications/CORE_RESIDENT_
 - [x] Negative suite for early unsigned guard, real wage/credit/production tie, cancel, rollback, stale body and replay (subject to CI).
 - [ ] Four *completed successful* Python 3.11/3.12 jobs on combined final SHA; independent QA #189 + Lead #175.
 - [ ] Actor-limited provider observations, same-head deterministic batch dispatcher, remaining physical/ecological due integration and bounded offline engineering validation; no prospective RC3 cohort.
+
+### Unmerged P1 engineering gate — #186 / #188 / Core #192
+
+QA #189 identified manager-pay attribution forgery in the separate
+Economist writer; the owner fix binds paid labor to real payroll transactions,
+work/contribution identity and double-entry ledger, strengthens employment
+SQL/JSON checks and on-site material claims. It is not a scientific result or
+an approved combined release; Core must reimport the final owner SHA,
+independent QA must rerun #191, and four jobs on the **new combined** SHA
+must pass before merge.

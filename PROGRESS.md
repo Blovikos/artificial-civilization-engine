@@ -993,3 +993,14 @@ Source: main `dc132c3285b065a96fc47d2e2625f143c475aac5`, staged Core #184 `147ec
 
 ### Core #178 / composite Biology #183 + Economist #188 (integration review candidate)
 Source main dc132c3285b065a96fc47d2e2625f143c475aac5, physical-only #187 0db2fbff34da57cfb22aabd90a30589d4fd040f1, Economist #188 3d7d26249c5d8f95c74215515345b74c86e8af2f. Separate `core/178-biology-economy-integration-v1` links actual paid work, owner material order, manager paid/unpaid and loan due on one Core 12-body SQLite writer. Stale unsigned-production fixture test now matches early reject; separate post-install denial retained. Full CI, independent QA #189, Lead #175 and complete actor knowledge/dispatch integration remain HOLD; NO MERGE / NO RC3 COHORT. See `docs/specifications/CORE_BIOLOGY_ECONOMY_INTEGRATION_V1.md`.
+
+## Economist #186 — QA E1 provenance hardening (2026-11-18, unmerged)
+
+QA #189 / PR #191 E1 revealed that a forged production payroll attribution
+alone could trigger a conditional manager payout. Owner PR #188 now requires
+a real work record, matching employment SQL/JSON and posting, same-place
+production contribution, actual wage transaction, and two balanced ledger
+entries before a manager fee can be considered. Also enforces local material
+reservation and immutable replayed material terms. Core #192 must reimport
+this new owner SHA and obtain its own independent combined QA + final-SHA CI.
+Scientific HOLD/NO-RUN and no-merge remain intact.
