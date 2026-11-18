@@ -10,7 +10,7 @@ from datetime import timedelta
 import pytest
 
 from app.domain.organization import OrganizationProductionStatus
-from app.domain.enterprise import LoanStatus
+from app.domain.finance import LoanStatus
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.resident_activity_biology_v1 import BiologyPhysicalTimeAdapterV1
 from app.simulation.resident_activity_economy_v1 import (
