@@ -11,8 +11,11 @@ from pathlib import Path
 import sys
 import tempfile
 import traceback
+import shutil
+from contextlib import nullcontext
 
 from app.experiments.renewable_economy import renewable_trial, SixFirmTimeFixture
+from app.experiments.paid_harvest_economic_audit import committed_economic_stages
 from app.experiments.v3_dispatch import CALENDAR_VERSION, next_slot
 from app.experiments.v3_economic_slots import EconomicSlotOutcome
 from app.persistence.sqlite_store import SQLiteStore
@@ -74,6 +77,16 @@ def economic_state(store, wid):
             "SELECT SUM(balance_minor) AS total, MIN(balance_minor) AS minimum, "
             "COUNT(*) AS n FROM economic_accounts WHERE world_id=?", (wid,),
         ).fetchone()
+        unrestricted = c.execute(
+            "SELECT MIN(balance_minor) AS minimum FROM economic_accounts "
+            "WHERE world_id=? AND allow_overdraft=0", (wid,),
+        ).fetchone()
+        unreconciled = c.execute(
+            """SELECT a.account_id FROM economic_accounts a WHERE a.world_id=?
+               AND a.balance_minor != (SELECT COALESCE(SUM(e.amount_minor),0)
+               FROM economic_ledger_entries e WHERE e.account_id=a.account_id)""",
+            (wid,),
+        ).fetchall()
         ledger = c.execute(
             "SELECT COUNT(*) AS n FROM economic_ledger_entries WHERE world_id=?", (wid,),
         ).fetchone()["n"]
@@ -88,6 +101,8 @@ def economic_state(store, wid):
             "SELECT COUNT(*) AS n FROM household_food_consumption WHERE world_id=?", (wid,),
         ).fetchone()["n"]
         return dict(cash_minor=cash["total"] or 0, min_account_minor=cash["minimum"],
+                    min_non_overdraft_minor=unrestricted["minimum"],
+                    unmatched_ledger_accounts=len(unreconciled),
                     accounts=cash["n"], ledger_entries=ledger,
                     harvest_payments=payments, physical_harvests=harvests,
                     purchases=purchases, consumed_meals=meals)
@@ -128,7 +143,7 @@ def main():
               "worlds": 1, "seed": 77, "H": 12, "P": 20, "R": 6,
               "status": "INCOMPLETE"}
     try:
-        with tempfile.TemporaryDirectory(prefix="ace-qa132-") as directory:
+        with nullcontext(tempfile.mkdtemp(prefix="ace-qa132-")) as directory:
             f = build(Path(directory) / "one-world")
             wid = f.world.world_id
             start = f.store.load_world(wid)
@@ -214,12 +229,29 @@ def main():
             people, ages = population(f.store, wid, initial_age, elapsed)
             econ = economic_state(f.store, wid)
             assert econ["cash_minor"] == initial_cash, "money minted or destroyed"
-            assert econ["min_account_minor"] is not None and econ["min_account_minor"] >= 0
+            assert econ["accounts"] >= 18, "the six treasuries and 12 wallets must persist"
+            # The initial-capital SYSTEM funding account deliberately permits
+            # negative balances; non-overdraft accounts may not go negative.
+            assert econ["min_non_overdraft_minor"] is not None
+            assert econ["min_non_overdraft_minor"] >= 0
+            assert econ["unmatched_ledger_accounts"] == 0, "account/ledger imbalance"
             assert econ["physical_harvests"] == econ["harvest_payments"], (
                 "physical harvest vs service compensation receipt mismatch"
             )
             assert restart_on_day_15 and restart_after_last_slot
             assert last_slot_time < V3_END_UTC.isoformat(), "final quiet tail missing"
+            lineage = committed_economic_stages(f.store, wid)
+            assert lineage["committed_harvests"] == econ["harvest_payments"]
+            assert lineage["bought_and_consumed_flour_meals"] <= lineage["flour_purchase_units"]
+            report["committed_provenance"] = {
+                field: lineage[field] for field in (
+                    "offers_persisted", "accepted_agreements", "committed_harvests",
+                    "committed_grain_units", "harvest_wage_minor",
+                    "completed_production_orders", "paid_personal_flour_purchases",
+                    "flour_purchase_units", "flour_purchase_minor",
+                    "bought_and_consumed_flour_meals"
+                )
+            }
             report.update(diagnostic(f.store, wid))
             report.update({"status": "PASS", "steps": iteration + 1,
                            "post_last_slot_start_utc": last_slot_time,
@@ -242,6 +274,8 @@ def main():
             json.dumps(report, sort_keys=True, indent=2, default=str), encoding="utf-8"
         )
         print("QA132_RESULT " + json.dumps(report, sort_keys=True, default=str), flush=True)
+        if "directory" in locals():
+            shutil.rmtree(directory, ignore_errors=True)
 
 
 if __name__ == "__main__":
