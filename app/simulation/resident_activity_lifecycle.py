@@ -192,6 +192,9 @@ class ResidentActivityLifecycleV1:
         self.store, self.resources = store, resources
         self.physical, self.due, self.completion = physical, due, completion
         self.fixture_mode, self.fault = fixture_mode, fault
+        # Ephemeral in-process trusted gateway capability; never serialized,
+        # persisted, exposed to provider context or included in event payload.
+        self._livelihood_gateway_token = object()
         for service, methods in (
             (resources, ("authorize", "capacity")),
             (physical, ("advance_all",)),
@@ -571,7 +574,8 @@ class ResidentActivityLifecycleV1:
         else:
             raise ActivityBlocked("Unapproved local kind.")
 
-    def record_livelihood_decision(self, decision, world, people, *, blocked=False):
+    def record_livelihood_decision(
+            self, decision, world, people, *, blocked=False, gateway_token=None):
         """Persist voluntary refusal/defer or a benign denied invitation, no clock.
 
         Never store a provider trace or other residents' private context.
@@ -580,10 +584,11 @@ class ResidentActivityLifecycleV1:
             ResidentVoluntaryDecisionV1, build_actor_observation_v1,
             validate_decision,
         )
-        if (self.fixture_mode
+        if (gateway_token is not self._livelihood_gateway_token
+                or self.fixture_mode
                 or type(decision) is not ResidentVoluntaryDecisionV1
                 or self.completion.contract_version != "core.biology_livelihood_completion.v1"):
-            raise ActivityBlocked("No production B private-decision writer.")
+            raise ActivityBlocked("Only the audited private gateway can persist B decisions.")
         self._gate(world)
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")
@@ -609,7 +614,7 @@ class ResidentActivityLifecycleV1:
 
     def start(self, req: ActivityStartV1, world: WorldState,
               people: list[CharacterState], *,
-              decision=None) -> dict:
+              decision=None, gateway_token=None) -> dict:
         if (req.version != 1 or not self._check_id(req.action_id)
                 or req.kind not in KINDS or not self._check_id(req.actor_id)
                 or type(req.duration_seconds) is not int or req.duration_seconds <= 0
@@ -666,11 +671,13 @@ class ResidentActivityLifecycleV1:
                          and self.completion.contract_version ==
                          "core.biology_livelihood_completion.v1")
         if is_livelihood:
+            if gateway_token is not self._livelihood_gateway_token:
+                raise ActivityBlocked("Opted-in B action requires the audited private gateway.")
             if type(decision) is not ResidentVoluntaryDecisionV1:
-                raise ActivityBlocked("Opted-in B action needs actor-private signed voluntary consent.")
+                raise ActivityBlocked("Opted-in B action needs actor-private typed voluntary consent.")
             self._gate(world)
-        elif decision is not None:
-            raise ActivityBlocked("Legacy B cannot consume a livelihood decision.")
+        elif decision is not None or gateway_token is not None:
+            raise ActivityBlocked("Legacy B cannot consume a livelihood decision or gateway.")
         identity = _start_fingerprint(req)
         with self.store._connect() as c:
             c.execute("BEGIN IMMEDIATE")

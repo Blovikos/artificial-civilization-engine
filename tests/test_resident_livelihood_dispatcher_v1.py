@@ -109,7 +109,8 @@ def test_refusal_no_clock_and_wrong_actor_private_replay_denied(tmp_path):
     old=refusals.decide(obs)
     with pytest.raises(ActivityBlocked,match="Forged|different"):
         core.record_livelihood_decision(replace(old,reason_code="edited",
-            decision_id="other"),w,people)
+            decision_id="other"),w,people,
+            gateway_token=core._livelihood_gateway_token)
     assert all(store.load_character(p.character_id)==p for p in people)
 
 
@@ -557,3 +558,30 @@ def test_deleted_enrollment_cannot_be_auto_repaired_or_advance_clock(tmp_path):
     assert store.load_world(w.world_id)==w
     with store._connect() as c:
         assert c.execute("SELECT COUNT(*) FROM core_activity_boundaries_v1").fetchone()[0]==0
+
+
+
+def test_untrusted_direct_forged_proposal_cannot_write_or_become_refusal(tmp_path):
+    data,core,gateway=upgraded(tmp_path)
+    store,world,people=data[:3]
+    actor=people[1]
+    visible=gateway.observe(world,people,actor.character_id)
+    decision=ExplicitOfflineLivelihoodFixtureV1(
+        preference=("work",)).decide(visible)
+    work=next(x for x in visible.opportunities if x.kind=="work")
+    request=ActivityStartV1(world.world_id,
+        "b:"+decision.decision_id.removeprefix("decision:"),
+        actor.character_id,"work",world.simulation_time,
+        work.duration_seconds,paid_work=PaidWorkTermsV1(
+            work.terms.contract_id,work.handle))
+    with pytest.raises(ActivityBlocked,match="audited private gateway"):
+        core.start(request,world,people,decision=decision)
+    with pytest.raises(ActivityBlocked,match="audited private gateway"):
+        core.record_livelihood_decision(decision,world,people)
+    with pytest.raises(ActivityBlocked,match="approved explicit offline fixture"):
+        gateway.invite(world,people,actor.character_id,
+                       policy=lambda observation: decision)
+    assert store.load_world(world.world_id)==world
+    with store._connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM core_activity_livelihood_decisions_v1").fetchone()[0]==0
+        assert c.execute("SELECT COUNT(*) FROM core_activity_actions_v1").fetchone()[0]==0

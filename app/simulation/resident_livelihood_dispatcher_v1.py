@@ -363,11 +363,15 @@ class ResidentLivelihoodDispatcherV1:
             return build_actor_observation_v1(c,world,actor)
 
     def invite(self, world, people, actor_id, policy: ExplicitOfflineLivelihoodFixtureV1):
+        if type(policy) is not ExplicitOfflineLivelihoodFixtureV1:
+            raise ActivityBlocked("Only the approved explicit offline fixture may decide B actions.")
         observation=self.observe(world,people,actor_id)
         decision=policy.decide(observation)
         selected=validate_decision(decision,observation)
         if selected is None:
-            return self.core.record_livelihood_decision(decision,world,people)
+            return self.core.record_livelihood_decision(
+                decision,world,people,
+                gateway_token=self.core._livelihood_gateway_token)
         if selected.kind == "work":
             req=ActivityStartV1(world.world_id, "b:"+decision.decision_id[9:],
                 actor_id,"work",world.simulation_time,selected.duration_seconds,
@@ -393,9 +397,13 @@ class ResidentLivelihoodDispatcherV1:
             req=ActivityStartV1(world.world_id,"b:"+decision.decision_id[9:],
                 actor_id,selected.kind,world.simulation_time,selected.duration_seconds,
                 livelihood=selected.terms)
-        return self.core.start(req,world,people,decision=decision)
+        return self.core.start(
+            req,world,people,decision=decision,
+            gateway_token=self.core._livelihood_gateway_token)
 
     def dispatch_same_head(self, world, people, policy: ExplicitOfflineLivelihoodFixtureV1):
+        if type(policy) is not ExplicitOfflineLivelihoodFixtureV1:
+            raise ActivityBlocked("Only the approved explicit offline fixture may decide B actions.")
         self.core._gate(world)
         if len(people)!=12:
             raise ActivityBlocked("B dispatcher requires 12 complete resident bodies.")
