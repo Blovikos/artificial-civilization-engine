@@ -85,12 +85,13 @@ def test_local_material_and_immutable_claim_replay(tmp_path):
         "remote","Remote shed","storage",occurred_at=world.simulation_time)
     remote=orgs.issue_resource(org.organization_id,manager.character_id,
         distant.facility_id,"grain","Grain",5,"kg","Remote stock",world.simulation_time)
+    local=orgs.issue_resource(org.organization_id,manager.character_id,
+        order.facility_id,"grain","Grain",5,"kg","Local unencumbered stock",world.simulation_time)
     with store._connect() as c:
         c.execute("BEGIN IMMEDIATE")
         with pytest.raises(ActionReservationError,match="workplace"):
             reserve_paid_action_in_transaction(c,**_params(world,contract,
                 materials=(MaterialClaim("organization",remote.stack_id,1),)))
-        local=orgs.list_resources(org.organization_id,"mill")[0]
         reserved=reserve_paid_action_in_transaction(c,**_params(world,contract,
             materials=(MaterialClaim("organization",local.stack_id,2),)))
         assert reserved.amount_minor==100
