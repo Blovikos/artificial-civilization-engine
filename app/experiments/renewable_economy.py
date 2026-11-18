@@ -46,6 +46,7 @@ from app.simulation.local_vacancy_response import LocalVacancyResponse
 from app.simulation.economy import EconomicEngine
 from app.simulation.employment import EmploymentEngine
 from app.experiments.paid_timed_harvest import VoluntaryPaidHarvestScheduler
+from app.experiments.paired_market_opportunities import PairedMarketOrder
 from app.experiments.paid_harvest_economic_audit import (
     matched_pre_offer_manifest, committed_economic_stages,
 )
@@ -284,6 +285,12 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             "Paid timed harvest needs the H6/H12 six-firm fixture, "
             "four-batch local buffer and an explicit 0/20 service fee."
         )
+    if timed_harvest_fee_minor is not None and (
+        resident_provider is not None or learn_livelihood_plans
+        or learn_local_food_shortages
+    ):
+        # Unreviewed policies may sort raw UUIDs. Do not certify them as paired.
+        raise ValueError("Unverified resident offer tie policy in paired study.")
     # Existing three-firm historical experiments remain byte-for-byte equivalent
     # in their default configuration. This still uses *instant/unpaid* harvest.
     if study_food_invites is not None and (
@@ -381,6 +388,18 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
     jobs=seed_workplaces(store,world,people,organizations,
         all_flour=balanced_mills,flour_batch_output=2 if balanced_mills else 1,
         grain_per_flour=3 if dense_meals else 2)
+    paired_offer_order = (
+        PairedMarketOrder({job.organization_id: job.manager_id for job in jobs})
+        if timed_harvest_fee_minor is not None else None
+    )
+    if paired_offer_order is not None:
+        pre_offer_scenario_policy["paired_market_public_order"] = (
+            paired_offer_order.public_policy()
+        )
+        pre_offer_scenario_policy["paired_buyer_initiative_order"] = {
+            "first_purchase": "sorted invited resident IDs",
+            "afternoon": afternoon_purchase_order,
+        }
     if timed_harvest_fee_minor is not None:
         # An explicit experimental physical starting profile is needed by Bio
         # #106. This is a fixture change versus Research #101's frozen design,
@@ -491,7 +510,10 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
         for job in jobs:
             discipline.schedule(job.contract_id,job.manager_id,list(range(days)),world.simulation_time)
     # Public notices reveal desired commodities but not individual accounts.
-    household=HouseholdDemandMarket(store)
+    household=HouseholdDemandMarket(
+        store, offer_order=(paired_offer_order.sort_offers
+                            if paired_offer_order is not None else None)
+    )
     for job in jobs:
         if job.worker_id not in invited_food_buyers:
             continue
@@ -511,12 +533,16 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
                 resource_type="flour",max_price_minor=125)
     planning_provider=(FoodReservePlanningProvider(
         reserve_days=household_food_reserve_days,
-        minimum_cash_minor=household_protected_cash_minor)
+        minimum_cash_minor=household_protected_cash_minor,
+        offer_order=(paired_offer_order.sort_offers
+                     if paired_offer_order is not None else None))
         if household_food_reserve_days else None)
     food_access_experience = FoodAccessExperience(store) if learn_local_food_shortages else None
     self_directed = (AutonomousHouseholdScheduler(
         store, provider=resident_provider or livelihood_planner or planning_provider,
         food_access_experience=food_access_experience,
+        offer_order=(paired_offer_order.sort_offers
+                     if paired_offer_order is not None else None),
     ) if individual_households else None)
     natural=RenewableResourceEngine(store)
     own_harvest=(IndividualHarvestScheduler(
@@ -553,6 +579,7 @@ def renewable_trial(*, output: Path, seed: int=77, days: int=30,
             fee_minor=timed_harvest_fee_minor, planned_days=days,
             harvest_reserve_batches=harvest_reserve_batches,
             policy_configuration=pre_offer_scenario_policy,
+            market_order=paired_offer_order,
         ) if timed_harvest_fee_minor is not None else None
     )
     if paired_pre_offer is not None:
