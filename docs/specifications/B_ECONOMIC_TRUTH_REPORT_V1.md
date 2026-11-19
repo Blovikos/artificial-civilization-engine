@@ -2,8 +2,8 @@
 
 **Owner:** Economist. **Status:** staged engineering contract, **HOLD / NO-RUN**.
 **Base:** `main@5821af0df5ba777dcdb73435dfb1cd0687131611` (DevOps ENOSPC containment retained).
-**Core dependency:** #231 / PR #232 at `37be9f08c99f9d3cb7692660cbe00d47284fa556`: BOTH `core.b_physical_time_coverage.v1` and `biology.physical_effect_receipt.v2` (`certify_b_physical_effect_v2`).
-**Research:** #227 / draft PR #230; **Biology:** #225 (physical-body semantics pending).
+**Core dependency:** #231 / PR #232 at `41834cc51c0b5adb80fd5765536efd8c54ec277e`: BOTH `core.b_physical_time_coverage.v1` and `biology.physical_effect_receipt.v2` (`certify_b_physical_effect_v2`).
+**Research:** #227 / draft PR #230 (protocol ready; no run); **Biology:** #225 (SIGNED PASS on Core 41834cc5 only).
 **JSON Schema:** [B_ECONOMIC_TRUTH_REPORT_V1.schema.json](B_ECONOMIC_TRUTH_REPORT_V1.schema.json).
 **Producer:** `app.experiments.b_economic_truth_report_v1.certify_b_economic_report_v1`.
 No new heavy runs, changes to economic laws, grants, wages, prices, recipes, source
@@ -24,8 +24,16 @@ and v2 engineering status; missing, inconsistent or absent v2 raises
 Synthetic `_assemble` v1/v2 dictionaries are private unit fixtures only and
 are NOT authenticated Core/Biology results. Core #232 remains unmerged, so both
 public B30/B90 exports on this owner branch fail closed until Lead integration.
-The two Core verifiers and reporter currently take independent SQLite read
-snapshots: this is not a formal single-snapshot distributed attestation.
+**Lead #237 integration delta:** the public report now opens ONE SQLite
+`PRAGMA query_only=ON; BEGIN` transaction. Core v1 and Core v2 accept the
+same caller-owned `connection` for their separate checks, without nested
+`BEGIN`, commit or close; `_assemble` reads Economy evidence from that same
+connection. This prevents observer-side clock/body/ledger mixed snapshots in
+one report. It does NOT immunize the underlying SQLite database from a
+privileged coherent rewrite, attest `source_sha_claimed` or authorize science.
+Standalone Core verifiers retain their existing independent read transaction.
+The shared-connection integration needs a fresh combined exact-head 4/4 CI,
+scoped Core/Economist interface review and independent QA #228 before merge.
 The reporter rechecks the persisted Core head and day-end body CAS; a stronger
 shared-snapshot verifier interface remains a Core integration consideration.
 
