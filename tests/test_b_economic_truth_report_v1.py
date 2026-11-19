@@ -3,6 +3,7 @@
 The hand-supplied certificate in _assemble tests is ONLY an internal unit
 fixture. Public API obtains it exclusively from Core; it cannot be injected.
 """
+from copy import deepcopy
 from datetime import timedelta
 from types import ModuleType
 import sys
@@ -115,7 +116,8 @@ def _copy(tmp_path, fixture):
     shutil.copyfile(path, clone)
     c = sqlite3.connect(clone)
     c.row_factory = sqlite3.Row
-    return c, world_id, witness
+    # Parametrized witness-corruption tests must not poison other tests.
+    return c, world_id, deepcopy(witness)
 
 
 def test_report_is_read_only_and_separates_wage_from_genuine_eating(completed_world, tmp_path):
@@ -493,7 +495,10 @@ def test_paid_purchase_offer_and_signed_listing_single_record_forgery_fails_clos
         c.execute("PRAGMA query_only=ON")
         c.execute("BEGIN")
         before = c.total_changes
-        with pytest.raises(BEconomicReportUnverified):
+        reason = ("Offer SQL/JSON seller or identity mismatch"
+                  if tamper == "offer_seller_sql_only"
+                  else "Forged purchase/delivered stack/accepted price")
+        with pytest.raises(BEconomicReportUnverified, match=reason):
             _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
         assert c.total_changes == before, "Verifier must never mutate world state"
     finally:
@@ -505,7 +510,7 @@ def test_paid_purchase_offer_and_signed_listing_single_record_forgery_fails_clos
         reopened.row_factory = sqlite3.Row
         reopened.execute("PRAGMA query_only=ON")
         reopened.execute("BEGIN")
-        with pytest.raises(BEconomicReportUnverified):
+        with pytest.raises(BEconomicReportUnverified, match=reason):
             _assemble(reopened, wid, witness, _effect(witness), SHA, SCENARIO)
 
 
@@ -536,6 +541,10 @@ def test_settled_purchase_survives_subsequent_offer_reprice(
         assert report["totals"]["paid_purchase_minor"] == old_price
         assert report["totals"]["purchased_flour_units"] == 1
         assert report["totals"]["genuine_eaten_flour_units"] == 0
+        assert all(v == 0 for v in report["finance"]["currency_balances_minor"].values())
+        assert all(s["opening_units"] + s["regeneration_units"] -
+                   s["harvested_units"] == s["remaining_units"]
+                   for s in report["materials"]["natural_sources"])
         changed = next(o for o in report["offers"]["current_offer_records"]
                        if o["offer_id"] == row["offer_id"])
         assert changed["price_minor"] == old_price + 17
