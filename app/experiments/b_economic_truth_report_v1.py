@@ -805,20 +805,21 @@ def certify_b_economic_report_v1(store: SQLiteStore, world_id: str, *,
     except ImportError as exc:
         raise BEconomicReportUnverified(
             "Both Core v1 UTC witness and Biology physical-effect v2 verifier are required") from exc
-    try:
-        coverage = certify_b_physical_time_v1(store, world_id, required_days=days)
-        effect = certify_b_physical_effect_v2(store, world_id, required_days=days)
-    except (ValueError, KeyError, TypeError, sqlite3.DatabaseError) as exc:
-        raise BEconomicReportUnverified(
-            "Core UTC or independently replayed Biology v2 effects not certified") from exc
-    # The owner report never writes; SQL query_only also protects against accidental
-    # writes through a future collector/helper. No schema creation or repair.
+    # All three independent audits must view the very same committed SQLite
+    # snapshot. Once BEGIN has pinned it, a concurrent world writer cannot
+    # mix a past Biology body with future economic postings in this report.
+    # No certificate is supplied by the caller or written into world state.
     with store._connect() as c:
         c.execute("PRAGMA query_only=ON")
         c.execute("BEGIN")
         try:
+            coverage = certify_b_physical_time_v1(
+                store, world_id, required_days=days, connection=c)
+            effect = certify_b_physical_effect_v2(
+                store, world_id, required_days=days, connection=c)
             return _assemble(c, world_id, coverage, effect, source_sha, scenario)
-        except (ValueError, TypeError, KeyError, sqlite3.DatabaseError) as exc:
+        except (ValueError, KeyError, TypeError, sqlite3.DatabaseError) as exc:
             if isinstance(exc, BEconomicReportUnverified):
                 raise
-            raise BEconomicReportUnverified("Economic provenance invalid or incomplete") from exc
+            raise BEconomicReportUnverified(
+                "Pinned Core UTC, Biology v2 or economic provenance invalid") from exc
