@@ -251,7 +251,7 @@ def test_work_payroll_requires_signed_matching_action(completed_world, tmp_path,
 
 
 @pytest.mark.parametrize("tamper", [
-    "purchase_json_stack", "immutable_buy_receipt", "signed_buy_intent",
+    "purchase_json_stack", "purchase_json_buyer", "immutable_buy_receipt", "signed_buy_intent",
     "purchase_ledger", "owner_bundle", "delivered_owner",
 ])
 def test_paid_b_purchase_original_receipt_and_stock_fail_closed(
@@ -265,6 +265,12 @@ def test_paid_b_purchase_original_receipt_and_stock_fail_closed(
             p["received_stack_id"] = "unpaid-foreign-stack"
             c.execute("UPDATE enterprise_purchases SET purchase_json=? WHERE purchase_id=?",
                       (json.dumps(p), r["purchase_id"]))
+        elif tamper == "purchase_json_buyer":
+            r = c.execute("SELECT purchase_id,purchase_json FROM enterprise_purchases").fetchone()
+            purchase = json.loads(r["purchase_json"])
+            purchase["buyer_character_id"] = "other-buyer"
+            c.execute("UPDATE enterprise_purchases SET purchase_json=? WHERE purchase_id=?",
+                      (json.dumps(purchase), r["purchase_id"]))
         elif tamper == "immutable_buy_receipt":
             r = c.execute(
                 "SELECT action_id,receipt_json FROM economy_b_purchase_receipts_v1").fetchone()
@@ -297,7 +303,7 @@ def test_paid_b_purchase_original_receipt_and_stock_fail_closed(
 
 
 
-@pytest.mark.parametrize("tamper", ["body_hunger", "employment_actor", "completed_output_event"])
+@pytest.mark.parametrize("tamper", ["body_hunger", "body_identity", "employment_actor", "completed_output_event"])
 def test_body_wage_contract_and_actual_output_corruption_fail_closed(
     completed_world, tmp_path, tamper
 ):
@@ -308,6 +314,15 @@ def test_body_wage_contract_and_actual_output_corruption_fail_closed(
                                WHERE world_id=? LIMIT 1""", (wid,)).fetchone()
             state = json.loads(row["state_json"])
             state["body"]["hunger"] = 0 if state["body"]["hunger"] > 0.5 else 1
+            c.execute("UPDATE core_activity_day_snapshots_v1 SET state_json=? WHERE rowid=?",
+                      (json.dumps(state), row["rowid"]))
+        elif tamper == "body_identity":
+            row = c.execute("""SELECT rowid,actor_id,state_json FROM
+                core_activity_day_snapshots_v1 WHERE world_id=? LIMIT 1""", (wid,)).fetchone()
+            other = c.execute("""SELECT actor_id FROM core_activity_day_snapshots_v1
+                WHERE world_id=? AND actor_id<>? LIMIT 1""", (wid, row["actor_id"])).fetchone()[0]
+            state = json.loads(row["state_json"])
+            state["character_id"] = other  # valid population member, wrong SQL actor
             c.execute("UPDATE core_activity_day_snapshots_v1 SET state_json=? WHERE rowid=?",
                       (json.dumps(state), row["rowid"]))
         elif tamper == "employment_actor":
