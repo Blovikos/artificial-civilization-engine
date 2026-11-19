@@ -14,6 +14,7 @@ import pytest
 
 from app.experiments.b_livelihood_days_v1 import open_b_livelihood_world_v1
 from app.persistence.sqlite_store import SQLiteStore
+from app.simulation.core_b_audit_snapshot_v1 import validate_borrowed_audit_snapshot_v1
 from app.simulation.core_b_physical_effect_v2 import PhysicalEffectBlocked
 from app.simulation.core_b_physical_effect_verify_v2 import (
     certify_b_physical_effect_v2,
@@ -76,8 +77,14 @@ def test_borrowed_uncommitted_ddl_schema_swap_must_reject_even_if_rows_intact(
             "SELECT COUNT(*) FROM world_snapshots"
         ).fetchone()[0] == 1
 
-        # REQUIRED: Core must reject an uncommitted caller-written schema,
-        # regardless of total_changes, intact rows or active query_only.
+        # REQUIRED GUARD CONTRACT: the BORROWED CONNECTION preflight must
+        # reject *before* any downstream v1/v2 body or ledger checks.
+        # A verifier that rejects later may still leave a broken preflight.
+        # The exact same signed rows are intact in this uncommitted CTAS.
+        with pytest.raises(blocked, match="Borrowed audit snapshot"):
+            validate_borrowed_audit_snapshot_v1(store, connection, blocked)
+
+        # End-to-end also must fail closed through the public Core verifier.
         with pytest.raises(blocked):
             certifier(store, world_id, connection=connection)
 
