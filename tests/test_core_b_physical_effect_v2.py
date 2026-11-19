@@ -342,3 +342,158 @@ def test_real_paid_flour_purchase_and_eat_certify_v2_with_source_guard(tmp_path)
             (json.dumps(owner), world.world_id, meal["action_id"]))
     with pytest.raises(PhysicalEffectBlocked, match="genuine paid origin"):
         certify_b_physical_effect_v2(store, world.world_id)
+
+
+def _certified_real_paid_meal(tmp_path):
+    """Actual B buy, 12-resident elapsed time, consumed portion, valid v2 proof."""
+    from app.domain.enterprise import EnterprisePurchase
+
+    store, world, people, core = _fixture(tmp_path, days=30)
+    eater = people[6]
+    dispatcher = ResidentLivelihoodDispatcherV1(core)
+    buy = dispatcher.invite(
+        world, people, eater.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("buy",)))
+    assert buy["status"] == "active"
+    advance(core, world, people, 300, prefix="adversarial-paid-buy")
+    with store._connect() as c:
+        purchases = [EnterprisePurchase.model_validate_json(r["purchase_json"])
+                     for r in c.execute(
+                         "SELECT purchase_json FROM enterprise_purchases WHERE world_id=?",
+                         (world.world_id,))]
+    owned = [p for p in purchases if p.buyer_character_id == eater.character_id]
+    assert len(owned) == 1
+    purchase = owned[0]
+    advance(core, world, people, 16 * 3600, prefix="adversarial-real-hunger")
+    assert eater.body.hunger >= 0.4
+    meal = dispatcher.invite(
+        world, people, eater.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("eat",)))
+    assert meal["status"] == "active"
+    before = eater.body.hunger
+    advance(core, world, people, 1800, prefix="adversarial-paid-eat")
+    assert eater.body.hunger < before
+    proof = certify_b_physical_effect_v2(store, world.world_id)
+    assert set(proof["charged_seconds_per_resident"].values()) == {
+        300 + 16 * 3600 + 1800
+    }
+    assert certify_b_physical_effect_v2(
+        SQLiteStore(store.database_path), world.world_id) == proof
+    return store, world, people, purchase, meal
+
+
+@pytest.mark.parametrize("attack", [
+    "delete_two_postings", "delete_one_posting", "alter_posting_amount",
+    "wrong_buyer", "wrong_sale_kind", "wrong_sale_amount",
+    "wrong_payer", "wrong_payee", "wrong_original_buy_actor",
+    "wrong_received_stack",
+])
+def test_real_paid_eat_refuses_forged_historical_payment(tmp_path, attack):
+    """Read-only v2 cannot certify food absent buyer/seller and balanced transfer."""
+    store, world, people, purchase, meal = _certified_real_paid_meal(tmp_path)
+    with store._connect() as c:
+        where = (world.world_id, purchase.transaction_id)
+        postings = c.execute(
+            "SELECT rowid FROM economic_ledger_entries "
+            "WHERE world_id=? AND transaction_id=?", where).fetchall()
+        assert len(postings) == 2
+        if attack == "delete_two_postings":
+            c.execute("DELETE FROM economic_ledger_entries "
+                      "WHERE world_id=? AND transaction_id=?", where)
+        elif attack == "delete_one_posting":
+            c.execute("DELETE FROM economic_ledger_entries WHERE rowid=?",
+                      (postings[0]["rowid"],))
+        elif attack == "alter_posting_amount":
+            c.execute("""UPDATE economic_ledger_entries SET amount_minor=amount_minor+1
+                WHERE rowid=?""", (postings[0]["rowid"],))
+        elif attack in ("wrong_buyer", "wrong_received_stack"):
+            row = c.execute("""SELECT purchase_json FROM enterprise_purchases
+                WHERE world_id=? AND purchase_id=?""",
+                (world.world_id, purchase.purchase_id)).fetchone()
+            payload = json.loads(row["purchase_json"])
+            if attack == "wrong_buyer":
+                payload["buyer_character_id"] = people[7].character_id
+            else:
+                payload["received_stack_id"] = "fake-paid-food-stack"
+            c.execute("""UPDATE enterprise_purchases SET purchase_json=?
+                WHERE world_id=? AND purchase_id=?""",
+                (json.dumps(payload), world.world_id, purchase.purchase_id))
+        elif attack == "wrong_original_buy_actor":
+            buy_action = purchase.idempotency_key[len("economy-b-buy:"):]
+            c.execute("""UPDATE economy_b_purchase_receipts_v1 SET actor_id=?
+                WHERE world_id=? AND action_id=?""",
+                (people[7].character_id, world.world_id, buy_action))
+        else:
+            row = c.execute("""SELECT transaction_json FROM economic_transactions
+                WHERE world_id=? AND transaction_id=?""", where).fetchone()
+            payload = json.loads(row["transaction_json"])
+            if attack == "wrong_sale_kind":
+                payload["kind"] = "wage"
+            elif attack == "wrong_sale_amount":
+                payload["amount_minor"] += 1
+            elif attack == "wrong_payer":
+                payload["debit_account_id"] = payload["credit_account_id"]
+            elif attack == "wrong_payee":
+                payload["credit_account_id"] = payload["debit_account_id"]
+            c.execute("""UPDATE economic_transactions SET transaction_json=?
+                WHERE world_id=? AND transaction_id=?""",
+                (json.dumps(payload), *where))
+    with pytest.raises(PhysicalEffectBlocked):
+        certify_b_physical_effect_v2(store, world.world_id)
+
+
+@pytest.mark.parametrize("attack", ["relief", "actor", "volume"])
+def test_signed_drink_reservation_cannot_invent_physical_relief(tmp_path, attack):
+    """Genuine finite water with 12 passive bodies, then only signed hold is forged."""
+    store, world, people, core = open_b_livelihood_world_v1(
+        tmp_path / "signed-water-reservation.sqlite", days=30, fatigued=True,
+        test_opening_physical_assets=True)
+    enroll_b_physical_effect_v2(core, world, people)
+    drinker = people[6]
+    dispatcher = ResidentLivelihoodDispatcherV1(core)
+    action = dispatcher.invite(
+        world, people, drinker.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("drink",)))
+    assert action["status"] == "active"
+    advance(core, world, people, 7200, prefix="adversarial-signed-water")
+    proof = certify_b_physical_effect_v2(store, world.world_id)
+    assert set(proof["charged_seconds_per_resident"].values()) == {7200}
+    with store._connect() as c:
+        row = c.execute("""SELECT reservation_json FROM
+            core_activity_drink_reservations_v1 WHERE world_id=? AND action_id=?""",
+            (world.world_id, action["action_id"])).fetchone()
+        assert row is not None
+        payload = json.loads(row["reservation_json"])
+        if attack == "relief":
+            payload["thirst_relief"] = (
+                0.99 if payload["thirst_relief"] != 0.99 else 0.01)
+        elif attack == "actor":
+            payload["actor_id"] = people[7].character_id
+        else:
+            payload["volume_ml"] += 1
+        c.execute("""UPDATE core_activity_drink_reservations_v1 SET reservation_json=?
+            WHERE world_id=? AND action_id=?""",
+            (json.dumps(payload), world.world_id, action["action_id"]))
+    with pytest.raises(PhysicalEffectBlocked):
+        certify_b_physical_effect_v2(store, world.world_id)
+
+
+@pytest.mark.parametrize("field", ["character_id", "world_id"])
+def test_midnight_snapshot_actor_and_world_identity_cannot_be_forged(tmp_path, field):
+    """Matching body alone must not certify another resident or another world."""
+    store, world, people, core = _fixture(tmp_path, days=30)
+    advance(core, world, people, 86400, prefix="adversarial-midnight")
+    proof = certify_b_physical_effect_v2(store, world.world_id)
+    assert proof["verified_day_end_resident_records"] == 12
+    with store._connect() as c:
+        row = c.execute("""SELECT rowid,state_json FROM core_activity_day_snapshots_v1
+            WHERE world_id=? AND actor_id=?""",
+            (world.world_id, people[0].character_id)).fetchone()
+        assert row is not None
+        payload = json.loads(row["state_json"])
+        payload[field] = (people[1].character_id if field == "character_id"
+                          else "another-world")
+        c.execute("""UPDATE core_activity_day_snapshots_v1 SET state_json=?
+            WHERE rowid=?""", (json.dumps(payload), row["rowid"]))
+    with pytest.raises(PhysicalEffectBlocked, match="snapshot actor/world identity"):
+        certify_b_physical_effect_v2(store, world.world_id)
