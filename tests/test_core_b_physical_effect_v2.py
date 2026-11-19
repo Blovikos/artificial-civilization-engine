@@ -279,11 +279,13 @@ def test_real_paid_flour_purchase_and_eat_certify_v2_with_source_guard(tmp_path)
     buy_intervals = advance(core, world, people, 300, prefix="v2-paid-buy")
     assert sum(r["elapsed_seconds"] for r in buy_intervals) == 300
     with store._connect() as c:
-        row = c.execute("""SELECT purchase_json FROM enterprise_purchases
-            WHERE world_id=? AND buyer_character_id=?""",
-            (world.world_id, eater.character_id)).fetchone()
-        assert row is not None
-        purchase = EnterprisePurchase.model_validate_json(row["purchase_json"])
+        rows = c.execute("""SELECT purchase_json FROM enterprise_purchases
+            WHERE world_id=?""", (world.world_id,)).fetchall()
+        purchases = [EnterprisePurchase.model_validate_json(r["purchase_json"])
+                     for r in rows]
+        matches = [p for p in purchases if p.buyer_character_id == eater.character_id]
+        assert len(matches) == 1
+        purchase = matches[0]
         assert c.execute("""SELECT 1 FROM economic_transactions
             WHERE world_id=? AND transaction_id=?""",
             (world.world_id, purchase.transaction_id)).fetchone() is not None
