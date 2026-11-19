@@ -263,3 +263,80 @@ def test_forged_sleep_bonus_even_with_recomputed_digest_is_not_certified(tmp_pat
             receipt_json=? WHERE rowid=?""", (json.dumps(record), row["rowid"]))
     with pytest.raises(PhysicalEffectBlocked):
         certify_b_physical_effect_v2(store, world.world_id)
+
+
+def test_real_paid_flour_purchase_and_eat_certify_v2_with_source_guard(tmp_path):
+    """Genuine Economist debit + Biology relief must certify; forged origin may not."""
+    from app.domain.enterprise import EnterprisePurchase
+
+    store, world, people, core = _fixture(tmp_path, days=30)
+    dispatcher = ResidentLivelihoodDispatcherV1(core)
+    eater = people[6]  # Worker at the first firm's location; not the seller.
+    purchased = dispatcher.invite(
+        world, people, eater.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("buy",)))
+    assert purchased["status"] == "active"
+    buy_intervals = advance(core, world, people, 300, prefix="v2-paid-buy")
+    assert sum(r["elapsed_seconds"] for r in buy_intervals) == 300
+    with store._connect() as c:
+        row = c.execute("""SELECT purchase_json FROM enterprise_purchases
+            WHERE world_id=? AND buyer_character_id=?""",
+            (world.world_id, eater.character_id)).fetchone()
+        assert row is not None
+        purchase = EnterprisePurchase.model_validate_json(row["purchase_json"])
+        assert c.execute("""SELECT 1 FROM economic_transactions
+            WHERE world_id=? AND transaction_id=?""",
+            (world.world_id, purchase.transaction_id)).fetchone() is not None
+        assert c.execute("""SELECT COUNT(*) FROM economy_b_eat_debits_v1
+            WHERE world_id=?""", (world.world_id,)).fetchone()[0] == 0
+
+    # Biology's original hunger accumulation, never fabricated food or time.
+    advance(core, world, people, 16 * 3600, prefix="v2-paid-hunger")
+    assert eater.body.hunger >= 0.4
+    meal = dispatcher.invite(
+        world, people, eater.character_id,
+        ExplicitOfflineLivelihoodFixtureV1(preference=("eat",)))
+    assert meal["status"] == "active"
+    before = eater.body.hunger
+    eat_intervals = advance(core, world, people, 1800, prefix="v2-paid-eat")
+    assert sum(r["elapsed_seconds"] for r in eat_intervals) == 1800
+    assert eater.body.hunger < before
+
+    with store._connect() as c:
+        debit_row = c.execute("""SELECT receipt_json FROM economy_b_eat_debits_v1
+            WHERE world_id=? AND action_id=?""",
+            (world.world_id, meal["action_id"])).fetchone()
+        owner_row = c.execute("""SELECT receipt_json FROM
+            core_activity_livelihood_receipts_v1
+            WHERE world_id=? AND action_id=?""",
+            (world.world_id, meal["action_id"])).fetchone()
+        assert debit_row is not None and owner_row is not None
+        debit, owner = json.loads(debit_row["receipt_json"]), json.loads(owner_row["receipt_json"])
+        assert debit["actor_id"] == eater.character_id
+        assert debit["purchase_id"] == purchase.purchase_id
+        assert debit["purchase_transaction_id"] == purchase.transaction_id
+        assert debit["quantity_before_units"] - debit["quantity_after_units"] == 1
+        assert owner["economy"]["debit_receipt_id"] == debit["debit_receipt_id"]
+        assert owner["biology"]["debit_receipt_id"] == debit["debit_receipt_id"]
+        assert owner["biology"]["hunger_after"] == eater.body.hunger
+    certificate = certify_b_physical_effect_v2(store, world.world_id)
+    assert set(certificate["charged_seconds_per_resident"].values()) == {
+        300 + 16 * 3600 + 1800
+    }
+    assert certify_b_physical_effect_v2(
+        SQLiteStore(store.database_path), world.world_id) == certificate
+
+    # Even mutually consistent, forged owner+Economy+Biology JSON cannot
+    # launder a non-existent paid origin transaction.
+    debit["purchase_transaction_id"] = "forged-unpaid-transaction"
+    owner["economy"]["purchase_transaction_id"] = "forged-unpaid-transaction"
+    owner["biology"]["purchase_transaction_id"] = "forged-unpaid-transaction"
+    with store._connect() as c:
+        c.execute("""UPDATE economy_b_eat_debits_v1 SET receipt_json=?
+            WHERE world_id=? AND action_id=?""",
+            (json.dumps(debit), world.world_id, meal["action_id"]))
+        c.execute("""UPDATE core_activity_livelihood_receipts_v1 SET receipt_json=?
+            WHERE world_id=? AND action_id=?""",
+            (json.dumps(owner), world.world_id, meal["action_id"]))
+    with pytest.raises(PhysicalEffectBlocked, match="genuine paid origin"):
+        certify_b_physical_effect_v2(store, world.world_id)
