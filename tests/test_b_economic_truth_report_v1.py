@@ -330,7 +330,7 @@ def test_no_rebranding_legacy_or_rc3_and_no_unsupported_90d(completed_world, tmp
             with pytest.raises(BEconomicReportUnverified):
                 _assemble(c, wid, witness, _effect(witness), SHA, {**SCENARIO, **patch})
         with pytest.raises(BEconomicReportUnverified):
-            _assemble(c, wid, witness, "not-a-SHA", SCENARIO)
+            _assemble(c, wid, witness, _effect(witness), "not-a-SHA", SCENARIO)
     finally:
         c.close()
     store = SQLiteStore(completed_world[0])
