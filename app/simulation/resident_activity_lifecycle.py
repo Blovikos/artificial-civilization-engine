@@ -16,6 +16,9 @@ from typing import Protocol
 from app.domain.models import CharacterState, WorldState
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.causal_time import V3_START_UTC, V3_END_UTC, V3_RESIDENTS, _body_hash, _utc_second
+from app.simulation.b_livelihood_horizon_v1 import (
+    proposed_b_horizon_end_v1, authoritative_b_horizon_end_v1,
+)
 
 LIFECYCLE_PROPERTY = "core_resident_activity_lifecycle_v1"
 PHYSICAL_PROPERTY = "core_activity_physical_contract_v1"
@@ -273,13 +276,17 @@ class ResidentActivityLifecycleV1:
                 # Never reopen an opted-in B world using the old production or
                 # physical-only writer after a provider/adapter downgrade.
                 raise ActivityBlocked("Signed livelihood enrollment excludes legacy B adapters.")
+        try:
+            maximum_utc = proposed_b_horizon_end_v1(world)
+        except ValueError as exc:
+            raise ActivityBlocked("Invalid or unapproved B horizon property") from exc
         if (type(world.properties.get(LIFECYCLE_PROPERTY)) is not int
                 or world.properties[LIFECYCLE_PROPERTY] != 1
                 or world.properties.get(PHYSICAL_PROPERTY) != self.physical.contract_version
                 or world.properties.get(DUE_PROPERTY) != self.due.contract_version
                 or world.properties.get(RESOURCE_PROPERTY) != self.resources.contract_version
                 or not _utc_second(world.simulation_time)
-                or not V3_START_UTC <= world.simulation_time <= V3_END_UTC):
+                or not V3_START_UTC <= world.simulation_time <= maximum_utc):
             raise ActivityBlocked("Unknown/unconfigured opt-in lifecycle or clock contract.")
 
     @staticmethod
@@ -319,6 +326,10 @@ class ResidentActivityLifecycleV1:
             # Exclusive with the serial RC3 writer, including durable proof
             # if its editable enrollment row has been lost or corrupted.
             self._assert_no_rc3(c, world.world_id)
+            try:
+                authoritative_b_horizon_end_v1(c, world)
+            except ValueError as exc:
+                raise ActivityBlocked("B horizon enrollment invalid during schema install") from exc
             previous_livelihood=self._livelihood_enrollment(c,world.world_id)
             if (previous_livelihood is not None
                     and world.properties.get("core_resident_livelihood_dispatcher_v1") != 1):
@@ -458,6 +469,10 @@ class ResidentActivityLifecycleV1:
              people: list[CharacterState]) -> dict[str, CharacterState]:
         self._gate(world)
         self._assert_no_rc3(c, world.world_id)
+        try:
+            authoritative_b_horizon_end_v1(c, world)
+        except ValueError as exc:
+            raise ActivityBlocked("B horizon enrollment invalid or downgraded") from exc
         persisted_livelihood=self._livelihood_enrollment(c,world.world_id)
         if (persisted_livelihood is not None
                 and world.properties.get("core_resident_livelihood_dispatcher_v1") != 1):
@@ -705,7 +720,7 @@ class ResidentActivityLifecycleV1:
             due = self.due.next_due_at(c, world)
             if due is not None and (not _utc_second(due) or due <= world.simulation_time):
                 raise ActivityBlocked("Settle due obligations before new action admission.")
-            if req.started_at + timedelta(seconds=req.duration_seconds) > V3_END_UTC:
+            if req.started_at + timedelta(seconds=req.duration_seconds) > proposed_b_horizon_end_v1(world):
                 raise ActivityBlocked("Action exceeds exclusive study horizon.")
             if c.execute("SELECT 1 FROM action_results WHERE action_id=?",
                          (req.action_id,)).fetchone():
@@ -770,7 +785,8 @@ class ResidentActivityLifecycleV1:
                 or not self._check_id(req.boundary_id)
                 or not _utc_second(req.at_utc) or not _utc_second(req.horizon_utc)
                 or type(req.expected_tick) is not int or req.expected_tick < 0
-                or req.horizon_utc <= req.at_utc or req.horizon_utc > V3_END_UTC):
+                or req.horizon_utc <= req.at_utc
+                or req.horizon_utc > proposed_b_horizon_end_v1(world)): 
             raise ActivityBlocked("Malformed boundary request.")
         identity = _fingerprint({**asdict(req), "at_utc": req.at_utc.isoformat(),
                                   "horizon_utc": req.horizon_utc.isoformat(),
@@ -833,7 +849,7 @@ class ResidentActivityLifecycleV1:
                 (req.at_utc + timedelta(days=1)).date(), datetime.min.time(),
                 tzinfo=timezone.utc,
             )
-            end = min(req.horizon_utc, tomorrow, V3_END_UTC,
+            end = min(req.horizon_utc, tomorrow, proposed_b_horizon_end_v1(world),
                       *(datetime.fromisoformat(a["ends_at"]) for a in active),
                       *([due] if due is not None else []),
                       *([opportunity] if opportunity is not None else []))
@@ -852,6 +868,11 @@ class ResidentActivityLifecycleV1:
             clones = [p.model_copy(deep=True) for p in
                       sorted(people, key=lambda p: p.character_id)]
             before = _body_hash(clones)
+            effect_capture = None
+            if not self.fixture_mode:
+                from app.simulation.core_b_physical_effect_v2 import capture_before_effect_v2
+                effect_capture = capture_before_effect_v2(
+                    c, world, clones, self.physical)
             unchanged = {p.character_id: p.model_dump(mode="json", exclude={"body"})
                          for p in clones}
             physical_receipts = ()
@@ -860,6 +881,11 @@ class ResidentActivityLifecycleV1:
             else:
                 physical_receipts = self.physical.advance_all_persisted(
                     c, world, clones, seconds, end, req.boundary_id)
+            effect_passive = None
+            if not self.fixture_mode:
+                from app.simulation.core_b_physical_effect_v2 import capture_passive_effect_v2
+                effect_passive = capture_passive_effect_v2(
+                    c, world, clones, effect_capture)
             if {p.character_id: p.model_dump(mode="json", exclude={"body"})
                 for p in clones} != unchanged:
                 raise ActivityBlocked("Physical adapter attempted non-body changes.")
@@ -983,6 +1009,12 @@ class ResidentActivityLifecycleV1:
                        "due_receipt_ids": list(due_receipts)}
             c.execute("INSERT INTO core_activity_boundaries_v1 VALUES(?,?,?,?)",
                       (req.world_id,req.boundary_id,identity,_json(receipt)))
+            if not self.fixture_mode:
+                from app.simulation.core_b_physical_effect_v2 import persist_boundary_effect_v2
+                persist_boundary_effect_v2(
+                    c, world, next_world, clones, effect_capture,
+                    effect_passive, req.boundary_id, end, seconds)
+                self._fault("after_physical_effect_receipt_sql")
             self._fault("after_receipt_sql")
         # In-memory state changes ONLY after successful SQLite commit.
         world.simulation_time = end
