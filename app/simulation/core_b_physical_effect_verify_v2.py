@@ -163,13 +163,32 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
             (world_id, aid), "finite water reservation")
         reserved = _obj(reservation["reservation_json"])
         src = d.get("source_object_id")
+        _require(src in world_start.objects, "Drink source absent from prior world")
+        # Recheck Biology's effective source policy as well as the signed hold.
+        from app.simulation.finite_drink_v1 import FiniteDrinkReservationV1, _parameters
+        try:
+            FiniteDrinkReservationV1.model_validate(reserved)
+            capacity, _, portion, duration, relief, origin = _parameters(
+                world_start.objects[src])
+        except (ValueError, TypeError) as exc:
+            raise PhysicalEffectBlocked("Unverifiable signed water source policy") from exc
         _require(ids == [row["receipt_id"]]
                  and r.get("action_id") == aid and r.get("kind") == "drink"
                  and r.get("completed_at") == action["ends_at"]
                  and d.get("action_id") == aid and _utc(d.get("completed_at")) == endpoint
+                 and reserved.get("world_id") == world_id
+                 and reserved.get("actor_id") == actor.character_id
+                 and reserved.get("action_id") == aid
                  and reserved.get("source_object_id") == src
-                 and reserved.get("origin_receipt") == d.get("origin_receipt")
-                 and reserved.get("volume_ml") == d.get("volume_ml")
+                 and reserved.get("source_owner_id") == world_start.objects[src].owner_character_id
+                 and reserved.get("location_id") == world_start.objects[src].location_id
+                 and reserved.get("origin_receipt") == d.get("origin_receipt") == origin
+                 and reserved.get("volume_ml") == d.get("volume_ml") == portion
+                 and reserved.get("source_capacity_ml") == capacity
+                 and reserved.get("duration_seconds") == duration == elapsed
+                 and reserved.get("thirst_relief") == d.get("thirst_relief") == relief
+                 and reserved.get("access_kind") == d.get("access_kind")
+                 and reserved.get("grant_id") == d.get("grant_id")
                  and _utc(reserved.get("due_at")) == endpoint
                  and _utc(reserved.get("started_at")) == _utc(action["started_at"])
                  and d.get("thirst_before") == body.thirst
@@ -177,7 +196,6 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
                  and type(d.get("volume_ml")) is int and d["volume_ml"] > 0
                  and d.get("stock_before_ml") - d.get("stock_after_ml") == d["volume_ml"],
                  "Unbacked finite-water debit or thirst relief")
-        _require(src in world_start.objects, "Drink source absent from prior world")
         water_deltas[src] = water_deltas.get(src, 0) + d["volume_ml"]
         body.thirst = d["thirst_after"]
     elif kind == "eat":
@@ -211,16 +229,59 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
                  and b.get("hunger_after") == max(0.0, body.hunger - b.get("hunger_relief", -1))
                  and _utc(b.get("completed_at")) == endpoint,
                  "Food relief is not linked to an actual paid one-unit stock debit")
-        purchase = _row(c, """SELECT purchase_json FROM enterprise_purchases
+        purchase = _row(c, """SELECT * FROM enterprise_purchases
             WHERE world_id=? AND purchase_id=?""",
             (world_id, debit["purchase_id"]), "original paid enterprise purchase")
-        paid = EnterprisePurchase.model_validate_json(purchase["purchase_json"])
-        _require(paid.transaction_id == debit["purchase_transaction_id"]
-                 and paid.world_id == world_id
-                 and c.execute("""SELECT 1 FROM economic_transactions
-                    WHERE world_id=? AND transaction_id=?""",
-                    (world_id, paid.transaction_id)).fetchone() is not None,
+        try:
+            paid = EnterprisePurchase.model_validate_json(purchase["purchase_json"])
+        except ValueError as exc:
+            raise PhysicalEffectBlocked("Food source has no genuine paid origin transaction") from exc
+        # Eaten stock may legitimately reach zero and disappear from inventory.
+        # Validate the historical purchase and signed action, not current stock.
+        _require(paid.purchase_id == purchase["purchase_id"]
+                 and paid.world_id == world_id == purchase["world_id"]
+                 and paid.offer_id == purchase["offer_id"]
+                 and paid.idempotency_key == purchase["idempotency_key"]
+                 and paid.buyer_character_id == actor.character_id
+                 and paid.buyer_organization_id is None
+                 and paid.quantity == 1
+                 and paid.received_stack_id == debit["stack_id"]
+                 and paid.transaction_id == debit["purchase_transaction_id"]
+                 and paid.idempotency_key.startswith("economy-b-buy:"),
                  "Food source has no genuine paid origin transaction")
+        buy_action = paid.idempotency_key[len("economy-b-buy:"):]
+        _require(bool(buy_action), "Food source has no genuine paid origin transaction")
+        signed_buy = _row(c, """SELECT * FROM economy_b_purchase_receipts_v1
+            WHERE world_id=? AND action_id=?""",
+            (world_id, buy_action), "signed original B purchase")
+        buy_receipt = _obj(signed_buy["receipt_json"])
+        _require(signed_buy["actor_id"] == actor.character_id
+                 and signed_buy["offer_id"] == paid.offer_id
+                 and buy_receipt.get("receipt_id") == "economy:b-buy:" + buy_action
+                 and buy_receipt.get("purchase_id") == paid.purchase_id
+                 and buy_receipt.get("transaction_id") == paid.transaction_id
+                 and buy_receipt.get("received_stack_id") == paid.received_stack_id
+                 and buy_receipt.get("amount_minor") == paid.amount_minor,
+                 "Food source has no genuine paid origin transaction")
+        claim = _row(c, """SELECT * FROM economy_b_eat_claims_v1
+            WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "consumed paid-food reservation")
+        _require(claim["actor_id"] == actor.character_id
+                 and claim["stack_id"] == debit["stack_id"]
+                 and claim["purchase_id"] == paid.purchase_id
+                 and claim["state"] == "consumed"
+                 and _utc(claim["started_at"]) == _utc(action["started_at"])
+                 and _utc(claim["ends_at"]) == endpoint,
+                 "Food source has no genuine paid origin transaction")
+        # Reuse Economist's read-only proof: enterprise-sale kind and amount,
+        # actual buyer/seller accounts, and both balanced signed postings.
+        from app.simulation.b_livelihood_economy_v1 import EconomyBLivelihoodOwnerV1
+        try:
+            EconomyBLivelihoodOwnerV1._verify_purchase(
+                c, world_id, actor.character_id, paid)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise PhysicalEffectBlocked(
+                "Food source has no genuine paid origin transaction") from exc
         body.hunger = b["hunger_after"]
     elif kind == "harvest":
         _require(len(ids) == 2, "Unbacked harvest receipt")
@@ -476,6 +537,9 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
                          "Midnight lacks twelve real resident snapshots")
                 for s in snapshots:
                     saved = CharacterState.model_validate_json(s["state_json"])
+                    _require(saved.character_id == s["actor_id"]
+                             and saved.world_id == world_id,
+                             "UTC midnight snapshot actor/world identity mismatch")
                     _equal(saved.body, persons[s["actor_id"]].body,
                            "UTC midnight recorded body")
                 day_ends.append(end.isoformat())
