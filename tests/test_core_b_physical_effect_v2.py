@@ -497,3 +497,77 @@ def test_midnight_snapshot_actor_and_world_identity_cannot_be_forged(tmp_path, f
             WHERE rowid=?""", (json.dumps(payload), row["rowid"]))
     with pytest.raises(PhysicalEffectBlocked, match="snapshot actor/world identity"):
         certify_b_physical_effect_v2(store, world.world_id)
+
+
+@pytest.mark.parametrize("attack", [
+    "owner_actor", "owner_relief", "owner_stack", "owner_started",
+    "reservation_relief", "reservation_actor", "reservation_stack",
+])
+def test_biology_owned_food_completion_matches_signed_hold(tmp_path, attack):
+    """V2 must bind nutrition and real eater to the immutable typed start hold."""
+    store, world, people, purchase, meal = _certified_real_paid_meal(tmp_path)
+    aid = meal["action_id"]
+    with store._connect() as c:
+        row = c.execute("""SELECT receipt_json FROM core_activity_livelihood_receipts_v1
+            WHERE world_id=? AND action_id=?""", (world.world_id, aid)).fetchone()
+        assert row is not None
+        owner = json.loads(row["receipt_json"])
+        hold = c.execute("""SELECT reservation_json FROM
+            core_activity_owned_food_biology_v1 WHERE world_id=? AND action_id=?""",
+            (world.world_id, aid)).fetchone()
+        assert hold is not None
+        reserved = json.loads(hold["reservation_json"])
+        if attack == "owner_actor":
+            owner["biology"]["actor_id"] = people[7].character_id
+        elif attack == "owner_relief":
+            # Both relief values clamp to zero: arithmetic alone cannot prove
+            # nutrition provenance without the original signed food reservation.
+            assert owner["biology"]["hunger_after"] == 0.0
+            assert owner["biology"]["hunger_before"] < 0.55
+            owner["biology"]["hunger_relief"] = 0.99
+        elif attack == "owner_stack":
+            owner["biology"]["stack_id"] = "forged-biology-stack"
+        elif attack == "owner_started":
+            owner["biology"]["started_at"] = "2034-12-31T00:00:00+00:00"
+        elif attack == "reservation_relief":
+            reserved["hunger_relief"] = 0.99
+        elif attack == "reservation_actor":
+            reserved["actor_id"] = people[7].character_id
+        elif attack == "reservation_stack":
+            reserved["stack_id"] = "forged-signed-food-stack"
+        c.execute("""UPDATE core_activity_livelihood_receipts_v1 SET receipt_json=?
+            WHERE world_id=? AND action_id=?""",
+            (json.dumps(owner), world.world_id, aid))
+        c.execute("""UPDATE core_activity_owned_food_biology_v1 SET reservation_json=?
+            WHERE world_id=? AND action_id=?""",
+            (json.dumps(reserved), world.world_id, aid))
+    with pytest.raises(PhysicalEffectBlocked):
+        certify_b_physical_effect_v2(store, world.world_id)
+
+
+@pytest.mark.parametrize("field", ["character_id", "world_id"])
+def test_final_head_identity_rejects_coherently_rehashed_state(tmp_path, field):
+    """A matching body and recomputed carry CAS hash cannot rename a resident."""
+    from hashlib import sha256
+    from app.domain.models import CharacterState
+
+    store, world, people, core = _fixture(tmp_path, days=30)
+    advance(core, world, people, 86400, prefix="adversarial-final-head")
+    assert certify_b_physical_effect_v2(store, world.world_id)
+    with store._connect() as c:
+        row = c.execute("""SELECT character_id,state_json FROM character_snapshots
+            WHERE world_id=? AND character_id=?""",
+            (world.world_id, people[0].character_id)).fetchone()
+        assert row is not None
+        saved = CharacterState.model_validate_json(row["state_json"])
+        forged = saved.model_copy(update={
+            field: people[1].character_id if field == "character_id" else "another-world"
+        }).model_dump_json()
+        c.execute("""UPDATE character_snapshots SET state_json=?
+            WHERE world_id=? AND character_id=?""",
+            (forged, world.world_id, row["character_id"]))
+        c.execute("""UPDATE core_activity_physical_carry_v1
+            SET body_snapshot_sha256=? WHERE world_id=? AND actor_id=?""",
+            (sha256(forged.encode()).hexdigest(), world.world_id, row["character_id"]))
+    with pytest.raises(PhysicalEffectBlocked, match="final.*identity"):
+        certify_b_physical_effect_v2(store, world.world_id)
