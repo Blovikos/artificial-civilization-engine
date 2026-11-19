@@ -127,7 +127,8 @@ def _same_typed_food_debit(owner, persisted):
         return False
 
 
-def _completion(c, world_id, action, body, world_start, water_deltas, actor):
+def _completion(c, world_id, action, body, world_start, water_deltas, actor,
+                causal_food_start_worlds):
     """Recompute only the terminal Biology delta; never re-run an economy writer."""
     aid, kind = action["action_id"], action["kind"]
     ids = action["terminal"]["domain_receipt_ids"]
@@ -302,6 +303,13 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
             started_at,ends_at FROM core_activity_actions_v1
             WHERE world_id=? AND action_id=?""",
             (world_id, aid), "original food action identity")
+        # The intent is not a source of its own nutrition authority: a forged
+        # start_world_json can agree with both owner and hold after hunger clamps.
+        # Bind the complete original JSON to Core's independently persisted v2
+        # opening/ordered boundary world at the action's actual UTC start.
+        _require(intent["start_world_json"] ==
+                 causal_food_start_worlds.get(action["started_at"]),
+                 "Biology food start world disagrees with v2 causal world at action start")
         try:
             reserved = OwnedFoodReservationV1.model_validate_json(hold["reservation_json"])
             start_world = WorldState.model_validate_json(intent["start_world_json"])
@@ -491,6 +499,13 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
                  "Duplicate signed v2 identity")
         cursor = _utc(enrollment["opening_utc"])
         previous_world = opening["world_json"]
+        # Cache only real eat start timestamps, not every full D30/D90 world.
+        # Each value is captured from the v2 causal world history (not intent,
+        # fingerprint or any other mutable copy of the action's own claim).
+        food_start_times = {r["started_at"] for r in c.execute(
+            """SELECT DISTINCT started_at FROM core_activity_actions_v1
+               WHERE world_id=? AND kind='eat'""", (world_id,))}
+        causal_food_start_worlds = {}
         seconds_per_actor = {aid: 0 for aid in sorted(V3_RESIDENTS)}
         day_ends = []
         tick = None
@@ -513,6 +528,10 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
             _require(v2boundary is not None and
                      v2boundary["world_before_json"] == previous_world,
                      "World state changed outside signed boundary")
+            if start.isoformat() in food_start_times:
+                _require(start.isoformat() not in causal_food_start_worlds,
+                         "Repeated start UTC in signed food causal history")
+                causal_food_start_worlds[start.isoformat()] = v2boundary["world_before_json"]
             world_before = WorldState.model_validate_json(previous_world)
             world_after = WorldState.model_validate_json(v2boundary["world_after_json"])
             _require(world_before.world_id == world_id
@@ -583,7 +602,8 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
                          "Occupied resident completed more than one same-time action")
                 for t in terminals:
                     all_terminals.append(t["action_id"])
-                    _completion(c, world_id, t, expected, world_before, water_deltas, actor)
+                    _completion(c, world_id, t, expected, world_before, water_deltas, actor,
+                                causal_food_start_worlds)
                 _equal(complete, expected, "actor-only terminal settlement")
                 persons[aid].body = complete
                 carries[aid] = carry_final
