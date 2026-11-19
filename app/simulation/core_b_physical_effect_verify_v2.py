@@ -197,8 +197,9 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
                  and debit.get("debit_receipt_id") == ids[0]
                  and ids[1] == "biology:b-owned-food:" + aid
                  and debit.get("world_id") == world_id
-                 and debit.get("actor_id") == actor
-                 and row["actor_id"] == actor and row["stack_id"] == debit.get("stack_id")
+                 and debit.get("actor_id") == actor.character_id
+                 and row["actor_id"] == actor.character_id
+                 and row["stack_id"] == debit.get("stack_id")
                  and debit.get("consumed_units") == 1
                  and debit.get("quantity_before_units") - debit.get("quantity_after_units") == 1
                  and _utc(debit.get("completed_at")) == endpoint
