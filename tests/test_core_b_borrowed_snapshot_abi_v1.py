@@ -190,3 +190,39 @@ def test_failed_external_writer_rollback_does_not_change_shared_proof(signed_wor
         c.execute("BEGIN")
         assert _pair(store, world_id, c) == expected
         assert _pair(store, world_id, c) == expected
+
+
+def test_borrowed_uncommitted_schema_replacement_before_query_only_fails_closed(
+    signed_world,
+):
+    """CREATE TABLE AS SELECT/ALTER do not increment SQLite total_changes.
+
+    A caller may replace a proof table inside an uncommitted transaction,
+    then switch query_only on. Both real certifiers must reject this borrowed
+    connection even if the copied rows still form valid signed proof.
+    """
+    store, world_id = signed_world
+    with store._connect() as c:
+        c.execute("BEGIN")
+        c.execute(
+            "ALTER TABLE world_snapshots RENAME TO audit_original_world_snapshots"
+        )
+        c.execute(
+            "CREATE TABLE world_snapshots AS "
+            "SELECT * FROM audit_original_world_snapshots"
+        )
+        assert c.total_changes == 0
+        c.execute("PRAGMA query_only=ON")
+        assert c.in_transaction
+        assert c.execute("PRAGMA query_only").fetchone()[0] == 1
+        assert c.execute("SELECT 1 FROM world_snapshots WHERE world_id=?",
+                         (world_id,)).fetchone() is not None
+        _must_reject_both(store, world_id, c)
+        assert c.in_transaction
+        c.execute("PRAGMA query_only=OFF")
+        c.rollback()  # caller alone owns rollback
+
+    # The same signed world remains certified after caller-owned rollback.
+    assert certify_b_physical_time_v1(store, world_id)["boundary_count"] > 0
+    assert certify_b_physical_effect_v2(store, world_id)[
+        "verified_day_end_resident_records"] == 12
