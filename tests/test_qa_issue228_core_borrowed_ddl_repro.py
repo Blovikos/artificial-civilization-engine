@@ -38,10 +38,10 @@ def genuine_signed_day(tmp_path_factory):
         ), world, people,
     )
     assert certify_b_physical_time_v1(
-        store, world.world_id, required_days=1,
+        store, world.world_id,
     )["verified_day_end_resident_records"] == 12
     assert certify_b_physical_effect_v2(
-        store, world.world_id, required_days=1,
+        store, world.world_id,
     )["verified_day_end_resident_records"] == 12
     return path, world.world_id
 
@@ -79,15 +79,15 @@ def test_borrowed_uncommitted_ddl_schema_swap_must_reject_even_if_rows_intact(
         # REQUIRED: Core must reject an uncommitted caller-written schema,
         # regardless of total_changes, intact rows or active query_only.
         with pytest.raises(blocked):
-            certifier(store, world_id, required_days=1, connection=connection)
+            certifier(store, world_id, connection=connection)
 
         # The borrowed transaction remains the CALLER's responsibility.
         assert connection.in_transaction
         connection.rollback()
 
     assert certify_b_physical_time_v1(
-        store, world_id, required_days=1,
+        store, world_id,
     )["verified_day_end_resident_records"] == 12
     assert certify_b_physical_effect_v2(
-        store, world_id, required_days=1,
+        store, world_id,
     )["verified_day_end_resident_records"] == 12
