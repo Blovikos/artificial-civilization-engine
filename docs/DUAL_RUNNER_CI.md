@@ -33,6 +33,41 @@ dispatcher + real-body evidence E2E, not a small fast smoke test.
 and `tests/test_prework_paid_food.py::test_two_listing_windows_preserve_morning_sales_and_consider_after_work_stock`
 also take about 20–22s in full pytest.
 
+### First candidate run after fast selection (real job logs)
+
+[PR #240 run #44447044374](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44447044374)
+on exact SHA `f6e4b0cc294d74696ef4e4bbc8a69f229c341644` completed
+**success**, with all five checks `completed/success`:
+`change-scope` plus 4/4 Python jobs.
+
+| Check | Actual runner | Pytest count / seconds | GitHub job |
+| --- | --- | --- | --- |
+| fast 3.11 | perviy | 283 passed / 67.60 | [135301668539](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44447044374/job/135301668539) |
+| fast 3.12 | tretiy | 283 passed / 66.71 | [135301668503](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44447044374/job/135301668503) |
+| full 3.11 | tretiy | 1218 passed / 242.88 | [135301668538](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44447044374/job/135301668538) |
+| full 3.12 | perviy | 1218 passed / 247.11 | [135301668528](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44447044374/job/135301668528) |
+
+Workflow created `02:49:07Z`, completed `02:55:48Z`: **6m41s**.
+Compared with the 8m18s PR #236 run (284 fast / 1218 full before the
+single fast deselection), this is **1m37s / 19.5% shorter** end-to-end,
+but on a different SHA and with one intentional selection difference.
+Compared against current-main push #44423437794 (same base test counts),
+fast 3.11 pytest fell from 148.64s to 67.60s (54.5%) and fast 3.12
+from 157.34s to 66.71s (57.6%). Full counts stayed 1218, with
+242.88/247.11s on the candidate versus 243.37/247.43s on main.
+The 30-day E2E still ran in full at 98.91s / 100.31s; no negative
+or replay assertions were changed. Both runners reported `/dev/vda1`
+ext4 and individual job-owned temp cleanup.
+
+**Low statistical confidence:** one post-change workflow, with historical
+references at different SHAs and changing external queue contention.
+The 4–5 minute aspiration is **not achieved** on the measured two-slot
+pool. The final docs-only follow-up commit changes the PR SHA, so its
+own required 4/4 checks must be reconfirmed: the earlier green run
+does not attest a later commit. No extra self-hosted listener, altered
+`xdist` mode, or domain performance claim was introduced. Core/QA
+handoff: [#241](https://github.com/Blovikos/artificial-civilization-engine/issues/241).
+
 ### Proposed change and safety boundary
 
 The focused command uses exact pytest `--deselect` for **one** 30-day E2E
@@ -61,8 +96,8 @@ access is introduced here.
 verification; capacity + inode checks; unique SSD `TMPDIR`, `--basetemp`,
 30s disk snapshots and safe job-only cleanup. Preserve all of these, docs-only
 classification, PR-only concurrency cancellation, `ace-heavy` segregation,
-pip cache and offline-only tests. The 4–5m target is an aspiration and is
-not yet measured for this candidate. Confirm final PR SHA, 4/4 job
+pip cache and offline-only tests. The first measured candidate run completed in 6m41s (not 4–5m); see
+above. Repeat on the final documentation SHA before considering merge. Confirm final PR SHA, 4/4 job
 conclusions, actual runner names, timestamps, durations and no SQLite
 conflicts before Lead/QA merge consideration.
 
