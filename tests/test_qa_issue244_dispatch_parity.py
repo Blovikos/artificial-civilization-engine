@@ -6,9 +6,11 @@ Core PR #243's own parity tests. It does not modify any production mechanism.
 from dataclasses import replace
 from datetime import timedelta
 from types import MethodType
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, uuid5, uuid4 as original_uuid4, UUID
+from itertools import count
 import random
 import sqlite3
+import sys
 
 import pytest
 
@@ -273,6 +275,20 @@ def _domain_fingerprint(store):
     return result
 
 
+def _control_generated_event_ids(monkeypatch):
+    """Reset UUID4 factory per cloned world: IDs, order and reference chains
+    must now match exactly rather than failing due to independent OS entropy.
+    Only the QA test environment changes, never production.
+    """
+    serial = count(1)
+    def _uuid4():
+        return UUID(int=next(serial), version=4)
+    for mod in tuple(sys.modules.values()):
+        if (getattr(mod, "__name__", "").startswith("app.")
+                and getattr(mod, "uuid4", None) is original_uuid4):
+            monkeypatch.setattr(mod, "uuid4", _uuid4)
+
+
 def test_independent_old_oldest_first_vs_new_full_30day_byte_parity(tmp_path, monkeypatch):
     """Exactly one bounded 30-day clone pair; no live LLM, no 80-world study."""
     f = _six_firms(tmp_path / "source", h=6, fee=0, regeneration=0)
@@ -285,9 +301,12 @@ def test_independent_old_oldest_first_vs_new_full_30day_byte_parity(tmp_path, mo
     old = old_f.dispatcher()
     old.step = MethodType(_pre241_step, old)
     with monkeypatch.context() as patch:
+        _control_generated_event_ids(patch)
         patch.setattr(v3_dispatch, "next_slot", _pre241_next_slot)
         _run_until(old, V3_END_UTC)
-    _run_until(current, V3_END_UTC)
+    with monkeypatch.context() as patch:
+        _control_generated_event_ids(patch)
+        _run_until(current, V3_END_UTC)
 
     a = _domain_fingerprint(legacy_store)
     b = _domain_fingerprint(f.store)
