@@ -37,18 +37,33 @@ def appointments():
 
 
 def next_slot(connection, world_id):
-    """Include every earlier unresolved slot, even after a process restart."""
+    """Find the oldest unresolved slot from live SQLite journals (never a cursor cache).
+
+    The fixed 30-day calendar previously issued a query per *past* care and
+    economic window on every invocation. Read the same journals once per
+    invocation, on the caller's connection, and check every slot in the
+    original chronological/ordinal order. In a writer this sees uncommitted
+    receipts and remains protected by its existing BEGIN IMMEDIATE and CAS.
+    """
     care_table = connection.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_recovery_decisions'"
     ).fetchone()
+    care_decisions = {}
+    if care_table:
+        for row in connection.execute(
+            """SELECT local_day,actor_id FROM daily_recovery_decisions
+               WHERE world_id=? AND local_day BETWEEN 0 AND 29""",
+            (world_id,),
+        ):
+            care_decisions.setdefault(row["local_day"], set()).add(row["actor_id"])
+
+    # Do not access economic tables before the earliest care slot is resolved:
+    # preserve the original fail-closed ordering when a plan is missing.
+    plan = None
+    completed_economic = None
     for window in appointments():
         if window.phase == "care":
-            completed = set()
-            if care_table:
-                completed = {r["actor_id"] for r in connection.execute(
-                    "SELECT actor_id FROM daily_recovery_decisions WHERE world_id=? AND local_day=?",
-                    (world_id, window.day),
-                )}
+            completed = care_decisions.get(window.day, ())
             for index in range(12):
                 actor = f"resident-{index:03d}"
                 if actor not in completed:
@@ -57,19 +72,33 @@ def next_slot(connection, world_id):
                         continue
                     return window, actor
         else:
-            from app.experiments.v3_economic_slots import EconomicSlots
-            entry = EconomicSlots.next_pending(connection, world_id, window.phase, window.day)
-            if entry is None:
-                exists = connection.execute(
-                    "SELECT 1 FROM v3_economic_slot_plan WHERE world_id=? AND phase=? LIMIT 1",
-                    (world_id, window.phase),
-                ).fetchone()
-                if not exists:
-                    raise WorldIntervalBlocked("Missing immutable economic slot plan.")
-                continue
-            return window, f"econ:{entry['ordinal']}"
+            if plan is None:
+                plan = {}
+                for row in connection.execute(
+                    """SELECT phase,ordinal FROM v3_economic_slot_plan
+                       WHERE world_id=? AND phase IN
+                         ('harvest','prework_market','work','postwork_market')
+                       ORDER BY phase,ordinal""",
+                    (world_id,),
+                ):
+                    plan.setdefault(row["phase"], []).append(row["ordinal"])
+                completed_economic = {
+                    (row["local_day"], row["phase"], row["ordinal"])
+                    for row in connection.execute(
+                        """SELECT local_day,phase,ordinal FROM v3_economic_slot_results
+                           WHERE world_id=? AND local_day BETWEEN 0 AND 29
+                             AND phase IN
+                               ('harvest','prework_market','work','postwork_market')""",
+                        (world_id,),
+                    )
+                }
+            ordinals = plan.get(window.phase)
+            if not ordinals:
+                raise WorldIntervalBlocked("Missing immutable economic slot plan.")
+            for ordinal in ordinals:
+                if (window.day, window.phase, ordinal) not in completed_economic:
+                    return window, f"econ:{ordinal}"
     return None, None  # Every decision slot has a durable outcome.
-
 
 class StudyTime(SixFirmTransactionalWorldTime):
     """Recheck eligibility against the writer snapshot and persist its evidence."""
@@ -129,8 +158,26 @@ class StudyDispatcher:
 
     def step(self):
         """Process due obligations, then expose the earliest unresolved slot or commit quiet."""
-        world = self.store.load_world(self.world_id)
-        people = [self.store.load_character(f"resident-{index:03d}") for index in range(12)]
+        # Read the same twelve persisted snapshots in ONE read-only SQLite
+        # transaction. No cross-step cache: all authoritative writers still
+        # validate the complete population and world under BEGIN IMMEDIATE.
+        from app.domain.models import WorldState, CharacterState
+        ids = tuple(f"resident-{index:03d}" for index in range(12))
+        with self.store._connect() as connection:
+            connection.execute("BEGIN")
+            saved_world = connection.execute(
+                "SELECT state_json FROM world_snapshots WHERE world_id=?", (self.world_id,),
+            ).fetchone()
+            saved_people = connection.execute(
+                "SELECT character_id,state_json FROM character_snapshots "
+                "WHERE character_id IN (" + ",".join("?" for _ in ids) + ")",
+                ids,
+            ).fetchall()
+        world = (WorldState.model_validate_json(saved_world["state_json"])
+                 if saved_world is not None else None)
+        by_id = {row["character_id"]: CharacterState.model_validate_json(row["state_json"])
+                 for row in saved_people}
+        people = [by_id.get(actor_id) for actor_id in ids]
         if world is None or any(p is None for p in people):
             raise WorldIntervalBlocked("Incomplete persisted study population.")
         if not V3_START_UTC <= world.simulation_time < V3_END_UTC:
