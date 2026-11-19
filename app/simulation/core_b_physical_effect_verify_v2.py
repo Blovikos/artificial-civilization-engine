@@ -5,6 +5,9 @@ run in one SQLite snapshot. Neither reports nor JSON become a state writer.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
+import sqlite3
+
 from datetime import datetime, timedelta, timezone
 import json
 
@@ -419,14 +422,18 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor,
         raise PhysicalEffectBlocked("Unknown completed action cannot grant certified effect")
 
 
-def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
+def certify_b_physical_effect_v2(store, world_id, *, required_days=None,
+                                 connection: sqlite3.Connection | None = None):
     """Independently replay actual body law and signed endpoint links without writes."""
     _require(isinstance(world_id, str) and bool(world_id), "World id required")
     _require(required_days is None or (
         type(required_days) is int and required_days in (30, 90)),
         "Only exact D30 or D90 certification supported")
-    with store._connect() as c:
-        c.execute("BEGIN")
+    # One pinned observer transaction also covers the Core v1 and Economist joins.
+    # An external read connection is never committed or closed by this verifier.
+    with (store._connect() if connection is None else nullcontext(connection)) as c:
+        if connection is None:
+            c.execute("BEGIN")
         tables = {r["name"] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         _require({ENROLL_TABLE, RECEIPT_TABLE, BOUNDARY_TABLE,
                   "core_activity_boundaries_v1", "core_activity_physical_receipts_v1",
