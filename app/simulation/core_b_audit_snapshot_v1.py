@@ -6,10 +6,29 @@ This is an observer-only precondition, not a SQLite writer/transaction manager.
 from __future__ import annotations
 
 import os
+from contextlib import closing
 from pathlib import Path
 import sqlite3
 
 from app.persistence.sqlite_store import SQLiteStore
+
+
+
+def _schema_state(connection: sqlite3.Connection) -> tuple:
+    """Read the schema and generation in one pinned, connection-local snapshot.
+
+    SQLite total_changes deliberately excludes DDL such as ALTER TABLE and
+    CREATE TABLE AS SELECT. Inspecting the schema alone on the borrowed
+    connection cannot reveal that those changes are not committed.
+    """
+    entries = tuple(tuple(row) for row in connection.execute(
+        "SELECT type,name,tbl_name,sql FROM main.sqlite_master "
+        "ORDER BY type,name,tbl_name,sql"
+    ).fetchall())
+    version = connection.execute("PRAGMA main.schema_version").fetchone()
+    if version is None:
+        raise sqlite3.DatabaseError("Absent main schema generation")
+    return version[0], entries
 
 
 def validate_borrowed_audit_snapshot_v1(
@@ -20,7 +39,7 @@ def validate_borrowed_audit_snapshot_v1(
     """Require a clean, active, read-only snapshot of this store's on-disk DB.
 
     query_only can be enabled *after* uncommitted DML; total_changes makes
-    that unsafe case fail closed. It also conservatively rejects reused
+    that unsafe DML case fail closed; a separate committed-schema comparison\n    guards against uncommitted DDL. It also conservatively rejects reused
     connections with historical committed DML. Auditors must borrow a fresh
     SELECT-only connection, not a previously used writer.
     """
@@ -53,8 +72,17 @@ def validate_borrowed_audit_snapshot_v1(
             raise blocked("Borrowed audit snapshot has no on-disk DB identity")
         if not os.path.samefile(expected, actual):
             raise blocked("Borrowed audit snapshot refers to a foreign store")
-        # A deferred BEGIN alone has no pinned SQLite read snapshot until its
-        # first actual read. This SELECT pins main within the caller's BEGIN.
-        connection.execute("SELECT name FROM main.sqlite_master LIMIT 1").fetchone()
+        # First SELECT pins the caller's deferred BEGIN. A read-only second
+        # connection examines only the committed *schema*, never the world
+        # evidence. The actual v1/v2/Economist proofs still share precisely
+        # one caller-owned snapshot. Divergence fails closed: SQLite DDL can
+        # mutate a transaction without increasing total_changes (e.g. CTAS),
+        # even if query_only was enabled afterwards.
+        borrowed_schema = _schema_state(connection)
+        with closing(sqlite3.connect(expected.as_uri() + "?mode=ro", uri=True)) as baseline:
+            baseline.execute("BEGIN")
+            committed_schema = _schema_state(baseline)
+        if borrowed_schema != committed_schema:
+            raise blocked("Borrowed audit snapshot contains uncommitted schema changes")
     except (sqlite3.Error, OSError) as exc:
         raise blocked("Borrowed audit snapshot identity/read check failed") from exc
