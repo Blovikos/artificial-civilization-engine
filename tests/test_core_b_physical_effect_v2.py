@@ -382,6 +382,64 @@ def _certified_real_paid_meal(tmp_path):
     return store, world, people, purchase, meal
 
 
+
+def test_three_record_clamped_food_relief_cannot_rewrite_true_start_world(tmp_path):
+    """Biology #225 P1: coherent owner+hold+intent policy forgery must be rejected.
+
+    All authoritative v2 boundary/opening worlds, paid debits and body history
+    are untouched. Both original and forged relief clamp hunger to zero.
+    """
+    store, world, people, purchase, meal = _certified_real_paid_meal(tmp_path)
+    aid = meal["action_id"]
+    with store._connect() as c:
+        owner = json.loads(c.execute(
+            """SELECT receipt_json FROM core_activity_livelihood_receipts_v1
+               WHERE world_id=? AND action_id=?""",
+            (world.world_id, aid)).fetchone()["receipt_json"])
+        reserved = json.loads(c.execute(
+            """SELECT reservation_json FROM core_activity_owned_food_biology_v1
+               WHERE world_id=? AND action_id=?""",
+            (world.world_id, aid)).fetchone()["reservation_json"])
+        intent = json.loads(c.execute(
+            """SELECT start_world_json FROM core_activity_livelihood_intents_v1
+               WHERE world_id=? AND action_id=?""",
+            (world.world_id, aid)).fetchone()["start_world_json"])
+        started = c.execute(
+            """SELECT started_at FROM core_activity_actions_v1
+               WHERE world_id=? AND action_id=?""",
+            (world.world_id, aid)).fetchone()["started_at"]
+        causal_worlds = [
+            json.loads(r["world_before_json"])
+            for r in c.execute(
+                """SELECT world_before_json FROM core_activity_physical_effect_boundaries_v2
+                   WHERE world_id=?""", (world.world_id,))
+            if json.loads(r["world_before_json"])["simulation_time"] == started
+        ]
+        assert len(causal_worlds) == 1
+        assert causal_worlds[0] == intent
+        assert owner["biology"]["hunger_before"] < 0.55
+        assert owner["biology"]["hunger_after"] == 0.0
+        assert owner["biology"]["hunger_relief"] == reserved["hunger_relief"] == 0.55
+
+        owner["biology"]["hunger_relief"] = 0.99
+        reserved["hunger_relief"] = 0.99
+        intent["properties"]["paid_flour_hunger_relief"] = 0.99
+        c.execute(
+            """UPDATE core_activity_livelihood_receipts_v1 SET receipt_json=?
+               WHERE world_id=? AND action_id=?""",
+            (json.dumps(owner), world.world_id, aid))
+        c.execute(
+            """UPDATE core_activity_owned_food_biology_v1 SET reservation_json=?
+               WHERE world_id=? AND action_id=?""",
+            (json.dumps(reserved), world.world_id, aid))
+        c.execute(
+            """UPDATE core_activity_livelihood_intents_v1 SET start_world_json=?
+               WHERE world_id=? AND action_id=?""",
+            (json.dumps(intent), world.world_id, aid))
+    with pytest.raises(PhysicalEffectBlocked, match="food start world"):
+        certify_b_physical_effect_v2(store, world.world_id)
+
+
 @pytest.mark.parametrize("attack", [
     "delete_two_postings", "delete_one_posting", "alter_posting_amount",
     "wrong_buyer", "wrong_sale_kind", "wrong_sale_amount",
