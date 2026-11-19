@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Blovikos/artificial-civilization-engine/blob/main/docs/specifications/B_ECONOMIC_TRUTH_REPORT_V1.schema.json",
   "title": "ACE signed B read-only economic truth report v1",
-  "description": "Engineering receipt join, not research inference, profit estimate or source-SHA attestation. No B90 output until Core #231 certified verifier is signed.",
+  "description": "Read-only economic proof, dependent on BOTH Core v1 UTC coverage and independently replayed Biology physical-effect v2. Engineering only; not science or SHA attestation.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -45,7 +45,10 @@
         "biology_physical_contract",
         "world_checkpoint_utc",
         "economy_record_policy",
-        "core_horizon_contract"
+        "core_horizon_contract",
+        "physical_effect_contract",
+        "physical_effect_profile_sha256",
+        "physical_effect_measurement_status"
       ],
       "properties": {
         "source_sha_claimed": {
@@ -77,6 +80,16 @@
             "signed_b_30_v1",
             "livelihood_b_horizon_90_v1"
           ]
+        },
+        "physical_effect_contract": {
+          "const": "biology.physical_effect_receipt.v2"
+        },
+        "physical_effect_profile_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "physical_effect_measurement_status": {
+          "const": "engineering_effects_certified_owner_qa_pending"
         }
       }
     },

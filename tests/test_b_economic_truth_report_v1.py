@@ -4,6 +4,8 @@ The hand-supplied certificate in _assemble tests is ONLY an internal unit
 fixture. Public API obtains it exclusively from Core; it cannot be injected.
 """
 from datetime import timedelta
+from types import ModuleType
+import sys
 from pathlib import Path
 import json
 import sqlite3
@@ -15,11 +17,11 @@ from app.simulation.resident_activity_lifecycle import ActivityBoundaryV1
 from app.simulation.resident_livelihood_dispatcher_v1 import ExplicitOfflineLivelihoodFixtureV1
 from app.experiments.b_economic_truth_report_v1 import (
     BEconomicReportUnverified, _assemble, _financial,
-    certify_b_economic_report_v1, CONTRACT, CORE_V1,
+    certify_b_economic_report_v1, CONTRACT, CORE_V1, BIOLOGY_V2,
 )
 from test_resident_livelihood_dispatcher_v1 import upgraded, sourced_funded_world
 
-SHA = "a83c80edb7b8aa2936ecfada847281fabd6aebb2"
+SHA = "5821af0df5ba777dcdb73435dfb1cd0687131611"
 SCENARIO = {"family": "B", "version": "livelihood_b_v1",
             "seed": 77, "days": 30, "initial_condition": "rested"}
 
@@ -39,6 +41,22 @@ def _witness(start, world_id, resident_ids, days=30):
             (start + timedelta(days=i)).isoformat()
             for i in range(1, days + 1)],
         "measurement_status": "engineering_only_not_historical_survival",
+    }
+
+
+def _effect(witness):
+    # Synthetic PRIVATE unit-only effect dictionary. It is not Core v2 proof
+    # and is never injectable through certify_b_economic_report_v1.
+    return {
+        "contract_version": BIOLOGY_V2, "world_id": witness["world_id"],
+        "profile_sha256": "f" * 64,
+        "from_utc": witness["from_utc"], "head_utc": witness["head_utc"],
+        "charged_seconds_per_resident": dict(witness["charged_seconds_per_resident"]),
+        "complete_day_end_checkpoints": list(witness["complete_day_end_checkpoints"]),
+        "verified_day_end_resident_records": 12 * witness["virtual_days_elapsed"],
+        "boundary_count": witness["boundary_count"],
+        "measurement_status": "engineering_effects_certified_owner_qa_pending",
+        "scientific_claim": False,
     }
 
 
@@ -105,7 +123,7 @@ def test_report_is_read_only_and_separates_wage_from_genuine_eating(completed_wo
         c.execute("BEGIN")
         snapshot = c.execute("SELECT hex(quote(state_json)) FROM world_snapshots WHERE world_id=?",
                              (wid,)).fetchone()[0]
-        report = _assemble(c, wid, witness, SHA, SCENARIO)
+        report = _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
         assert report["schema_version"] == CONTRACT
         assert report["population"]["day_end_samples_denominator"] == 360
         assert report["population"]["actual_full_interval_person_seconds"] == 12 * 30 * 86400
@@ -142,7 +160,7 @@ def test_incomplete_duplicate_or_foreign_core_coverage_blocks(
     try:
         mutation(witness)
         with pytest.raises(BEconomicReportUnverified):
-            _assemble(c, wid, witness, SHA, SCENARIO)
+            _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
     finally:
         c.close()
 
@@ -153,7 +171,7 @@ def test_missing_day_body_and_wrong_population_block(completed_world, tmp_path):
         c.execute("""DELETE FROM core_activity_day_snapshots_v1
                      WHERE rowid=(SELECT MIN(rowid) FROM core_activity_day_snapshots_v1)""")
         with pytest.raises(BEconomicReportUnverified):
-            _assemble(c, wid, witness, SHA, SCENARIO)
+            _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
     finally:
         c.close()
 
@@ -193,7 +211,7 @@ def _end(witness):
 
 
 @pytest.mark.parametrize("mutation", [
-    "paid_minor", "work_record", "terminal_receipt", "double_receipt",
+    "paid_minor", "zero_paid_minor", "work_record", "terminal_receipt", "double_receipt",
 ])
 def test_work_payroll_requires_signed_matching_action(completed_world, tmp_path, mutation):
     c, wid, witness = _copy(tmp_path, completed_world)
@@ -202,6 +220,12 @@ def test_work_payroll_requires_signed_matching_action(completed_world, tmp_path,
             r = c.execute("SELECT action_id,receipt_json FROM core_activity_paid_receipts_v1").fetchone()
             doc = json.loads(r["receipt_json"])
             doc["paid_minor"] += 1
+            c.execute("UPDATE core_activity_paid_receipts_v1 SET receipt_json=? WHERE action_id=?",
+                      (json.dumps(doc), r["action_id"]))
+        elif mutation == "zero_paid_minor":
+            r = c.execute("SELECT action_id,receipt_json FROM core_activity_paid_receipts_v1").fetchone()
+            doc = json.loads(r["receipt_json"])
+            doc["paid_minor"] = 0
             c.execute("UPDATE core_activity_paid_receipts_v1 SET receipt_json=? WHERE action_id=?",
                       (json.dumps(doc), r["action_id"]))
         elif mutation == "work_record":
@@ -218,7 +242,7 @@ def test_work_payroll_requires_signed_matching_action(completed_world, tmp_path,
             c.execute("INSERT INTO core_activity_paid_receipts_v1 VALUES(?,?,?,?)",
                       ("forged-action", wid, "economy:paid-work:forged-action", r["receipt_json"]))
         with pytest.raises(BEconomicReportUnverified):
-            _assemble(c, wid, witness, SHA, SCENARIO)
+            _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
     finally:
         c.close()
 
@@ -265,7 +289,7 @@ def test_paid_b_purchase_original_receipt_and_stock_fail_closed(
                 WHERE stack_id=(SELECT json_extract(receipt_json,'$.received_stack_id')
                 FROM economy_b_purchase_receipts_v1 LIMIT 1)""")
         with pytest.raises(BEconomicReportUnverified):
-            _assemble(c, wid, witness, SHA, SCENARIO)
+            _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
     finally:
         c.close()
 
@@ -291,7 +315,7 @@ def test_body_wage_contract_and_actual_output_corruption_fail_closed(
             c.execute("""DELETE FROM world_events WHERE world_id=? AND
                          event_type='organization.production_completed'""", (wid,))
         with pytest.raises(BEconomicReportUnverified):
-            _assemble(c, wid, witness, SHA, SCENARIO)
+            _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
     finally:
         c.close()
 
@@ -302,7 +326,7 @@ def test_no_rebranding_legacy_or_rc3_and_no_unsupported_90d(completed_world, tmp
         for patch in ({"family": "RC3"}, {"version": "legacy_3firm"},
                       {"days": 90}, {"initial_condition": "unknown"}):
             with pytest.raises(BEconomicReportUnverified):
-                _assemble(c, wid, witness, SHA, {**SCENARIO, **patch})
+                _assemble(c, wid, witness, _effect(witness), SHA, {**SCENARIO, **patch})
         with pytest.raises(BEconomicReportUnverified):
             _assemble(c, wid, witness, "not-a-SHA", SCENARIO)
     finally:
@@ -316,3 +340,63 @@ def test_no_rebranding_legacy_or_rc3_and_no_unsupported_90d(completed_world, tmp
     with pytest.raises(BEconomicReportUnverified):
         certify_b_economic_report_v1(store, wid, source_sha=SHA,
                                      scenario=SCENARIO)
+
+
+@pytest.mark.parametrize("tamper", [
+    "missing_v2", "old_v1_only", "foreign_world", "untrusted_status",
+    "scientific_claim", "other_rates_profile", "missing_resident", "short_interval",
+    "missing_midnight", "wrong_body_count", "different_boundary_count", "wrong_head",
+])
+def test_physical_effect_v2_is_independent_required_certificate(
+    completed_world, tmp_path, tamper
+):
+    c, wid, coverage = _copy(tmp_path, completed_world)
+    try:
+        effect = _effect(coverage)
+        if tamper == "missing_v2":
+            effect = None
+        elif tamper == "old_v1_only":
+            effect["contract_version"] = CORE_V1
+        elif tamper == "foreign_world":
+            effect["world_id"] = "foreign"
+        elif tamper == "untrusted_status":
+            effect["measurement_status"] = "engineering_only_not_historical_survival"
+        elif tamper == "scientific_claim":
+            effect["scientific_claim"] = True
+        elif tamper == "other_rates_profile":
+            effect["profile_sha256"] = "not-a-canonical-profile-hash"
+        elif tamper == "missing_resident":
+            effect["charged_seconds_per_resident"].pop(
+                next(iter(effect["charged_seconds_per_resident"])))
+        elif tamper == "short_interval":
+            actor = next(iter(effect["charged_seconds_per_resident"]))
+            effect["charged_seconds_per_resident"][actor] -= 1
+        elif tamper == "missing_midnight":
+            effect["complete_day_end_checkpoints"].pop()
+        elif tamper == "wrong_body_count":
+            effect["verified_day_end_resident_records"] -= 1
+        elif tamper == "different_boundary_count":
+            effect["boundary_count"] += 1
+        elif tamper == "wrong_head":
+            effect["head_utc"] = coverage["from_utc"]
+        with pytest.raises(BEconomicReportUnverified):
+            _assemble(c, wid, coverage, effect, SHA, SCENARIO)
+    finally:
+        c.close()
+
+
+def test_public_api_rejects_v1_coverage_if_v2_not_importable(
+    completed_world, monkeypatch
+):
+    path, wid, coverage = completed_world
+    fake_v1 = ModuleType("app.simulation.core_b_time_coverage_v1")
+    fake_v1.certify_b_physical_time_v1 = lambda *args, **kwargs: coverage
+    monkeypatch.setitem(sys.modules,
+        "app.simulation.core_b_time_coverage_v1", fake_v1)
+    # An authentic-looking old UTC certificate is insufficient to make the
+    # public observer report even one day-end severe-hunger statistic.
+    monkeypatch.setitem(sys.modules,
+        "app.simulation.core_b_physical_effect_verify_v2", None)
+    with pytest.raises(BEconomicReportUnverified, match="v2"):
+        certify_b_economic_report_v1(
+            SQLiteStore(path), wid, source_sha=SHA, scenario=SCENARIO)

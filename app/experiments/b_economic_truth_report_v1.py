@@ -1,6 +1,7 @@
 """#226: read-only, receipt-scoped B economic report; NOT an economic writer.
 
-The public entry point depends on Core's signed physical coverage witness.
+The public entry point requires BOTH Core's UTC coverage witness (v1) and
+its independently reconstructed Biology physical-effect certificate (v2).
 No observer-controlled certificate is accepted by the public entry point.
 Internal _assemble is for deterministic *unit* tests only, not an authority.
 """
@@ -25,6 +26,7 @@ from app.simulation.renewable_resources import RenewableHarvest, RenewableSource
 
 CONTRACT = "economy.b_economic_truth_report.v1"
 CORE_V1 = "core.b_physical_time_coverage.v1"
+BIOLOGY_V2 = "biology.physical_effect_receipt.v2"
 _REQUIRED = frozenset({
     "world_snapshots", "core_activity_actions_v1", "core_activity_day_snapshots_v1",
     "core_activity_boundaries_v1",
@@ -203,7 +205,7 @@ def _paid_transfer(txs: dict, accounts: dict, tid: str, world_id: str,
 
 
 def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
-              source_sha: str, scenario: dict) -> dict:
+              effect: dict, source_sha: str, scenario: dict) -> dict:
     """Package verified joins from an immutable read snapshot (unit-test seam)."""
     _need(isinstance(world_id, str) and bool(world_id), "World required")
     _need(isinstance(source_sha, str) and re.fullmatch(r"[0-9a-f]{40}", source_sha)
@@ -241,6 +243,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
               == datetime(2035, 4, 1, tzinfo=timezone.utc)))
           and coverage.get("world_id") == world_id
           and coverage.get("source_writer") == "signed_livelihood_b_v1"
+          and coverage.get("biology_contract") == "biology.physical_time.v1"
           and coverage.get("measurement_status") ==
           "engineering_only_not_historical_survival",
           "Unsupported Core physical-time certificate")
@@ -259,6 +262,26 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
                   for n in range(1, days + 1)]
     _need(coverage.get("complete_day_end_checkpoints") == check_ends,
           "Missing/duplicated/discontinuous UTC day certificate")
+    # v1 proves clock coverage only. A separate real Core v2 verifier must
+    # independently replay canonical Biology rates, carries, whole bodies and
+    # actual terminal debits before ANY hunger snapshot may be reported.
+    # Synthetic dictionaries are permitted solely at this private unit seam.
+    _need(isinstance(effect, dict)
+          and effect.get("contract_version") == BIOLOGY_V2
+          and effect.get("world_id") == world_id
+          and effect.get("measurement_status") ==
+              "engineering_effects_certified_owner_qa_pending"
+          and effect.get("scientific_claim") is False
+          and isinstance(effect.get("profile_sha256"), str)
+          and re.fullmatch(r"[0-9a-f]{64}", effect["profile_sha256"]) is not None
+          and _at(effect.get("from_utc")) == start
+          and _at(effect.get("head_utc")) == head
+          and effect.get("charged_seconds_per_resident") == resident_seconds
+          and effect.get("complete_day_end_checkpoints") == check_ends
+          and effect.get("verified_day_end_resident_records") == days * 12
+          and type(effect.get("boundary_count")) is int
+          and effect["boundary_count"] == coverage.get("boundary_count"),
+          "Missing, stale or divergent authoritative Biology physical-effect v2 certificate")
     w = c.execute("SELECT state_json FROM world_snapshots WHERE world_id=?",
                   (world_id,)).fetchone()
     _need(w is not None, "No persisted world")
@@ -720,6 +743,9 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
             "core_coverage_contract": coverage["contract_version"],
             "core_horizon_contract": coverage.get("horizon_contract") or "signed_b_30_v1",
             "biology_physical_contract": coverage.get("biology_contract"),
+            "physical_effect_contract": effect["contract_version"],
+            "physical_effect_profile_sha256": effect["profile_sha256"],
+            "physical_effect_measurement_status": effect["measurement_status"],
             "world_checkpoint_utc": head.isoformat(),
             "economy_record_policy": "strict_read_only_verified_joins",
         },
@@ -757,8 +783,9 @@ def certify_b_economic_report_v1(store: SQLiteStore, world_id: str, *,
                                  source_sha: str, scenario: dict) -> dict:
     """Strict public API. Do NOT accept observer-generated coverage.
 
-    Core #229 signs <=30 days; #231/PR #232 additionally signs B90 with an
-    immutable opt-in horizon. No coverage -> no report, even at day90.
+    Both the signed v1 UTC coverage and the independent authoritative v2
+    Biology-effect replay are mandatory for D30/D90. Neither alone is enough.
+    No external certificate can be supplied via this public API.
     """
     days = scenario.get("days") if isinstance(scenario, dict) else None
     _need(type(days) is int and days in (30, 90), "Unsupported B horizon")
@@ -766,20 +793,25 @@ def certify_b_economic_report_v1(store: SQLiteStore, world_id: str, *,
         from app.simulation.core_b_time_coverage_v1 import (
             certify_b_physical_time_v1,
         )
+        from app.simulation.core_b_physical_effect_verify_v2 import (
+            certify_b_physical_effect_v2,
+        )
     except ImportError as exc:
         raise BEconomicReportUnverified(
-            "Core #229/#231 signed 12-body physical-time witness not integrated") from exc
+            "Both Core v1 UTC witness and Biology physical-effect v2 verifier are required") from exc
     try:
         coverage = certify_b_physical_time_v1(store, world_id, required_days=days)
-    except (ValueError, KeyError) as exc:
-        raise BEconomicReportUnverified("Core physical-time certification failed") from exc
+        effect = certify_b_physical_effect_v2(store, world_id, required_days=days)
+    except (ValueError, KeyError, TypeError, sqlite3.DatabaseError) as exc:
+        raise BEconomicReportUnverified(
+            "Core UTC or independently replayed Biology v2 effects not certified") from exc
     # The owner report never writes; SQL query_only also protects against accidental
     # writes through a future collector/helper. No schema creation or repair.
     with store._connect() as c:
         c.execute("PRAGMA query_only=ON")
         c.execute("BEGIN")
         try:
-            return _assemble(c, world_id, coverage, source_sha, scenario)
+            return _assemble(c, world_id, coverage, effect, source_sha, scenario)
         except (ValueError, TypeError, KeyError, sqlite3.DatabaseError) as exc:
             if isinstance(exc, BEconomicReportUnverified):
                 raise

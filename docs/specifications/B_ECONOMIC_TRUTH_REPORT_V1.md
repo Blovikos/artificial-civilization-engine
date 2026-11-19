@@ -1,8 +1,8 @@
 # B economic truth report v1 — Economist #226
 
 **Owner:** Economist. **Status:** staged engineering contract, **HOLD / NO-RUN**.
-**Base:** `main@a83c80edb7b8aa2936ecfada847281fabd6aebb2`.
-**Core dependency:** #231; staged B30 physical witness #229 (`core.b_physical_time_coverage.v1`).
+**Base:** `main@5821af0df5ba777dcdb73435dfb1cd0687131611` (DevOps ENOSPC containment retained).
+**Core dependency:** #231 / PR #232 at `37be9f08c99f9d3cb7692660cbe00d47284fa556`: BOTH `core.b_physical_time_coverage.v1` and `biology.physical_effect_receipt.v2` (`certify_b_physical_effect_v2`).
 **Research:** #227 / draft PR #230; **Biology:** #225 (physical-body semantics pending).
 **JSON Schema:** [B_ECONOMIC_TRUTH_REPORT_V1.schema.json](B_ECONOMIC_TRUTH_REPORT_V1.schema.json).
 **Producer:** `app.experiments.b_economic_truth_report_v1.certify_b_economic_report_v1`.
@@ -12,15 +12,22 @@ regeneration, physical rates, scheduler or scenarios.
 ## 1. Observation is not authority
 
 Only `SQLiteStore` **SELECTs** are used. The outer audit connection has
-`PRAGMA query_only=ON` and a stable read transaction. A separate trusted Core
-observer must issue the full 12-body UTC coverage certificate. There is **no**
-public `coverage=` argument: neither an arbitrary JSON document, daily counter,
-human signature nor downstream reporter can certify physics. The internal
-`_assemble` function is a unit-test seam only. Core #229 is staged outside
-`main`; until integrated, the public API **raises**
-`BEconomicReportUnverified`. A B90 call is accepted **only** with Core #231/PR #232's signed
-90-day horizon and the same trusted 12-body physical-time verifier; until
-integration, it fails closed.
+`PRAGMA query_only=ON` and a stable read transaction. Two separate trusted Core read-only verifiers are mandatory: `certify_b_physical_time_v1`
+establishes exact 12-body UTC coverage; `certify_b_physical_effect_v2` independently
+replays the signed opening Biology profile, each body/carry before→passive→completion
+and actual owner completion/debit through the final 12-body head. A v1 UTC
+certificate **alone cannot certify any hunger or physiological state**. The
+report requires exact matching world, t0, end, all 12 elapsed seconds, all
+midnight checkpoints and number of Core boundaries, a canonical-profile hash
+and v2 engineering status; missing, inconsistent or absent v2 raises
+`BEconomicReportUnverified`. There are **no public certificate parameters**.
+Synthetic `_assemble` v1/v2 dictionaries are private unit fixtures only and
+are NOT authenticated Core/Biology results. Core #232 remains unmerged, so both
+public B30/B90 exports on this owner branch fail closed until Lead integration.
+The two Core verifiers and reporter currently take independent SQLite read
+snapshots: this is not a formal single-snapshot distributed attestation.
+The reporter rechecks the persisted Core head and day-end body CAS; a stronger
+shared-snapshot verifier interface remains a Core integration consideration.
 
 A completed report is **engineering evidence, not a science-freeze acceptance**.
 The supplied `source_sha` is a required 40-hex source **claim**, not a trusted
@@ -40,8 +47,8 @@ clock raises and yields **no certified JSON output**.
 
 **Protocol timestamps:** nominal B30 enrollment `2035-01-01T00:00:00+00:00`,
 B30 end `2035-01-31T00:00:00+00:00` (2,592,000 seconds);
-proposed B90 end `2035-04-01T00:00:00+00:00`
-(7,776,000 seconds). Future Core #231 must sign actual B90 semantics.
+opt-in B90 end `2035-04-01T00:00:00+00:00`
+(7,776,000 seconds). Both horizons require actual signed v2 effects, not just the clock.
 The 12×30=360 / 12×90=1,080 denominators refer solely to **day-end body
 snapshots**, not continuous severe-hunger seconds. `hunger > 0.9` is measured
 at committed UTC day-end only. Continuous exposure remains null.
@@ -100,17 +107,16 @@ decision, fatigue, or state change. Partial snapshots are invalid, not zeros.
 
 ## 3. Known integration limitations and gate
 
-1. #229 covers only <=30-day signed B. The **public B30 export remains blocked
-   on owner main** until its Core witness is integrated and aligned with exact
-   B livelihood scenario start. The current narrow Core test fixture starts at
+1. Core #232 implements opted-in B30/B90 physical v2 evidence in a separate
+   unmerged PR. **The public B30 export remains blocked on owner branch**
+   until the final verified Core v2 code is integrated and owner/QA gates pass. The current narrow Core test fixture starts at
    06:00 UTC, not a prospectively signed 00:00 D30 experiment. Some internal
    tests use a fabricated **unit-only** midnight witness to exercise SQL joins:
    **never** publish its denominator or interpret it as Core/Biology evidence.
-2. B90 requires #231/PR #232 signed horizon enrollment, durable
-   writer/carries/clock, and all-body checkpoint chain. Only a trusted
-   `livelihood_b_horizon_90_v1` with real 90-day Core certificate is accepted.
-   On current `main`, both public horizons fail closed. No change to
-   `V3_END_UTC`.
+2. B90 additionally requires #231/PR #232 signed opening horizon enrollment,
+   duration, carry and checkpoint chain plus its 90-day v2 full-body-effects
+   certificate. On current `main`, both public horizons fail closed. No change
+   to `V3_END_UTC`; no retroactive upgrade of old B30/RC3 observations.
 3. Historical offers and exact physically consumed recipe input quantities
    currently have *unknown provenance*; these fields are marked unverified/null,
    not silently derived from mutable listings or recipes. The observer does not
@@ -118,7 +124,7 @@ decision, fatigue, or state change. Partial snapshots are invalid, not zeros.
 4. Independent QA #228 must adversarially verify cross-world account/source
    contamination, duplicate paid-stock identity, forged Biology completion,
    missing physical day, corrupted mutable SQL/JSON, stale/restarted receipts,
-   and no SQLite writes. The signed Biology #225 body/time equivalence and
+   and no SQLite writes. The independent Biology #225 v2 effect-owner verdict and
    Research #227 cutoff/initial-state/denominator signoff remain gates.
 5. Only after owner+Core+Biology+Research+QA agreement and **completed 4/4
    Python 3.11/3.12 CI on the exact integrated source SHA** may Lead authorize

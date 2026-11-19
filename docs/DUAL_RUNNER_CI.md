@@ -41,6 +41,88 @@ normal test route. Offline studies retain their own *specific mechanism* code-pa
 
 [Python tests workflow](../.github/workflows/tests.yml)
 
+## ENOSPC prevention for canonical Python CI (Issue #235)
+
+The recovered #234 failure was not a scientific/test failure. During the
+incident, `/tmp` was a **16-GiB tmpfs** at 100% usage, while the
+`/dev/vda1` ext4 root volume had approximately **101 GiB free**.
+A measured 16,807,754,676 bytes / 35,197 files accumulated under
+`/tmp/pytest-of-runner` across earlier runs. This **aggregate is not
+the measured peak of one job**. The #234 investigation archive at
+`/root/ace-issue234-archive` is intentionally excluded from all cleanup.
+
+The two ordinary registrations use different Actions temp roots in real
+historical job logs: `perviy` uses
+`/home/runner/actions-runner/_work/_temp`, and `tretiy` uses
+`/home/runner/actions-runner-2/_work/_temp`. The logs alone prove the
+separate paths, **not** their live mount types. The new CI preflight
+runs `findmnt -T`, `df -hT`, and `df -i` on each actual assigned runner:
+only writable block-backed `ext4`, `xfs`, or `btrfs` is accepted.
+If an operator moves a runner's `RUNNER_TEMP` to tmpfs, the Python
+job fails **before pip installation or pytest**. For the VPS,
+the expected mount is the root SSD filesystem; verify the physical backing
+with the hosting/provider and `lsblk` when investigating a host migration.
+
+After checkout, before setup-python/pip, each canonical `paid-food-fast`
+and `test` matrix job creates one mode-0700
+`$RUNNER_TEMP/ace-ci-job-<run>-<attempt>-<job>-<random>` directory.
+`TMPDIR`, `TMP`, `TEMP`, and `ACE_CI_TMPDIR` are exported through
+`GITHUB_ENV` for all subsequent commands; pytest receives
+`--basetemp="$ACE_CI_TMPDIR/pytest"` explicitly. The four jobs still
+use Python 3.11/3.12, `-n 4 --dist loadfile`, the same focused/full
+test sets, `max-parallel: 2`, `ace-vps`, and the existing docs-only
+classifier. `ace-heavy` research routing is not changed. Each run
+gets a unique path even across retries and overlapping runners, and
+xdist workers share only that job's isolated pytest base. Each independent
+research scenario must still isolate its world SQLite and output paths.
+
+The preflight checks free **bytes and inodes** on the target mount.
+The initial conservative, **provisional** floor is 16 GiB and
+100,000 free inodes at job setup and again just before pytest;
+these are guards for two concurrent ordinary jobs on the available
+120-GB VPS, **not a proven per-job peak or an atomic reservation**.
+A CI-only simulated negative check on the Python 3.11 focused job
+raises the required free bytes to 1 PiB and verifies early rejection,
+without filling any disk. Calibrate the thresholds from observed
+two-job peaks and keep headroom for other jobs/workspaces.
+
+The job logs contain `ACE_CI_MOUNT`, `ACE_CI_CAPACITY`,
+`ACE_CI_SNAPSHOT` (before, every 30 seconds during pytest,
+after pytest, before and after cleanup), `ACE_CI_LEGACY_TMP`, and
+`ACE_CI_CLEANUP`. Snapshots show filesystem/inodes, the own temp
+size, and whether `/tmp/pytest-of-runner` remains absent or unchanged.
+At the end, an `if: always()` step verifies the job's ownership
+marker, path directly under its own `RUNNER_TEMP`, non-symlink type,
+UID and device, then deletes **only** that path using
+`rm -rf --one-file-system`. No shared `/tmp`, archived evidence,
+active other jobs, pip caches, reports, or runner workspaces are deleted.
+If runner power/service or a hard kill prevents the cleanup step, the
+directory can remain until confirmed safe manual recovery.
+
+### Controlled orphan recovery (no unattended deletion)
+
+On **the specific affected runner**, after checking that the relevant
+Actions run/job has `completed` and no process is using its SQLite
+files, use `bash scripts/ci_job_temp.sh stale-list` for a **dry-run**
+list of only same-runner job-owned directories older than 48 hours.
+Check their `.ace-ci-owner` markers and precise paths. For one
+verified inactive candidate only, manually run:
+
+```bash
+ACE_CI_STALE_CONFIRMED_RUN_ID=<completed-run-id> \
+ACE_CI_STALE_CONFIRMED_COMPLETED=yes \
+  bash scripts/ci_job_temp.sh stale-remove '<exact-candidate-path>'
+```
+
+The helper rejects younger entries, cross-filesystem paths, unexpected
+markers, other owners, and cleanup outside this runner's `RUNNER_TEMP`.
+**Age alone does not prove inactivity**: verify GitHub status and open
+processes first; do not schedule automatic cleanup/cron with runner
+privileges. If disk is insufficient, check `findmnt -T "$RUNNER_TEMP"`,
+`df -hT "$RUNNER_TEMP" /tmp`, `df -i "$RUNNER_TEMP" /tmp`,
+and job-specific logs. Ask the server operator before any host
+changes. Never delete archive #234 or arbitrary pytest/SQLite trees.
+
 ## Verification is part of development
 
 Do not presume a new runner has matching labels simply because it was
