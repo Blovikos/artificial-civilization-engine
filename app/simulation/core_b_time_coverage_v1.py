@@ -9,6 +9,8 @@ from __future__ import annotations
 from contextlib import nullcontext
 import sqlite3
 
+from app.simulation.core_b_audit_snapshot_v1 import validate_borrowed_audit_snapshot_v1
+
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
@@ -82,6 +84,8 @@ def certify_b_physical_time_v1(
     with (store._connect() if connection is None else nullcontext(connection)) as c:
         if connection is None:
             c.execute("BEGIN")  # standalone coherent SQLite snapshot
+        else:
+            validate_borrowed_audit_snapshot_v1(store, c, BTimeCoverageBlocked)
         tables = {r["name"] for r in c.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
         )}

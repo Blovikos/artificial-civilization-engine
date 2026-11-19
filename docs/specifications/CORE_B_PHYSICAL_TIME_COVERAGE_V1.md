@@ -33,3 +33,10 @@ tests/test_core_b_time_coverage_v1.py covers 12 idle residents (including never-
 ## Owner handoff
 
 Core requested signed Biology #225 determination that disjoint carried Biology v1 receipts establish actual hunger/thirst/energy passive accrual even when a time-bearing work/rest/food completion happens at the interval end; no rates were modified. Economist #226 owns paid-transaction reporting; Research #227 owns 30/90 denominator validity. Until these signatures and QA #228 are complete, treat this as a **partial mechanical proof, HOLD / NO MERGE** and do not schedule new survival cohorts.
+
+
+## #247 Borrowed read-only SQLite snapshot ABI (integration-only)
+
+The optional `connection` argument requires a **caller-owned**, already active `BEGIN` transaction with `PRAGMA query_only=1`, `main` bound to the **same canonical on-disk database file** as `store`, and no attached/TEMP databases. `file:` store URIs and `:memory:` database handles are not accepted for this borrowed audit ABI. A connection with any prior DML (`total_changes != 0`) is conservatively rejected, because changing `query_only` after uncommitted writes would otherwise expose the caller's uncommitted state. This intentionally may reject a reused connection with *committed* past writes: callers should borrow a fresh audit connection, as the existing Economist report does. Neither Core verifier starts, commits, rolls back, or closes a borrowed transaction. Read-only schema access pins the snapshot before evidence reads. A verifier exception leaves the transaction under caller control. All failures use the verifier's existing exception type.
+
+`connection=None` retains the pre-existing standalone short read transaction; no snapshot, persistence, action, writer, clock, physiology, or report-result schema changes. The paired real v1→v2 integration tests and independent negative borrowed-connection cases are in `tests/test_core_b_borrowed_snapshot_abi_v1.py`. This is a fail-closed SQLite observer boundary, **not** proof against a privileged process capable of replacing every historical database record; full B30/B90 and Economist provenance approvals remain external gates.

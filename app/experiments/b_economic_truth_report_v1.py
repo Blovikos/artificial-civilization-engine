@@ -195,6 +195,24 @@ def _financial(c: sqlite3.Connection, world_id: str, start: datetime,
     }, accounts, txs
 
 
+def _sql_reconciled_offer(row: sqlite3.Row, world_id: str) -> EnterpriseOffer:
+    """Verify authoritative SQL identity, not only mutable offer JSON.
+
+    A settled offer's price, status and remaining quantity may subsequently
+    change. These checks bind stable SQL identity and the *current* SQL status
+    without reconstructing historical availability from current listing.
+    """
+    offer = EnterpriseOffer.model_validate_json(row["offer_json"])
+    _need(row["world_id"] == world_id == offer.world_id
+          and row["offer_id"] == offer.offer_id
+          and row["seller_organization_id"] == offer.seller_organization_id
+          and row["stack_id"] == offer.stack_id
+          and row["location_id"] == offer.location_id
+          and row["status"] == offer.status.value,
+          "Offer SQL/JSON seller or identity mismatch")
+    return offer
+
+
 def _paid_transfer(txs: dict, accounts: dict, tid: str, world_id: str,
                    amount: int, recipient_id: str, kind: str) -> None:
     t = txs.get(tid)
@@ -539,7 +557,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
                              (purchase.offer_id,)).fetchone()
         _need(offerrow is not None and offerrow["world_id"] == world_id,
               "Purchased original offer missing")
-        offer = EnterpriseOffer.model_validate_json(offerrow["offer_json"])
+        offer = _sql_reconciled_offer(offerrow, world_id)
         accepted = EnterpriseOffer.model_validate_json(intent["listing_json"])
         _need(purchase.purchase_id == p["purchase_id"]
               and purchase.world_id == world_id and purchase.offer_id == p["offer_id"]
@@ -552,11 +570,12 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
               and purchase.amount_minor == d.get("amount_minor")
               and purchase.occurred_at == at
               and at - _at(act["started_at"]) == timedelta(seconds=300)
-              and offer.world_id == world_id and offer.offer_id == offerrow["offer_id"]
-              and offer.stack_id == offerrow["stack_id"]
+              and accepted.world_id == intent["world_id"] == world_id
               and accepted.offer_id == offer.offer_id
               and accepted.stack_id == offer.stack_id
               and accepted.seller_organization_id == offer.seller_organization_id
+              and accepted.location_id == intent["location_id"] == offer.location_id
+              and accepted.currency == offer.currency
               and accepted.unit_price_minor == purchase.amount_minor
               and accepted.resource_type == "flour" and accepted.unit == "units",
               "Forged purchase/delivered stack/accepted price")
@@ -565,8 +584,12 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
         _need(seller is not None and seller["world_id"] == world_id,
               "Missing real seller")
         org = Organization.model_validate_json(seller["organization_json"])
+        _need(org.organization_id == seller["organization_id"]
+              and org.world_id == world_id and org.currency == accepted.currency,
+              "Sale seller organization/currency not authoritative")
         tx = txs.get(purchase.transaction_id)
         _need(tx is not None and tx.reference_id == offer.offer_id
+              and tx.currency == accepted.currency
               and accounts[tx.debit_account_id].owner_id == act["actor_id"]
               and tx.credit_account_id == org.treasury_account_id,
               "Purchase debit/treasury not linked to buyer and seller")
@@ -697,11 +720,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
     # Current public listings are NOT historical opportunity at each prior day.
     offers = []
     for r in _rows(c, "enterprise_offers", world_id):
-        o = EnterpriseOffer.model_validate_json(r["offer_json"])
-        _need(o.world_id == world_id and o.offer_id == r["offer_id"]
-              and o.status.value == r["status"]
-              and o.stack_id == r["stack_id"] and o.location_id == r["location_id"],
-              "Listed offer SQL/JSON mismatch")
+        o = _sql_reconciled_offer(r, world_id)
         offers.append({"offer_id": o.offer_id, "created_at": o.created_at.isoformat(),
                        "current_status": o.status.value, "remaining_units": o.remaining_quantity,
                        "resource_type": o.resource_type, "price_minor": o.unit_price_minor,

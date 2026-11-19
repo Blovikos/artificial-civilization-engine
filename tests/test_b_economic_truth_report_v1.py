@@ -3,6 +3,7 @@
 The hand-supplied certificate in _assemble tests is ONLY an internal unit
 fixture. Public API obtains it exclusively from Core; it cannot be injected.
 """
+from copy import deepcopy
 from datetime import timedelta
 from types import ModuleType
 import sys
@@ -115,7 +116,8 @@ def _copy(tmp_path, fixture):
     shutil.copyfile(path, clone)
     c = sqlite3.connect(clone)
     c.row_factory = sqlite3.Row
-    return c, world_id, witness
+    # Parametrized witness-corruption tests must not poison other tests.
+    return c, world_id, deepcopy(witness)
 
 
 def test_report_is_read_only_and_separates_wage_from_genuine_eating(completed_world, tmp_path):
@@ -428,5 +430,123 @@ def test_90_day_enrollment_cannot_be_relabelled_as_an_independent_30_day_arm(
         witness["exclusive_horizon_utc"] = "2035-04-01T00:00:00+00:00"
         with pytest.raises(BEconomicReportUnverified):
             _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
+    finally:
+        c.close()
+
+
+@pytest.mark.parametrize("tamper", [
+    "offer_seller_sql_only", "signed_listing_world", "signed_listing_location",
+    "signed_listing_currency",
+])
+def test_paid_purchase_offer_and_signed_listing_single_record_forgery_fails_closed(
+    completed_world, tmp_path, tamper
+):
+    """#248: keep genuine paid transaction and stock; forge exactly one identity."""
+    c, wid, witness = _copy(tmp_path, completed_world)
+    clone = tmp_path / "clone.sqlite"
+    try:
+        paid = c.execute(
+            "SELECT offer_id FROM enterprise_purchases WHERE world_id=? LIMIT 1",
+            (wid,),
+        ).fetchone()
+        assert paid is not None
+        # Monetary proof stays valid in all four attacks: only seller SQL or
+        # the one persisted pre-acceptance listing is forged.
+        _financial(c, wid, _start(witness), _end(witness))
+        if tamper == "offer_seller_sql_only":
+            row = c.execute(
+                "SELECT seller_organization_id,offer_json FROM enterprise_offers "
+                "WHERE offer_id=?", (paid["offer_id"],),
+            ).fetchone()
+            assert row is not None
+            other = c.execute(
+                "SELECT organization_id FROM organizations "
+                "WHERE world_id=? AND organization_id<>? ORDER BY organization_id LIMIT 1",
+                (wid, row["seller_organization_id"]),
+            ).fetchone()
+            other_id = other["organization_id"] if other else "forged-other-seller"
+            c.execute(
+                "UPDATE enterprise_offers SET seller_organization_id=? WHERE offer_id=?",
+                (other_id, paid["offer_id"]),
+            )
+            assert c.execute(
+                "SELECT offer_json FROM enterprise_offers WHERE offer_id=?",
+                (paid["offer_id"],),
+            ).fetchone()[0] == row["offer_json"]
+        else:
+            intent = c.execute(
+                "SELECT action_id,listing_json FROM economy_b_purchase_intents_v1 "
+                "WHERE offer_id=? AND state='completed'", (paid["offer_id"],),
+            ).fetchone()
+            assert intent is not None
+            signed = json.loads(intent["listing_json"])
+            key, value = {
+                "signed_listing_world": ("world_id", "forged-other-world"),
+                "signed_listing_location": ("location_id", "forged-other-location"),
+                "signed_listing_currency": ("currency", "ZZZ"),
+            }[tamper]
+            assert signed[key] != value
+            signed[key] = value
+            c.execute(
+                "UPDATE economy_b_purchase_intents_v1 SET listing_json=? "
+                "WHERE action_id=?", (json.dumps(signed), intent["action_id"]),
+            )
+        c.commit()
+        c.execute("PRAGMA query_only=ON")
+        c.execute("BEGIN")
+        before = c.total_changes
+        reason = ("Offer SQL/JSON seller or identity mismatch"
+                  if tamper == "offer_seller_sql_only"
+                  else "Forged purchase/delivered stack/accepted price")
+        with pytest.raises(BEconomicReportUnverified, match=reason):
+            _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
+        assert c.total_changes == before, "Verifier must never mutate world state"
+    finally:
+        c.close()
+
+    # A saved forged record must stay rejected after reopening a read-only
+    # snapshot; a restart cannot launder an inconsistent offer or intent.
+    with sqlite3.connect(f"file:{clone}?mode=ro", uri=True) as reopened:
+        reopened.row_factory = sqlite3.Row
+        reopened.execute("PRAGMA query_only=ON")
+        reopened.execute("BEGIN")
+        with pytest.raises(BEconomicReportUnverified, match=reason):
+            _assemble(reopened, wid, witness, _effect(witness), SHA, SCENARIO)
+
+
+def test_settled_purchase_survives_subsequent_offer_reprice(
+    completed_world, tmp_path
+):
+    """A mutable current offer is not the price/status at historical consent."""
+    c, wid, witness = _copy(tmp_path, completed_world)
+    try:
+        row = c.execute(
+            "SELECT offer_id,offer_json FROM enterprise_offers "
+            "WHERE offer_id=(SELECT offer_id FROM enterprise_purchases "
+            "WHERE world_id=? LIMIT 1)", (wid,),
+        ).fetchone()
+        assert row is not None
+        offer = json.loads(row["offer_json"])
+        old_price = offer["unit_price_minor"]
+        offer["unit_price_minor"] = old_price + 17
+        c.execute(
+            "UPDATE enterprise_offers SET offer_json=? WHERE offer_id=?",
+            (json.dumps(offer), row["offer_id"]),
+        )
+        c.commit()
+        c.execute("PRAGMA query_only=ON")
+        c.execute("BEGIN")
+        report = _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
+        assert report["totals"]["completed_paid_purchases"] == 1
+        assert report["totals"]["paid_purchase_minor"] == old_price
+        assert report["totals"]["purchased_flour_units"] == 1
+        assert report["totals"]["genuine_eaten_flour_units"] == 0
+        assert all(v == 0 for v in report["finance"]["currency_balances_minor"].values())
+        assert all(s["opening_units"] + s["regeneration_units"] -
+                   s["harvested_units"] == s["remaining_units"]
+                   for s in report["materials"]["natural_sources"])
+        changed = next(o for o in report["offers"]["current_offer_records"]
+                       if o["offer_id"] == row["offer_id"])
+        assert changed["price_minor"] == old_price + 17
     finally:
         c.close()
