@@ -192,82 +192,10 @@ def test_append_only_incomplete_history_rejected_without_backfill(tmp_path):
 
 def test_one_bounded_offline_dispatcher_world_has_360_real_body_samples(tmp_path):
     """One deterministic E2E fixture, NOT the 80-world RC3 research series."""
-    # Temporary issue #241 diagnostic only; remove before final candidate.
-    import cProfile
-    import io
-    import pstats
-    import time
-    import warnings
-    from collections import Counter, defaultdict
-    from app.experiments import v3_dispatch
-
-    phases = defaultdict(float)
-    counts = Counter()
-    sql_counts = Counter()
-    start = time.perf_counter()
     f = _six_firms(tmp_path / "full-30", h=6, fee=0, regeneration=0)
-    phases["fixture"] = time.perf_counter() - start
-    start = time.perf_counter()
     dispatcher = f.dispatcher()
-    phases["dispatcher_init"] = time.perf_counter() - start
-
-    original_connect = f.store._connect
-    original_load_world = f.store.load_world
-    original_load_character = f.store.load_character
-    original_next_slot = v3_dispatch.next_slot
-    original_step = dispatcher.step
-
-    def timed(label, fn):
-        def run(*args, **kwargs):
-            counts[label] += 1
-            t = time.perf_counter()
-            try:
-                return fn(*args, **kwargs)
-            finally:
-                phases[label] += time.perf_counter() - t
-        return run
-
-    def connect():
-        counts["connect"] += 1
-        t = time.perf_counter()
-        c = original_connect()
-        phases["connect"] += time.perf_counter() - t
-        def trace(statement):
-            counts["sql"] += 1
-            words = statement.strip().split(None, 2)
-            sql_counts[words[0].upper() if words else "EMPTY"] += 1
-        c.set_trace_callback(trace)
-        return c
-
-    f.store._connect = connect
-    f.store.load_world = timed("load_world", original_load_world)
-    f.store.load_character = timed("load_character", original_load_character)
-    v3_dispatch.next_slot = timed("next_slot", original_next_slot)
-    dispatcher.step = timed("step", original_step)
-    cpu_start = time.process_time()
-    t0 = time.perf_counter()
-    profile = cProfile.Profile()
-    try:
-        profile.enable()
-        _run_until(dispatcher, V3_END_UTC)
-    finally:
-        profile.disable()
-        v3_dispatch.next_slot = original_next_slot
-        f.store._connect = original_connect
-        f.store.load_world = original_load_world
-        f.store.load_character = original_load_character
-        dispatcher.step = original_step
-    phases["run_wall"] = time.perf_counter() - t0
-    phases["run_cpu"] = time.process_time() - cpu_start
-    start = time.perf_counter()
+    _run_until(dispatcher, V3_END_UTC)
     evidence = export_v3_day_evidence(f.store, f.world.world_id)
-    phases["export"] = time.perf_counter() - start
-    summary = io.StringIO()
-    pstats.Stats(profile, stream=summary).sort_stats("cumulative").print_stats(18)
-    warnings.warn("ACE241_PROFILE phases=" + str(dict(phases))
-                  + " counts=" + str(dict(counts))
-                  + " sql_ops=" + str(dict(sql_counts))
-                  + "\\n" + summary.getvalue(), UserWarning)
     assert evidence["complete"] is True
     assert evidence["opening_resident_samples"] == 12
     assert evidence["day_end_resident_samples"] == 360
