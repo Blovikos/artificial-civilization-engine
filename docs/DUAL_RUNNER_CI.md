@@ -1,5 +1,107 @@
 # ACE Ubuntu self-hosted GitHub Actions
 
+## Focused-fast critical-path optimization — Issue #239 (PR candidate, 2026-11-19)
+
+**Base SHA:** `5821af0df5ba777dcdb73435dfb1cd0687131611`. The canonical Python gate still requires
+`change-scope` plus **four completed/success** Python jobs on the final PR
+SHA: `paid-food-fast` and `test`, each on Python 3.11 and 3.12.
+The two ordinary runner registrations `perviy` and `tretiy` share
+`ace-vps`; the `ace-heavy` study routing is untouched.
+
+### Evidence and baseline (real logs, differing source revisions)
+
+| Run and source | Fast count / pytest sec (3.11, 3.12) | Full count / pytest sec (3.11, 3.12) | End-to-end |
+| --- | --- | --- | --- |
+| [PR #236 run 44420771869](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44420771869), `af602ec4` | 284 / 166.19, 167.92 | 1218 / 249.69, 253.60 | 8m18s |
+| [main run 44423437794](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44423437794), `5821af0d` | 284 / 148.64, 157.34 | 1218 / 243.37, 247.43 | 13m44s, including ~6m before test jobs started |
+| [Core PR #232 run 44440047025](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44440047025), `41834cc5` | 352 / 165.80, 168.98 | 1286 / 261.19, 257.69 | 8m11s |
+| [PR #238 run 44443898737](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44443898737), `c6ed91a9` | 397 / 173.12, 167.59 | 1331 / 250.96, 246.54 | 8m08s |
+
+The 3+ existing runs establish a *trend*, **not equal-SHA/equal-suite
+statistics**: PR #232 and #238 add tests; the main push suffered substantial
+runner queue time. Do not claim an exact speedup without comparing the PR
+candidate to the corresponding source counts, queue and actual job logs.
+All listed run conclusions were completed/success; individual job statuses
+and runner assignments are verified from GitHub Actions logs.
+
+Across those runs the specific
+`tests/test_v3_day_evidence.py::test_one_bounded_offline_dispatcher_world_has_360_real_body_samples`
+takes about 92–99s **per Python invocation**. In #238 it ran in both fast
+(~97s / ~95s) and full (~97s / ~94s); it is a deterministic *30-day*
+dispatcher + real-body evidence E2E, not a small fast smoke test.
+`tests/test_local_adaptive_economy.py::test_90_day_stress_no_minted_cash_or_materials[2]`
+and `tests/test_prework_paid_food.py::test_two_listing_windows_preserve_morning_sales_and_consider_after_work_stock`
+also take about 20–22s in full pytest.
+
+### First candidate run after fast selection (real job logs)
+
+[PR #240 run #44447044374](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44447044374)
+on exact SHA `f6e4b0cc294d74696ef4e4bbc8a69f229c341644` completed
+**success**, with all five checks `completed/success`:
+`change-scope` plus 4/4 Python jobs.
+
+| Check | Actual runner | Pytest count / seconds | GitHub job |
+| --- | --- | --- | --- |
+| fast 3.11 | perviy | 283 passed / 67.60 | [135301668539](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44447044374/job/135301668539) |
+| fast 3.12 | tretiy | 283 passed / 66.71 | [135301668503](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44447044374/job/135301668503) |
+| full 3.11 | tretiy | 1218 passed / 242.88 | [135301668538](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44447044374/job/135301668538) |
+| full 3.12 | perviy | 1218 passed / 247.11 | [135301668528](https://github.com/Blovikos/artificial-civilization-engine/actions/runs/44447044374/job/135301668528) |
+
+Workflow created `02:49:07Z`, completed `02:55:48Z`: **6m41s**.
+Compared with the 8m18s PR #236 run (284 fast / 1218 full before the
+single fast deselection), this is **1m37s / 19.5% shorter** end-to-end,
+but on a different SHA and with one intentional selection difference.
+Compared against current-main push #44423437794 (same base test counts),
+fast 3.11 pytest fell from 148.64s to 67.60s (54.5%) and fast 3.12
+from 157.34s to 66.71s (57.6%). Full counts stayed 1218, with
+242.88/247.11s on the candidate versus 243.37/247.43s on main.
+The 30-day E2E still ran in full at 98.91s / 100.31s; no negative
+or replay assertions were changed. Both runners reported `/dev/vda1`
+ext4 and individual job-owned temp cleanup.
+
+**Low statistical confidence:** one post-change workflow, with historical
+references at different SHAs and changing external queue contention.
+The 4–5 minute aspiration is **not achieved** on the measured two-slot
+pool. The final docs-only follow-up commit changes the PR SHA, so its
+own required 4/4 checks must be reconfirmed: the earlier green run
+does not attest a later commit. No extra self-hosted listener, altered
+`xdist` mode, or domain performance claim was introduced. Core/QA
+handoff: [#241](https://github.com/Blovikos/artificial-civilization-engine/issues/241).
+
+### Proposed change and safety boundary
+
+The focused command uses exact pytest `--deselect` for **one** 30-day E2E
+case, while continuing to collect all other tests in
+`tests/test_v3_day_evidence.py` (including rollback/restart/integrity
+negatives). Full `test` is unchanged and **still executes this E2E on
+both Python interpreters**. The selection rationale is fast *signal* versus
+full multi-day coverage; it is not a deletion, new skip marker, changed
+expectation, shorter simulated world, or weakening of the canonical full gate.
+If full tests do not run or fail, the PR is not accepted. Changing this E2E's
+simulation/fixture internals belongs to Core/QA, not DevOps.
+
+The existing `pytest -n 4 --dist loadfile` remains unchanged:
+`loadfile` places tests of the same module together. Other distributions
+(`load`, `worksteal`) may improve straggler balance but require controlled
+equal-SHA/equal-suite trials *and* SQLite isolation / same-file concurrency
+validation first; no unmeasured improvement or safety assumption is claimed.
+Both matrix strategies keep `max-parallel: 2`; four jobs on two eligible
+`ace-vps` listeners run in two waves. A third ordinary runner slot could
+overlap focused/full work, but requires separate operator-approved registration
+and measured shared-host CPU, RAM, I/O, free bytes/inodes, and contention before
+selection. No additional runner, privilege, paid infrastructure or secret
+access is introduced here.
+
+**ENOSPC safety remains intact**: per-job block-backed `RUNNER_TEMP`
+verification; capacity + inode checks; unique SSD `TMPDIR`, `--basetemp`,
+30s disk snapshots and safe job-only cleanup. Preserve all of these, docs-only
+classification, PR-only concurrency cancellation, `ace-heavy` segregation,
+pip cache and offline-only tests. The first measured candidate run completed in 6m41s (not 4–5m); see
+above. Repeat on the final documentation SHA before considering merge. Confirm final PR SHA, 4/4 job
+conclusions, actual runner names, timestamps, durations and no SQLite
+conflicts before Lead/QA merge consideration.
+
+
 ## Dedicated runner routing
 
 **Migration target (not yet accepted):** one 16-vCPU / 32-GiB / 120-GB NVMe
