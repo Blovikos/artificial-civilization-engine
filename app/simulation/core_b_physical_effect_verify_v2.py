@@ -8,6 +8,8 @@ from __future__ import annotations
 from contextlib import nullcontext
 import sqlite3
 
+from app.simulation.core_b_audit_snapshot_v1 import validate_borrowed_audit_snapshot_v1
+
 from datetime import datetime, timedelta, timezone
 import json
 
@@ -434,6 +436,8 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None,
     with (store._connect() if connection is None else nullcontext(connection)) as c:
         if connection is None:
             c.execute("BEGIN")
+        else:
+            validate_borrowed_audit_snapshot_v1(store, c, PhysicalEffectBlocked)
         tables = {r["name"] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         _require({ENROLL_TABLE, RECEIPT_TABLE, BOUNDARY_TABLE,
                   "core_activity_boundaries_v1", "core_activity_physical_receipts_v1",
