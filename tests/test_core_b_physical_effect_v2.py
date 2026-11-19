@@ -502,6 +502,7 @@ def test_midnight_snapshot_actor_and_world_identity_cannot_be_forged(tmp_path, f
 @pytest.mark.parametrize("attack", [
     "owner_actor", "owner_relief", "owner_stack", "owner_started",
     "reservation_relief", "reservation_actor", "reservation_stack",
+    "start_policy_relief", "start_actor_location",
 ])
 def test_biology_owned_food_completion_matches_signed_hold(tmp_path, attack):
     """V2 must bind nutrition and real eater to the immutable typed start hold."""
@@ -535,6 +536,23 @@ def test_biology_owned_food_completion_matches_signed_hold(tmp_path, attack):
             reserved["actor_id"] = people[7].character_id
         elif attack == "reservation_stack":
             reserved["stack_id"] = "forged-signed-food-stack"
+        elif attack in ("start_policy_relief", "start_actor_location"):
+            row = c.execute("""SELECT start_world_json,start_actor_json
+                FROM core_activity_livelihood_intents_v1
+                WHERE world_id=? AND action_id=?""", (world.world_id, aid)).fetchone()
+            assert row is not None
+            if attack == "start_policy_relief":
+                start = json.loads(row["start_world_json"])
+                start["properties"]["paid_flour_hunger_relief"] = 0.99
+                c.execute("""UPDATE core_activity_livelihood_intents_v1
+                    SET start_world_json=? WHERE world_id=? AND action_id=?""",
+                    (json.dumps(start), world.world_id, aid))
+            else:
+                start = json.loads(row["start_actor_json"])
+                start["body"]["location_id"] = "forged-location"
+                c.execute("""UPDATE core_activity_livelihood_intents_v1
+                    SET start_actor_json=? WHERE world_id=? AND action_id=?""",
+                    (json.dumps(start), world.world_id, aid))
         c.execute("""UPDATE core_activity_livelihood_receipts_v1 SET receipt_json=?
             WHERE world_id=? AND action_id=?""",
             (json.dumps(owner), world.world_id, aid))
