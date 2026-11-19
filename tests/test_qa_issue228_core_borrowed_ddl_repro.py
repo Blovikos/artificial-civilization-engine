@@ -3,7 +3,7 @@
 Threat actor: a caller owning the SQLite connection handed to a purported
 read-only Core verifier. The actor cannot claim an already-dirtied connection
 is a trusted observer snapshot merely by turning query_only on afterward.
-A copied, intact signed world makes this a guard-contract test: the verifier
+An intact signed world with a DDL-only extra column makes this a guard-contract test: the verifier
 must reject *prior uncommitted DDL*, not rely on broken world evidence.
 NO production or specification changes.
 """
@@ -58,14 +58,12 @@ def test_borrowed_uncommitted_ddl_schema_swap_must_reject_even_if_rows_intact(
     store = SQLiteStore(path)
     with store._connect() as connection:
         connection.execute("BEGIN")
+        # ADD COLUMN changes the real schema without total_changes, but
+        # unlike ALTER TABLE RENAME it does NOT create a temporary SQLite
+        # schema entry.  The original guard's database_list check still sees
+        # only main, so a downstream proof denial cannot mask this preflight.
         connection.execute(
-            "ALTER TABLE world_snapshots RENAME TO qa228_original_world_snapshots"
-        )
-        # Copies ALL real signed rows. No per-body corruption or missing
-        # certificate masks the schema/transaction-ownership bug.
-        connection.execute(
-            "CREATE TABLE world_snapshots AS "
-            "SELECT * FROM qa228_original_world_snapshots"
+            "ALTER TABLE world_snapshots ADD COLUMN qa228_uncommitted_marker TEXT"
         )
         assert connection.total_changes == 0, (
             "SQLite DDL counterexample no longer reproduces"
@@ -76,6 +74,9 @@ def test_borrowed_uncommitted_ddl_schema_swap_must_reject_even_if_rows_intact(
         assert connection.execute(
             "SELECT COUNT(*) FROM world_snapshots"
         ).fetchone()[0] == 1
+        assert [row[1] for row in connection.execute("PRAGMA database_list")] == [
+            "main"
+        ], "Attack must bypass the old auxiliary-temp-schema gate"
 
         # REQUIRED GUARD CONTRACT: the BORROWED CONNECTION preflight must
         # reject *before* any downstream v1/v2 body or ledger checks.
