@@ -209,6 +209,13 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
             core_activity_livelihood_receipts_v1 WHERE world_id=? AND action_id=?""",
             (world_id, aid), "Biology/Economist owner join")["receipt_json"])
         b = owner.get("biology", {})
+        from app.simulation.owned_food_eat_v1 import (
+            OwnedFoodCompletionV1, OwnedFoodReservationV1, _configuration,
+        )
+        try:
+            biology = OwnedFoodCompletionV1.model_validate(b)
+        except (TypeError, ValueError) as exc:
+            raise PhysicalEffectBlocked("Untrusted typed eaten-food Biology completion") from exc
         _require(owner.get("kind") == "eat" and owner.get("action_id") == aid
                  and owner.get("domain_receipt_ids") == ids
                  and _same_typed_food_debit(owner.get("economy"), debit)
@@ -226,7 +233,7 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
                  and b.get("purchase_id") == debit.get("purchase_id")
                  and b.get("purchase_transaction_id") == debit.get("purchase_transaction_id")
                  and b.get("hunger_before") == body.hunger
-                 and b.get("hunger_after") == max(0.0, body.hunger - b.get("hunger_relief", -1))
+                 and b.get("hunger_after") == max(0.0, body.hunger - biology.hunger_relief)
                  and _utc(b.get("completed_at")) == endpoint,
                  "Food relief is not linked to an actual paid one-unit stock debit")
         purchase = _row(c, """SELECT * FROM enterprise_purchases
@@ -282,7 +289,71 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor):
         except (ValueError, TypeError, KeyError) as exc:
             raise PhysicalEffectBlocked(
                 "Food source has no genuine paid origin transaction") from exc
-        body.hunger = b["hunger_after"]
+        # The signed Biology start hold is independent of the Economy debit.
+        # A clamped hunger_after cannot authenticate claimed nutrition/identity.
+        hold = _row(c, """SELECT reservation_json FROM
+            core_activity_owned_food_biology_v1 WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "signed owned-food reservation")
+        intent = _row(c, """SELECT actor_id,kind,fingerprint,terms_json,
+            start_world_json,start_actor_json FROM core_activity_livelihood_intents_v1
+            WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "original B food start intent")
+        started = _row(c, """SELECT world_id,actor_id,kind,fingerprint,
+            started_at,ends_at FROM core_activity_actions_v1
+            WHERE world_id=? AND action_id=?""",
+            (world_id, aid), "original food action identity")
+        try:
+            reserved = OwnedFoodReservationV1.model_validate_json(hold["reservation_json"])
+            start_world = WorldState.model_validate_json(intent["start_world_json"])
+            start_actor = CharacterState.model_validate_json(intent["start_actor_json"])
+            duration, relief = _configuration(start_world)
+            expected_biology = OwnedFoodCompletionV1(
+                action_id=aid, actor_id=actor.character_id,
+                stack_id=debit["stack_id"], purchase_id=debit["purchase_id"],
+                purchase_transaction_id=debit["purchase_transaction_id"],
+                debit_receipt_id=debit["debit_receipt_id"],
+                quantity_before_units=debit["quantity_before_units"],
+                quantity_after_units=debit["quantity_after_units"],
+                consumed_units=1, hunger_before=body.hunger,
+                hunger_after=max(0.0, body.hunger - reserved.hunger_relief),
+                hunger_relief=reserved.hunger_relief,
+                started_at=_utc(action["started_at"]), completed_at=endpoint,
+            )
+        except (TypeError, ValueError, KeyError) as exc:
+            raise PhysicalEffectBlocked("Unverifiable Biology owned-food start policy") from exc
+        terms = _obj(intent["terms_json"])
+        _require(
+            started["world_id"] == world_id
+            and started["actor_id"] == actor.character_id
+            and started["kind"] == intent["kind"] == "eat"
+            and started["fingerprint"] == intent["fingerprint"]
+            and started["started_at"] == action["started_at"]
+            and started["ends_at"] == action["ends_at"]
+            and intent["actor_id"] == actor.character_id
+            and terms.get("stack_id") == debit["stack_id"]
+            and start_world.world_id == world_id
+            and start_world.simulation_time == _utc(action["started_at"])
+            and start_actor.world_id == world_id
+            and start_actor.character_id == actor.character_id
+            and start_actor.body.location_id == reserved.location_id
+            and actor.body.location_id == reserved.location_id
+            and reserved.world_id == world_id and reserved.action_id == aid
+            and reserved.actor_id == actor.character_id
+            and reserved.stack_id == debit["stack_id"]
+            and reserved.purchase_id == debit["purchase_id"]
+            and reserved.purchase_transaction_id == debit["purchase_transaction_id"]
+            and reserved.location_id == debit["location_id"]
+            and reserved.resource_type == debit["resource_type"]
+            and reserved.unit == debit["unit"]
+            and reserved.portion_units == debit["consumed_units"] == 1
+            and reserved.quantity_at_start_units >= debit["quantity_before_units"]
+            and reserved.duration_seconds == duration == elapsed
+            and reserved.started_at == _utc(action["started_at"])
+            and reserved.due_at == endpoint
+            and reserved.hunger_relief == relief
+            and biology == expected_biology,
+            "Biology food completion or nutrition disagrees with signed start reservation")
+        body.hunger = biology.hunger_after
     elif kind == "harvest":
         _require(len(ids) == 2, "Unbacked harvest receipt")
         owner = _obj(_row(c, """SELECT receipt_json FROM
@@ -556,6 +627,9 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None):
                  "Persisted head has missing/extra bodies")
         for row in heads:
             saved = CharacterState.model_validate_json(row["state_json"])
+            _require(saved.character_id == row["character_id"]
+                     and saved.world_id == world_id,
+                     "Persisted final head actor/world identity mismatch")
             _equal(saved.body, persons[row["character_id"]].body, "persisted final body")
             carry = _row(c, """SELECT contract_version,carry_json,body_snapshot_sha256
                 FROM core_activity_physical_carry_v1 WHERE world_id=? AND actor_id=?""",
