@@ -13,7 +13,6 @@ import sqlite3
 from app.persistence.sqlite_store import SQLiteStore
 
 
-
 def _schema_state(connection: sqlite3.Connection) -> tuple:
     """Read the schema and generation in one pinned, connection-local snapshot.
 
@@ -39,7 +38,8 @@ def validate_borrowed_audit_snapshot_v1(
     """Require a clean, active, read-only snapshot of this store's on-disk DB.
 
     query_only can be enabled *after* uncommitted DML; total_changes makes
-    that unsafe DML case fail closed; a separate committed-schema comparison\n    guards against uncommitted DDL. It also conservatively rejects reused
+    that unsafe DML case fail closed; a separate committed-schema comparison
+    guards against uncommitted DDL. It also conservatively rejects reused
     connections with historical committed DML. Auditors must borrow a fresh
     SELECT-only connection, not a previously used writer.
     """
