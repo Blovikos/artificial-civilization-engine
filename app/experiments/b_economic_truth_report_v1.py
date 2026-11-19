@@ -237,10 +237,16 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
               "Missing authoritative harvest-service payroll table")
 
     _need(coverage.get("contract_version") == CORE_V1
-          and (days == 30 or (
-              coverage.get("horizon_contract") == "livelihood_b_horizon_90_v1"
-              and _at(coverage.get("exclusive_horizon_utc"))
-              == datetime(2035, 4, 1, tzinfo=timezone.utc)))
+          and (
+              (days == 30
+               and coverage.get("horizon_contract") == "signed_b_30_v1"
+               and _at(coverage.get("exclusive_horizon_utc"))
+                   == datetime(2035, 1, 31, tzinfo=timezone.utc))
+              or
+              (days == 90
+               and coverage.get("horizon_contract") == "livelihood_b_horizon_90_v1"
+               and _at(coverage.get("exclusive_horizon_utc"))
+                   == datetime(2035, 4, 1, tzinfo=timezone.utc)))
           and coverage.get("world_id") == world_id
           and coverage.get("source_writer") == "signed_livelihood_b_v1"
           and coverage.get("biology_contract") == "biology.physical_time.v1"

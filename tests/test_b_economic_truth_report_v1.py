@@ -30,6 +30,8 @@ def _witness(start, world_id, resident_ids, days=30):
     return {
         "contract_version": CORE_V1, "world_id": world_id,
         "source_writer": "signed_livelihood_b_v1",
+        "horizon_contract": "signed_b_30_v1" if days == 30 else "livelihood_b_horizon_90_v1",
+        "exclusive_horizon_utc": (start + timedelta(days=days)).isoformat(),
         "biology_contract": "biology.physical_time.v1",
         "from_utc": start.isoformat(),
         "head_utc": (start + timedelta(days=days)).isoformat(),
@@ -400,3 +402,16 @@ def test_public_api_rejects_v1_coverage_if_v2_not_importable(
     with pytest.raises(BEconomicReportUnverified, match="v2"):
         certify_b_economic_report_v1(
             SQLiteStore(path), wid, source_sha=SHA, scenario=SCENARIO)
+
+
+def test_90_day_enrollment_cannot_be_relabelled_as_an_independent_30_day_arm(
+    completed_world, tmp_path
+):
+    c, wid, witness = _copy(tmp_path, completed_world)
+    try:
+        witness["horizon_contract"] = "livelihood_b_horizon_90_v1"
+        witness["exclusive_horizon_utc"] = "2035-04-01T00:00:00+00:00"
+        with pytest.raises(BEconomicReportUnverified):
+            _assemble(c, wid, witness, _effect(witness), SHA, SCENARIO)
+    finally:
+        c.close()

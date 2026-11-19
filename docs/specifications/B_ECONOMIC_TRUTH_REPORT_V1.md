@@ -38,6 +38,10 @@ reproducibility fingerprint, not a cryptographic proof of SQLite immutability.
 
 Input scenario must explicitly include `family=B`, `version=livelihood_b_v1`,
 `seed` (integer), `initial_condition=rested|fatigued`, and `days=30|90`.
+The signed horizon MUST match the named arm: B30 = `signed_b_30_v1`
+ending 2035-01-31; B90 = `livelihood_b_horizon_90_v1` ending 2035-04-01.
+The first 30 days of a B90-enrolled world may not be relabelled as an
+independent B30 arm, regardless of genuine v1/v2 elapsed time.
 Never use it to reclassify existing legacy 3-firm or RC3 worlds. Enrollment,
 Core writer, physical evidence contract, persisted world head, exact `D*86400`
 seconds *per original resident*, 12 unbroken UTC day checkpoints and 12
