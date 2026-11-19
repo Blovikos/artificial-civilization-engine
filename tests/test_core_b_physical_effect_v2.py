@@ -1,6 +1,6 @@
 """Core #231 adversarial Biology #225 physical-effect v2 gates (no heavy run)."""
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 import json
 
 import pytest
@@ -413,7 +413,8 @@ def test_three_record_clamped_food_relief_cannot_rewrite_true_start_world(tmp_pa
             for r in c.execute(
                 """SELECT world_before_json FROM core_activity_physical_effect_boundaries_v2
                    WHERE world_id=?""", (world.world_id,))
-            if json.loads(r["world_before_json"])["simulation_time"] == started
+            if datetime.fromisoformat(json.loads(r["world_before_json"])["simulation_time"])
+            == datetime.fromisoformat(started)
         ]
         assert len(causal_worlds) == 1
         assert causal_worlds[0] == intent
