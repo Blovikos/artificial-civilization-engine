@@ -6,6 +6,9 @@ The certificate is limited to a contiguous signed livelihood-B segment.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
+import sqlite3
+
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
@@ -61,6 +64,7 @@ def _json(raw: str) -> dict:
 
 def certify_b_physical_time_v1(
     store: SQLiteStore, world_id: str, *, required_days: int | None = None,
+    connection: sqlite3.Connection | None = None,
 ) -> dict:
     """Verify 12 uninterrupted individual physical intervals in ONE read txn.
 
@@ -73,8 +77,11 @@ def certify_b_physical_time_v1(
     _require(required_days is None or (
         type(required_days) is int and 0 <= required_days <= 90
     ), "Unsupported required-days horizon (B D30/D90 only)")
-    with store._connect() as c:
-        c.execute("BEGIN")  # coherent, read-only SQLite snapshot
+    # Integration may pass an already active, read-only snapshot transaction.
+    # Do not begin, commit or close a connection owned by the caller.
+    with (store._connect() if connection is None else nullcontext(connection)) as c:
+        if connection is None:
+            c.execute("BEGIN")  # standalone coherent SQLite snapshot
         tables = {r["name"] for r in c.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
         )}
