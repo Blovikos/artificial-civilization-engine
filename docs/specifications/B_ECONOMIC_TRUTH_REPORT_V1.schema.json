@@ -1,0 +1,422 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Blovikos/artificial-civilization-engine/blob/main/docs/specifications/B_ECONOMIC_TRUTH_REPORT_V1.schema.json",
+  "title": "ACE signed B read-only economic truth report v1",
+  "description": "Read-only economic proof, dependent on BOTH Core v1 UTC coverage and independently replayed Biology physical-effect v2. Engineering only; not science or SHA attestation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "measurement_status",
+    "world_id",
+    "provenance",
+    "scenario",
+    "population",
+    "finance",
+    "materials",
+    "offers",
+    "totals",
+    "no_economic_activity_days",
+    "last_work_day",
+    "last_economic_activity_day",
+    "last_ten_days",
+    "daily",
+    "receipt_ids",
+    "report_sha256"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "economy.b_economic_truth_report.v1"
+    },
+    "measurement_status": {
+      "const": "engineering_only_not_science"
+    },
+    "world_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "source_sha_claimed",
+        "source_sha_authenticity",
+        "world_id",
+        "core_coverage_contract",
+        "biology_physical_contract",
+        "world_checkpoint_utc",
+        "economy_record_policy",
+        "core_horizon_contract",
+        "physical_effect_contract",
+        "physical_effect_profile_sha256",
+        "physical_effect_measurement_status"
+      ],
+      "properties": {
+        "source_sha_claimed": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "source_sha_authenticity": {
+          "const": "external_runner_attestation_required"
+        },
+        "world_id": {
+          "type": "string"
+        },
+        "core_coverage_contract": {
+          "type": "string"
+        },
+        "biology_physical_contract": {
+          "type": "string"
+        },
+        "world_checkpoint_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "economy_record_policy": {
+          "const": "strict_read_only_verified_joins"
+        },
+        "core_horizon_contract": {
+          "type": "string",
+          "enum": [
+            "signed_b_30_v1",
+            "livelihood_b_horizon_90_v1"
+          ]
+        },
+        "physical_effect_contract": {
+          "const": "biology.physical_effect_receipt.v2"
+        },
+        "physical_effect_profile_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "physical_effect_measurement_status": {
+          "const": "engineering_effects_certified_owner_qa_pending"
+        }
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "required": [
+        "family",
+        "version",
+        "seed",
+        "days",
+        "initial_condition"
+      ],
+      "properties": {
+        "family": {
+          "const": "B"
+        },
+        "version": {
+          "const": "livelihood_b_v1"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "days": {
+          "enum": [
+            30,
+            90
+          ]
+        },
+        "initial_condition": {
+          "enum": [
+            "rested",
+            "fatigued"
+          ]
+        }
+      }
+    },
+    "population": {
+      "type": "object",
+      "required": [
+        "residents",
+        "horizon_days",
+        "day_end_samples_denominator",
+        "actual_full_interval_person_seconds",
+        "severe_hunger_threshold",
+        "time_above_threshold_seconds"
+      ],
+      "properties": {
+        "residents": {
+          "const": 12
+        },
+        "horizon_days": {
+          "enum": [
+            30,
+            90
+          ]
+        },
+        "day_end_samples_denominator": {
+          "enum": [
+            360,
+            1080
+          ]
+        },
+        "actual_full_interval_person_seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "severe_hunger_threshold": {
+          "const": ">0.9 at actual UTC day end"
+        },
+        "time_above_threshold_seconds": {
+          "type": "null"
+        }
+      }
+    },
+    "finance": {
+      "type": "object",
+      "required": [
+        "currency_balances_minor",
+        "opening_system_to_organization_minor",
+        "in_horizon_enterprise_sales_minor",
+        "in_horizon_non_system_gross_debits_minor",
+        "in_horizon_by_transaction_kind_minor",
+        "account_count",
+        "transaction_count",
+        "ledger_entry_count",
+        "profit_minor",
+        "profit_reason",
+        "account_balances_minor"
+      ],
+      "properties": {
+        "profit_minor": {
+          "type": "null"
+        },
+        "account_balances_minor": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "account_id",
+              "owner_id",
+              "account_type",
+              "currency",
+              "balance_minor"
+            ],
+            "properties": {
+              "account_id": {
+                "type": "string"
+              },
+              "owner_id": {
+                "type": "string"
+              },
+              "account_type": {
+                "enum": [
+                  "character",
+                  "organization",
+                  "system"
+                ]
+              },
+              "currency": {
+                "type": "string"
+              },
+              "balance_minor": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    },
+    "materials": {
+      "type": "object",
+      "required": [
+        "natural_sources",
+        "completed_outputs",
+        "production_input_consumption_status",
+        "current_received_personal_flour_units"
+      ],
+      "properties": {
+        "natural_sources": {
+          "type": "array"
+        },
+        "completed_outputs": {
+          "type": "array"
+        },
+        "production_input_consumption_status": {
+          "const": "unverified_without_immutable_input_receipts"
+        },
+        "current_received_personal_flour_units": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "offers": {
+      "type": "object",
+      "required": [
+        "current_offer_records",
+        "historical_daily_opportunity_status"
+      ],
+      "properties": {
+        "current_offer_records": {
+          "type": "array"
+        },
+        "historical_daily_opportunity_status": {
+          "const": "unverified"
+        }
+      }
+    },
+    "totals": {
+      "type": "object"
+    },
+    "no_economic_activity_days": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "last_work_day": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "last_economic_activity_day": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "last_ten_days": {
+      "type": "array",
+      "minItems": 10,
+      "maxItems": 10,
+      "items": {
+        "$ref": "#/$defs/day"
+      }
+    },
+    "daily": {
+      "type": "array",
+      "minItems": 30,
+      "maxItems": 90,
+      "items": {
+        "$ref": "#/$defs/day"
+      }
+    },
+    "receipt_ids": {
+      "type": "object"
+    },
+    "report_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "$defs": {
+    "day": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "day",
+        "day_end_utc",
+        "residents",
+        "verified_resident_seconds",
+        "day_end_severe_hunger_gt_0_9",
+        "completed_work_actions",
+        "completed_work_seconds",
+        "paid_work_wages_minor",
+        "production_labor_seconds",
+        "completed_harvest_actions",
+        "harvest_seconds",
+        "harvest_units",
+        "harvest_wages_minor",
+        "completed_production_orders",
+        "produced_output_units",
+        "completed_paid_purchases",
+        "paid_purchase_minor",
+        "purchased_flour_units",
+        "genuine_eaten_flour_units",
+        "no_completed_economic_activity",
+        "paid_and_eaten_person_days"
+      ],
+      "properties": {
+        "day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90
+        },
+        "day_end_utc": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "residents": {
+          "const": 12
+        },
+        "verified_resident_seconds": {
+          "const": 1036800
+        },
+        "day_end_severe_hunger_gt_0_9": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        },
+        "completed_work_actions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completed_work_seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "paid_work_wages_minor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "production_labor_seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completed_harvest_actions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "harvest_seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "harvest_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "harvest_wages_minor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completed_production_orders": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "produced_output_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completed_paid_purchases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "paid_purchase_minor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "purchased_flour_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "genuine_eaten_flour_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "no_completed_economic_activity": {
+          "type": "boolean"
+        },
+        "paid_and_eaten_person_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 12
+        }
+      }
+    }
+  }
+}
