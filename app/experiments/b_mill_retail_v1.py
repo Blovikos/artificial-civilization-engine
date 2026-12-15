@@ -106,11 +106,25 @@ def _preferences(view, remaining=None):
     ))
 
 
-def _step(store, world, people, core, target):
+def _cycle_choice(view, remaining, head, invited, arm):
+    from app.experiments.b_grain_cycle_v1 import cycle_preferences
+
+    preferences = _preferences(view)
+    if arm is not None:
+        # Fixed personal fixture preferences. Only the original field
+        # workers signed harvest agreements. Never substitute after refusal.
+        manager = view.actor_id in {f"resident-{i:03d}" for i in range(6)}
+        invited = invited and not manager
+        if manager != (arm == "specialized"):
+            preferences = tuple(k for k in preferences if k != "work")
+    return cycle_preferences(view, remaining, head, invited, preferences)
+
+
+def _step(store, world, people, core, target, *, declines=frozenset()):
     cycle = world.properties["core_b_offline_scenario_v1"].get("grain_cycle")
     if cycle:
         from app.experiments.b_grain_cycle_v1 import (
-            cycle_preferences, grow_at_midnight, mill_decisions,
+            grow_at_midnight, mill_decisions,
         )
         grow_at_midnight(store, world, people, core)
         sites = mill_decisions(store, world, people, core)
@@ -120,13 +134,16 @@ def _step(store, world, people, core, target):
     for person in sorted(people, key=lambda p: p.character_id):
         view = dispatcher.observe(world, people, person.character_id)
         if not view.occupied:
-            preferences = _preferences(view, None if cycle else remaining)
             if cycle:
-                preferences = cycle_preferences(
+                preferences = _cycle_choice(
                     view, remaining, world.simulation_time,
-                    view.own_location_id in sites, preferences)
+                    view.own_location_id in sites,
+                    world.properties["core_b_offline_scenario_v1"].get("milling_arm"))
+            else:
+                preferences = _preferences(view, remaining)
             dispatcher.invite(world, people, person.character_id,
-                              ExplicitOfflineLivelihoodFixtureV1(preference=preferences))
+                              ExplicitOfflineLivelihoodFixtureV1(
+                                  preference=preferences, decline_actor_ids=declines))
     # Bound waiting for the next private meal decision even on an idle day.
     # Core still stops at earlier completions, due times and UTC midnight.
     head = world.simulation_time
@@ -137,11 +154,13 @@ def _step(store, world, people, core, target):
     return core.advance_to_next_boundary(request, world, people)
 
 
-def _run_arm(path, arm, *, days, seed, fatigued, source_sha, fee_arm=None):
+def _run_arm(path, arm, *, days, seed, fatigued, source_sha, fee_arm=None,
+             milling_arm=None, lean_stock=False):
     cycle = arm if arm in ("finite", "renewing") else None
     state = open_b_livelihood_world_v1(
         path, days=days, seed=seed, fatigued=fatigued,
-        retail_arm="listed" if cycle else arm, grain_cycle=cycle, fee_arm=fee_arm)
+        retail_arm="listed" if cycle else arm, grain_cycle=cycle, fee_arm=fee_arm,
+        milling_arm=milling_arm, lean_stock=lean_stock)
     store, world, people, core = state
     if days == 30:
         enroll_b_physical_effect_v2(core, world, people)

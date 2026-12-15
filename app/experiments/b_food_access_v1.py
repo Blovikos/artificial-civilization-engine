@@ -104,15 +104,21 @@ def summarize(c, report, samples, fee):
                 report_sha256=report["report_sha256"])
 
 
-def run(output, *, source_sha, fee, days, seed, fatigued):
+def run(output, *, source_sha, fee, days, seed, fatigued, milling_arm=None, lean_stock=False):
     require(re.fullmatch(r"[a-f0-9]{40}", source_sha), "Full source SHA required")
     output.mkdir(exist_ok=False)
     db = output / "world.sqlite"
     report, samples = _run_arm(db, "renewing", days=days, seed=seed, fatigued=fatigued,
-                               source_sha=source_sha, fee_arm=fee)
+                               source_sha=source_sha, fee_arm=fee, milling_arm=milling_arm,
+                               lean_stock=lean_stock)
     with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True) as c:
         c.execute("BEGIN")
-        result = summarize(c, report, samples, fee)
+        if milling_arm is None:
+            result = summarize(c, report, samples, fee)
+        else:
+            from app.experiments.b_milling_access_v1 import summarize_milling
+            c.row_factory = sqlite3.Row
+            result = summarize_milling(c, report, samples, milling_arm)
     for name, payload in (("economy", report), ("access", result)):
         with (output / f"{name}.json").open("x", encoding="utf-8") as f:
             json.dump(payload, f, sort_keys=True, indent=2)
@@ -127,4 +133,6 @@ if __name__ == "__main__":
     parser.add_argument("--days", required=True, type=int, choices=(30, 90))
     parser.add_argument("--seed", required=True, type=int)
     parser.add_argument("--fatigued", action="store_true")
+    parser.add_argument("--milling-arm", choices=("control", "specialized"))
+    parser.add_argument("--lean-stock", action="store_true")
     run(**vars(parser.parse_args()))

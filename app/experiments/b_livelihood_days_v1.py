@@ -58,6 +58,8 @@ def open_b_livelihood_world_v1(
     retail_arm: str | None = None,
     grain_cycle: str | None = None,
     fee_arm: int | None = None,
+    milling_arm: str | None = None,
+    lean_stock: bool = False,
 ):
     """Build an audited six-firm/12-resident opening using owner APIs only."""
     if type(days) is not int or days not in (30, 90):
@@ -76,6 +78,12 @@ def open_b_livelihood_world_v1(
         type(fee_arm) is not int or fee_arm not in (20, 100) or grain_cycle != "renewing"
     ):
         raise ValueError("Access pair requires renewing fields and fee 20 or 100")
+    if milling_arm is not None and (
+        milling_arm not in ("control", "specialized") or fee_arm != 100
+    ):
+        raise ValueError("Milling comparison requires explicit renewing fee 100")
+    if type(lean_stock) is not bool or (lean_stock and milling_arm is None):
+        raise ValueError("Lean stock requires a milling comparison")
     if db_path.exists():
         raise ValueError("Refuse to overwrite persisted B scenario or replay history")
     store = SQLiteStore(db_path)
@@ -104,6 +112,12 @@ def open_b_livelihood_world_v1(
     if fee_arm is not None:
         world.world_id += f"-access-v1-{fee_arm}"
         world.properties["core_b_offline_scenario_v1"]["manager_fee_minor"] = fee_arm
+    if milling_arm is not None:
+        if lean_stock:
+            world.world_id += "-lean"
+        world.properties["core_b_offline_scenario_v1"]["lean_stock"] = lean_stock
+        world.world_id += f"-milling-v1-{milling_arm}"
+        world.properties["core_b_offline_scenario_v1"]["milling_arm"] = milling_arm
     # Negative/integration tests may opt into finite, explicit opening assets.
     # False for all D30/D90 scenarios: neither scientific cohort receives
     # free water or beds after enrollment.
@@ -164,8 +178,11 @@ def open_b_livelihood_world_v1(
             "system_funding", V3_START_UTC,
         )
     for i in range(FIRM_COUNT):
-        manager, worker = people[i], people[i + FIRM_COUNT]
-        site = manager.body.location_id
+        # Both #267 arms rotate organizational authority by one site. No
+        # resident moves. All physical work remains local to the applicant.
+        manager = people[(i + 1) % FIRM_COUNT] if milling_arm else people[i]
+        worker = people[i + FIRM_COUNT]
+        site = worker.body.location_id
         org = orgs.create_organization(
             world.world_id, manager.character_id, f"Finite mill {i}",
             "RUB", occurred_at=V3_START_UTC,
@@ -199,19 +216,25 @@ def open_b_livelihood_world_v1(
             OPENING_TREASURY_MINOR, f"b-opening-capital:{i}",
             "system_funding", V3_START_UTC,
         )
-        job = employment.post_job(
-            world, manager.character_id, org.treasury_account_id,
-            f"Miller {i}", 3600, "RUB", required_skills={"milling": 0.5},
-            employer_organization_id=org.organization_id,
-            workplace_location_id=site,
-        )
-        application = employment.apply(
-            world.world_id, worker.character_id, job.job_id, V3_START_UTC,
-        )
-        contract = employment.decide_application(
-            application.application_id, manager.character_id,
-            True, V3_START_UTC,
-        )
+        def hire(applicant):
+            job = employment.post_job(
+                world, manager.character_id, org.treasury_account_id,
+                f"Miller {i}", 3600, "RUB", required_skills={"milling": 0.5},
+                employer_organization_id=org.organization_id,
+                workplace_location_id=site,
+            )
+            application = employment.apply(
+                world.world_id, applicant.character_id, job.job_id, V3_START_UTC,
+            )
+            return employment.decide_application(
+                application.application_id, manager.character_id, True, V3_START_UTC,
+            )
+
+        contract = hire(worker)
+        if milling_arm:
+            orgs.add_member(org.organization_id, manager.character_id,
+                            people[i].character_id, OrganizationRole.WORKER, V3_START_UTC)
+            hire(people[i])
         if grain_cycle is not None:
             from app.experiments.b_grain_cycle_v1 import open_fields
             open_fields(store, world, org, facility, manager, worker, contract, grain_cycle)
