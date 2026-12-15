@@ -61,6 +61,21 @@ def _at(value: object) -> datetime:
     return dt
 
 
+def _same_economic_receipt(kind: str, stored: object, original: dict) -> bool:
+    """Only eat has two UTC encoders: Pydantic Z and datetime +00:00."""
+    if not isinstance(stored, dict):
+        return False
+    if kind == "eat":
+        when = _at(original.get("completed_at"))
+        iso = when.isoformat()
+        allowed = (iso, iso.removesuffix("+00:00") + "Z")
+        if original["completed_at"] not in allowed or stored.get("completed_at") not in allowed:
+            return False
+        stored = {**stored, "completed_at": original["completed_at"]}
+    # Exact JSON types matter: Python dict equality accepts True == 1.
+    return json.dumps(stored, sort_keys=True) == json.dumps(original, sort_keys=True)
+
+
 def _object(raw: str) -> dict:
     try:
         result = json.loads(raw)
@@ -367,7 +382,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
         _need(record.get("action_id") == aid and record.get("kind") == kind
               and _at(record.get("completed_at")) == at
               and record.get("domain_receipt_ids") == ids
-              and record.get("economy") == economy,
+              and _same_economic_receipt(kind, record.get("economy"), economy),
               "Livelihood completion and original economic receipt disagree")
         return record
 
