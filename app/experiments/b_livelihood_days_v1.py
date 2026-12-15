@@ -56,6 +56,7 @@ def open_b_livelihood_world_v1(
     fatigued: bool = False, fault=None,
     test_opening_physical_assets: bool = False,
     retail_arm: str | None = None,
+    grain_cycle: str | None = None,
 ):
     """Build an audited six-firm/12-resident opening using owner APIs only."""
     if type(days) is not int or days not in (30, 90):
@@ -66,6 +67,10 @@ def open_b_livelihood_world_v1(
         retail_arm not in ("withheld", "listed") or test_opening_physical_assets
     ):
         raise ValueError("Invalid paired retail arm or altered opening assets")
+    if grain_cycle is not None and (
+        grain_cycle not in ("finite", "renewing") or retail_arm != "listed"
+    ):
+        raise ValueError("Grain pair requires listed retail and a known cycle")
     if db_path.exists():
         raise ValueError("Refuse to overwrite persisted B scenario or replay history")
     store = SQLiteStore(db_path)
@@ -88,6 +93,9 @@ def open_b_livelihood_world_v1(
     if retail_arm is not None:
         world.world_id += f"-retail-v1-{retail_arm}"
         world.properties["core_b_offline_scenario_v1"]["retail_arm"] = retail_arm
+    if grain_cycle is not None:
+        from app.experiments.b_grain_cycle_v1 import configure_opening
+        configure_opening(world, grain_cycle)
     # Negative/integration tests may opt into finite, explicit opening assets.
     # False for all D30/D90 scenarios: neither scientific cohort receives
     # free water or beds after enrollment.
@@ -120,6 +128,12 @@ def open_b_livelihood_world_v1(
             ),
             skills={"milling": 0.8},
         )
+        if grain_cycle is not None:
+            from app.domain.models import PhysicalConditionState
+            person.body.weight_kg = 70.0
+            person.body.physical_condition = PhysicalConditionState(
+                skeletal_muscle_mass_kg=25.0, fat_mass_kg=15.0,
+                strength_capacity=0.5, endurance_capacity=0.5)
         store.save_character(person)
         people.append(person)
 
@@ -186,10 +200,13 @@ def open_b_livelihood_world_v1(
         application = employment.apply(
             world.world_id, worker.character_id, job.job_id, V3_START_UTC,
         )
-        employment.decide_application(
+        contract = employment.decide_application(
             application.application_id, manager.character_id,
             True, V3_START_UTC,
         )
+        if grain_cycle is not None:
+            from app.experiments.b_grain_cycle_v1 import open_fields
+            open_fields(store, world, org, facility, manager, worker, contract, grain_cycle)
         recipe = ProductionRecipe(
             recipe_id="flour" if retail_arm is None else "portion-mill-v1", name="Flour",
             inputs=[ResourceRequirement(resource_type="grain", quantity=10, unit="kg")],

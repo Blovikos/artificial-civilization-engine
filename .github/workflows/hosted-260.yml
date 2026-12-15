@@ -1,15 +1,15 @@
-name: ACE hosted CI for PR 260
+name: ACE hosted CI for issue 261
 
 on:
   push:
-    branches: [lead/259-paid-mill-retail]
+    branches: [lead/261-renewable-mill]
     paths: ['.github/workflows/hosted-260.yml']
 
 permissions:
   contents: read
 
 concurrency:
-  group: hosted-260
+  group: hosted-261
   cancel-in-progress: true
 
 jobs:
@@ -65,7 +65,7 @@ jobs:
           fi
           echo "ACE_CI_FAILURE_PROPAGATION passed: exit=17 retained; real pytest/cleanup still follow"
       - name: Focused paid-food and existing household tests
-        run: bash scripts/ci_job_temp.sh run python -m pytest -q -n 4 --dist loadfile --durations=15 --basetemp="$ACE_CI_TMPDIR/pytest" --deselect=tests/test_v3_day_evidence.py::test_one_bounded_offline_dispatcher_world_has_360_real_body_samples tests/test_economic_bottleneck_audit.py tests/test_paid_food_world_time.py tests/test_autonomous_household_economy.py tests/test_daily_personal_recovery.py tests/test_household_food_reserve_planning.py tests/test_strict_study_clock.py tests/test_research_v3_time_decision.py tests/test_core_world_intervals.py tests/test_paid_harvest_economic_audit.py tests/test_paired_market_opportunities.py tests/test_six_firm_transactional_time.py tests/test_v3_economic_slots.py tests/test_v3_economic_restarts.py tests/test_v3_day_evidence.py tests/test_rc3_opening_reference_attestation.py tests/test_rc3_account_ownership_guard.py tests/test_rc3_seed77_day_phase_audit.py tests/test_qa_132_economist_chain.py tests/test_core_201_rc3_b_isolation.py tests/test_qa_issue204_rc3_b_corrupted_markers.py tests/test_qa_issue204_obligation_edgecases.py tests/test_core_206_rc3_writer_integrity.py tests/test_owned_food_eat_v1.py tests/test_harvest_body_completion_v1.py tests/test_resident_livelihood_dispatcher_v1.py tests/test_core_b_time_coverage_v1.py tests/test_core_b_physical_effect_v2.py tests/test_core_b_borrowed_snapshot_abi_v1.py tests/test_b_livelihood_horizon_v1.py tests/test_b_economic_truth_report_v1.py tests/test_b_integrated_observer_snapshot_v1.py tests/test_qa_issue219_adversarial_gate.py tests/test_qa_issue219_postreserve_regate.py tests/test_b_mill_retail_v1.py
+        run: bash scripts/ci_job_temp.sh run python -m pytest -q -n 4 --dist loadfile --durations=15 --basetemp="$ACE_CI_TMPDIR/pytest" --deselect=tests/test_v3_day_evidence.py::test_one_bounded_offline_dispatcher_world_has_360_real_body_samples tests/test_economic_bottleneck_audit.py tests/test_paid_food_world_time.py tests/test_autonomous_household_economy.py tests/test_daily_personal_recovery.py tests/test_household_food_reserve_planning.py tests/test_strict_study_clock.py tests/test_research_v3_time_decision.py tests/test_core_world_intervals.py tests/test_paid_harvest_economic_audit.py tests/test_paired_market_opportunities.py tests/test_six_firm_transactional_time.py tests/test_v3_economic_slots.py tests/test_v3_economic_restarts.py tests/test_v3_day_evidence.py tests/test_rc3_opening_reference_attestation.py tests/test_rc3_account_ownership_guard.py tests/test_rc3_seed77_day_phase_audit.py tests/test_qa_132_economist_chain.py tests/test_core_201_rc3_b_isolation.py tests/test_qa_issue204_rc3_b_corrupted_markers.py tests/test_qa_issue204_obligation_edgecases.py tests/test_core_206_rc3_writer_integrity.py tests/test_owned_food_eat_v1.py tests/test_harvest_body_completion_v1.py tests/test_resident_livelihood_dispatcher_v1.py tests/test_core_b_time_coverage_v1.py tests/test_core_b_physical_effect_v2.py tests/test_core_b_borrowed_snapshot_abi_v1.py tests/test_b_livelihood_horizon_v1.py tests/test_b_economic_truth_report_v1.py tests/test_b_integrated_observer_snapshot_v1.py tests/test_qa_issue219_adversarial_gate.py tests/test_qa_issue219_postreserve_regate.py tests/test_b_mill_retail_v1.py tests/test_b_grain_cycle_v1.py
       - name: Cleanup only the current job temporary directory
         if: always()
         run: |
