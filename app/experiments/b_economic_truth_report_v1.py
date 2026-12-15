@@ -22,7 +22,10 @@ from app.domain.models import CharacterState, WorldState, WorldEvent, EventType
 from app.domain.organization import Organization, OrganizationLaborContribution, OrganizationProductionOrder
 from app.persistence.sqlite_store import SQLiteStore
 from app.simulation.causal_time import _body_hash
-from app.simulation.renewable_resources import RenewableHarvest, RenewableSource
+from app.simulation.renewable_resources import (
+    RenewableHarvest, RenewableResourceEngine, RenewableSource,
+)
+from app.simulation.timed_harvest import TimedHarvestRequest
 
 CONTRACT = "economy.b_economic_truth_report.v1"
 CORE_V1 = "core.b_physical_time_coverage.v1"
@@ -149,6 +152,7 @@ def _financial(c: sqlite3.Connection, world_id: str, start: datetime,
               and e.account_id == r["account_id"]
               and e.currency == r["currency"] and e.amount_minor == r["amount_minor"]
               and e.transaction_id in txs and e.account_id in accounts
+              and e.occurred_at == txs[e.transaction_id].created_at
               and e.currency == accounts[e.account_id].currency,
               "Missing, forged or foreign posting")
         ledger[e.transaction_id].append(e)
@@ -229,10 +233,10 @@ def _sql_reconciled_offer(row: sqlite3.Row, world_id: str) -> EnterpriseOffer:
 
 
 def _paid_transfer(txs: dict, accounts: dict, tid: str, world_id: str,
-                   amount: int, recipient_id: str, kind: str) -> None:
+                   amount: int, recipient_id: str, kind: str, at: datetime) -> None:
     t = txs.get(tid)
     _need(t is not None and t.world_id == world_id and t.kind == kind
-          and t.amount_minor == amount and amount > 0
+          and t.created_at == at and type(amount) is int and t.amount_minor == amount > 0
           and accounts[t.credit_account_id].owner_id == recipient_id,
           "Payroll/sale has no matching settled double-entry transfer")
 
@@ -328,6 +332,11 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
     _need(world.world_id == world_id and world.simulation_time == head
           and world.properties.get("core_resident_livelihood_dispatcher_v1") == 1,
           "Economic read snapshot is not certified Core head")
+    if "core_b_offline_scenario_v1" in world.properties:
+        opening = world.properties["core_b_offline_scenario_v1"]
+        claimed = {k: v for k, v in scenario.items() if k not in ("family", "version")}
+        _need(isinstance(opening, dict) and json.dumps(opening, sort_keys=True) ==
+              json.dumps(claimed, sort_keys=True), "Scenario differs from signed opening")
     day_rows = _rows(c, "core_activity_day_snapshots_v1", world_id)
     _need(len(day_rows) == days * 12, "Missing/duplicate all-body day-end samples")
     grouped = defaultdict(dict)
@@ -342,9 +351,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
         grouped[row["day_end_utc"]][row["actor_id"]] = person
     _need(all(set(grouped[k]) == set(resident_seconds) for k in check_ends),
           "Partial twelve-person census")
-    # The physical witness and economic observer currently open separate read
-    # transactions. Rebind every used midnight body to a Core boundary CAS
-    # *inside this economic snapshot* to reject stale or rewritten day samples.
+    # Rebind each midnight body to its Core boundary inside the shared snapshot.
     bound_days = {}
     for row in _rows(c, "core_activity_boundaries_v1", world_id):
         receipt = _object(row["receipt_json"])
@@ -438,7 +445,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
               and payroll_tx.currency == contract.currency,
               "Work pay not backed by corresponding active-time contract and accounts")
         _paid_transfer(txs, accounts, work.transaction_id, world_id,
-                       work.wage_paid_minor, work.worker_character_id, "wage_payment")
+                       work.wage_paid_minor, work.worker_character_id, "wage_payment", at)
         if data.get("contribution_id") is not None:
             contribrow = c.execute(
                 "SELECT * FROM organization_labor_contributions WHERE contribution_id=?",
@@ -473,7 +480,11 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
           len(paid_rows), "Unpaid, doubled or unobserved completed work")
 
     # All completed B harvests bind natural receipt, service wages, action.
-    for row in _rows(c, "economy_b_harvest_receipts_v1", world_id):
+    harvest_rows = _rows(c, "economy_b_harvest_receipts_v1", world_id)
+    _need(len(harvest_rows) == sum(r["kind"] == "harvest" for r, _, _ in completed.values()),
+          "Missing or extra harvest settlement")
+    harvested_ids = set()
+    for row in harvest_rows:
         d = _object(row["receipt_json"])
         aid = row["action_id"]
         rid = "economy:b-harvest:" + aid
@@ -487,15 +498,40 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
               and pay["world_id"] == world_id and pay["harvest_id"] == hr["harvest_id"],
               "Harvest missing physical and wage receipts")
         harvest = RenewableHarvest.model_validate_json(hr["harvest_json"])
+        binding = c.execute("""SELECT b.* FROM economy_b_harvest_bindings_v1 b
+            JOIN organization_facilities f ON f.world_id=b.world_id
+                AND f.organization_id=? AND f.facility_id=?
+            JOIN renewable_sources s ON s.world_id=b.world_id
+                AND s.location_id=f.location_id AND s.source_id=?
+            WHERE b.world_id=? AND b.action_id=?""",
+            (harvest.organization_id, harvest.facility_id, harvest.source_id, world_id, aid)).fetchone()
+        _need(binding is not None and binding["state"] == "completed"
+              and binding["actor_id"] == act["actor_id"] and binding["fingerprint"] == act["fingerprint"]
+              and binding["starts_at"] == act["started_at"] and binding["ends_at"] == act["ends_at"],
+              "Missing or changed harvest binding")
+        request = TimedHarvestRequest.model_validate_json(binding["request_json"])
         _need(harvest.world_id == world_id
               and harvest.harvest_id == d["harvest_id"]
               and harvest.resulting_stack_id == d["stock_id"]
-              and harvest.source_id == hr["source_id"]
-              and harvest.organization_id == hr["organization_id"]
+              and harvest.source_id == hr["source_id"] == request.source_id
+              and harvest.organization_id == hr["organization_id"] == request.organization_id
+              and harvest.facility_id == request.facility_id
+              and harvest.quantity == request.quantity and harvest.day == hr["day"] == request.local_day
+              and harvest.harvest_id not in harvested_ids
               and harvest.occurred_at == at,
               "Harvest materials not backed by genuine source")
+        harvested_ids.add(harvest.harvest_id)
         pr = _object(pay["receipt_json"])
+        wage = txs.get(pay["transaction_id"])
         _need(pr.get("action_id") == aid and pr.get("harvest_id") == harvest.harvest_id
+              and wage is not None and pr.get("world_id") == world_id
+              and pr.get("organization_id") == harvest.organization_id
+              == accounts[wage.debit_account_id].owner_id
+              and pr.get("agreement_id") == pay["agreement_id"] == binding["agreement_id"]
+              == wage.reference_id and pr.get("employment_contract_id") == binding["contract_id"]
+              and pr.get("employer_account_id") == wage.debit_account_id
+              and pr.get("worker_account_id") == wage.credit_account_id
+              and pr.get("currency") == wage.currency and _at(pr.get("occurred_at")) == at
               and pr.get("transaction_id") == pay["transaction_id"]
               == d.get("wage_transaction_id")
               and pay["amount_minor"] == d.get("amount_minor") == pr.get("amount_minor")
@@ -510,7 +546,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
               and _at(bio.get("completed_at")) == at,
               "Harvest missing independent Biology exertion receipt")
         _paid_transfer(txs, accounts, pay["transaction_id"], world_id,
-                       pay["amount_minor"], act["actor_id"], "wage_payment")
+                       pay["amount_minor"], act["actor_id"], "wage_payment", at)
         bucket = day_for(at)
         bucket["completed_harvest_actions"] += 1
         bucket["harvest_seconds"] += int((at - _at(act["started_at"])).total_seconds())
@@ -522,29 +558,25 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
     natural = []
     for row in c.execute("SELECT * FROM renewable_sources ORDER BY source_id"):
         src = RenewableSource.model_validate_json(row["source_json"])
-        if src.world_id != world_id:
+        if src.world_id != world_id and row["world_id"] != world_id:
             continue
-        _need(src.source_id == row["source_id"] and src.world_id == row["world_id"],
+        _need(src.source_id == row["source_id"] and src.world_id == row["world_id"]
+              and src.location_id == row["location_id"] and src.location_id in world.locations,
               "Natural-source identity differs from SQL")
-        grown = c.execute(
-            "SELECT COALESCE(SUM(generated_quantity),0) FROM renewable_regeneration WHERE source_id=?",
-            (src.source_id,)).fetchone()[0]
-        harvested = 0
-        for hr in c.execute("SELECT * FROM renewable_harvests WHERE source_id=?",
-                            (src.source_id,)):
-            h = RenewableHarvest.model_validate_json(hr["harvest_json"])
-            _need(h.world_id == world_id and h.source_id == src.source_id
-                  and h.harvest_id == hr["harvest_id"]
-                  and h.quantity > 0, "Foreign/invalid source harvest")
-            harvested += h.quantity
+        grown = RenewableResourceEngine._verified_regeneration_total(c, src)
+        receipts = RenewableResourceEngine._verified_harvest_receipts(c, src)
+        harvested = sum(h.quantity for h in receipts)
+        harvested_ids.difference_update(h.harvest_id for h in receipts)
         if src.opening_quantity is not None:
-            _need(src.opening_quantity + grown - harvested == src.available_quantity,
+            _need(src.opening_quantity <= src.capacity and
+                  src.opening_quantity + grown - harvested == src.available_quantity <= src.capacity,
                   "Finite source opening+renewal-harvest != remaining")
         natural.append({"source_id": src.source_id, "resource_type": src.resource_type,
                         "unit": src.unit, "opening_units": src.opening_quantity,
                         "regeneration_units": grown, "harvested_units": harvested,
                         "remaining_units": src.available_quantity,
                         "balance_verified": src.opening_quantity is not None})
+    _need(not harvested_ids, "Paid harvest lacks a verified source")
     _need(all(s["balance_verified"] for s in natural),
           "Source opening quantity unknown; cannot certify natural balance")
 
@@ -609,7 +641,7 @@ def _assemble(c: sqlite3.Connection, world_id: str, coverage: dict,
               and tx.credit_account_id == org.treasury_account_id,
               "Purchase debit/treasury not linked to buyer and seller")
         _paid_transfer(txs, accounts, purchase.transaction_id, world_id,
-                       purchase.amount_minor, org.organization_id, "enterprise_sale")
+                       purchase.amount_minor, org.organization_id, "enterprise_sale", at)
         _need(purchase.received_stack_id not in purchases,
               "Two purchases claim same delivered stack")
         livelihood(aid, "buy", [rid], at, d)

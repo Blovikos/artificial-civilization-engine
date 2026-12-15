@@ -176,6 +176,36 @@ def test_partial_sql_fault_rolls_back_full_physical_v2(tmp_path, stage):
     assert certify_b_physical_effect_v2(store, world.world_id)
 
 
+@pytest.mark.parametrize("work_id,idle_id,work_first", [
+    ("day:1", "day", True), ("day:1", "day", False), ("DAY", "day", True),
+    ("day", "d_y", True), ("day", "%", True),
+])
+def test_boundary_ids_are_literal_in_writer_and_replay(tmp_path, work_id, idle_id, work_first):
+    store, world, people, core = _fixture(tmp_path, days=30)
+    dispatcher = ResidentLivelihoodDispatcherV1(core)
+    for boundary in ((work_id, idle_id) if work_first else (idle_id, work_id)):
+        if boundary == work_id:
+            result = dispatcher.invite(world, people, people[6].character_id,
+                ExplicitOfflineLivelihoodFixtureV1(preference=("work",)))
+            assert result["status"] == "active"
+        request = ActivityBoundaryV1(
+            world.world_id, boundary, world.simulation_time, world.simulation_tick,
+            world.simulation_time + timedelta(seconds=100))
+        core.advance_to_next_boundary(request, world, people)
+    assert certify_b_physical_effect_v2(store, world.world_id)["boundary_count"] == 2
+
+
+def test_b90_world_commitment_checked_after_opening(tmp_path):
+    store, world, people, core = _fixture(tmp_path)
+    advance(core, world, people, 60)
+    assert certify_b_physical_effect_v2(store, world.world_id)
+    with store._connect() as c:
+        c.execute("UPDATE core_activity_b_horizon_enrollments_v1 SET new_world_sha256=?",
+                  ("b" * 64,))
+    with pytest.raises(PhysicalEffectBlocked, match="opening world"):
+        certify_b_physical_effect_v2(store, world.world_id)
+
+
 def test_actual_paid_work_11_passive_and_receipt_link(tmp_path):
     store, world, people, core = _fixture(tmp_path, days=30)
     dispatcher = ResidentLivelihoodDispatcherV1(core)
@@ -198,7 +228,8 @@ def test_actual_paid_work_11_passive_and_receipt_link(tmp_path):
         certify_b_physical_effect_v2(store, world.world_id)
 
 
-def test_genuine_overlapping_sleep_and_finite_drink_12_body_receipts(tmp_path):
+@pytest.mark.parametrize("refill", [True, False])
+def test_genuine_overlapping_sleep_and_finite_drink_12_body_receipts(tmp_path, refill):
     store, world, people, core = open_b_livelihood_world_v1(
         tmp_path / "physical-openings.sqlite", days=30, fatigued=True,
         test_opening_physical_assets=True)
@@ -222,6 +253,18 @@ def test_genuine_overlapping_sleep_and_finite_drink_12_body_receipts(tmp_path):
     assert drinker.body.thirst <= 0.1
     assert all(p.body.age_days == pytest.approx(18 * 365 + 7200 / 86400)
                for p in people)
+    if refill:
+        # A later sleep completion cannot replenish an idle water source,
+        # even with the persisted head and last receipt changed together.
+        world.objects["test-water-0"].properties["water_quantity_ml"] = 250
+        with store._connect() as c:
+            c.execute("UPDATE world_snapshots SET state_json=?", (world.model_dump_json(),))
+            c.execute("""UPDATE core_activity_physical_effect_boundaries_v2
+                SET world_after_json=? WHERE boundary_id=?""",
+                (world.model_dump_json(), parts[-1]["boundary_id"]))
+        with pytest.raises(PhysicalEffectBlocked, match="Unexpected world mutation"):
+            certify_b_physical_effect_v2(store, world.world_id)
+        return
     # Missing source water cannot be reclassified as no-op hydration.
     with store._connect() as c:
         row = c.execute("""SELECT rowid,world_after_json FROM

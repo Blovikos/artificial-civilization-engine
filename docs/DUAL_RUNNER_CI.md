@@ -1,5 +1,21 @@
 # ACE Ubuntu self-hosted GitHub Actions
 
+## Hosted integration of #258 through #268
+
+The `integration/ace-258-268` PR and the main push from the reviewed
+`50256fda6b2d8eecf3fd1e05889e7fc450f40050` base use GitHub-hosted
+Ubuntu 24.04 for the classifier and both Python matrices. The PR tests
+its exact source revision. Verify that main still equals this base and
+is an ancestor of the source before merging. The main push tests the
+resulting merge commit. Hosted jobs have a dedicated disk and require
+8 GiB available per job. Other branches and later main pushes keep the
+shared VPS preflight and routing below.
+
+`b-milling-access.yml` runs the eight seed-77 D30/D90 comparisons on
+pushes to this integration branch, or by explicit dispatch. Only JSON
+is archived. This replaces the per-branch workflow from #260 and does
+not schedule experiments on subsequent main pushes.
+
 ## Focused-fast critical-path optimization — Issue #239 (PR candidate, 2026-11-19)
 
 **Base SHA:** `5821af0df5ba777dcdb73435dfb1cd0687131611`. The canonical Python gate still requires

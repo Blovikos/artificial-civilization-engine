@@ -14,7 +14,7 @@ for six workers and six managers, last ten days and each closing treasury.
 A gain at the expense of workers, vanishing production, or depleting firms
 does not establish sustained access. Report negative and null differences.
 
-The branch CI runs a rested seed-77 D30 engineering pair. No independent
+The original branch CI ran a rested seed-77 D30 engineering pair. No independent
 replication or continuous exposure claim. The seed labels a deterministic
 opening. Each run uses a fresh SQLite database, single writer and a strict
 Core, Biology and Economy certificate before a separate read-only diagnostic
@@ -30,7 +30,11 @@ The original fatigued 100 D30 counted 102/360 while the D90 prefix
 counted 108/360. Six managers differed at day 30. A short action could
 replace preferred sleep solely because the driver was ending. For the
 grain cycle, select first and defer if it cannot complete. No phantom
-sleep or partial action. CI compares the new D30 reports against archived
+sleep or partial action. The #266 CI compared D30 reports against archived
 #264 D90 days 1–30 across both fees and both openings, including each
 resident's hunger and daily economic measures. The D90 reference remains
 historical. It does not certify day 90 of a new source revision.
+
+The integrated #267 check uses fresh D30 and D90 files at the same
+revision. See B_MILLING_ACCESS_267.md for the changed contract layout
+and stock policies. It does not reuse the historical archive.

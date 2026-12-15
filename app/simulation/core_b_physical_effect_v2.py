@@ -242,9 +242,10 @@ def persist_boundary_effect_v2(c, world_before, world_after, people, capture,
     for actor_id in sorted(V3_RESIDENTS):
         terminal_rows = c.execute("""SELECT action_id,kind,started_at,ends_at,status,
               terminal_receipt FROM core_activity_actions_v1
-              WHERE world_id=? AND actor_id=? AND terminal_id LIKE ? ORDER BY action_id""",
+              WHERE world_id=? AND actor_id=? AND terminal_id = (? || action_id)
+              ORDER BY action_id""",
               (world_before.world_id, actor_id,
-               "boundary:" + boundary_id + ":%")).fetchall()
+               "boundary:" + boundary_id + ":")).fetchall()
         terminals = []
         for row in terminal_rows:
             terminal = json.loads(row["terminal_receipt"])

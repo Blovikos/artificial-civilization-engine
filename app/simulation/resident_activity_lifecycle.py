@@ -786,7 +786,7 @@ class ResidentActivityLifecycleV1:
                 or not _utc_second(req.at_utc) or not _utc_second(req.horizon_utc)
                 or type(req.expected_tick) is not int or req.expected_tick < 0
                 or req.horizon_utc <= req.at_utc
-                or req.horizon_utc > proposed_b_horizon_end_v1(world)): 
+                or req.horizon_utc > proposed_b_horizon_end_v1(world)):
             raise ActivityBlocked("Malformed boundary request.")
         identity = _fingerprint({**asdict(req), "at_utc": req.at_utc.isoformat(),
                                   "horizon_utc": req.horizon_utc.isoformat(),

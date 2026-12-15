@@ -1,0 +1,58 @@
+name: B milling access D30 and D90
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [integration/ace-258-268]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: b-milling-access-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  food-access:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [control, specialized]
+        initial: [rested, fatigued]
+        stock: [standard, lean]
+    steps:
+      - name: Require GitHub-hosted runner
+        run: test "${{ runner.environment }}" = github-hosted
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[dev]"
+      - name: Certify independent 30 and 90 day worlds and compare UTC prefixes
+        env:
+          ARM: ${{ matrix.arm }}
+          INITIAL: ${{ matrix.initial }}
+          STOCK: ${{ matrix.stock }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          args=(--seed 77 --fee 100 --source-sha "$GITHUB_SHA" --milling-arm "$ARM")
+          if [[ "$INITIAL" == fatigued ]]; then args+=(--fatigued); fi
+          if [[ "$STOCK" == lean ]]; then args+=(--lean-stock); fi
+          for days in 30 90; do
+            python -m app.experiments.b_food_access_v1 "${args[@]}" --days "$days" --output "d$days"
+          done
+          python scripts/check_milling_access.py "$GITHUB_SHA" "$ARM" "$INITIAL" "$STOCK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: milling-77-${{ matrix.initial }}-${{ matrix.stock }}-${{ matrix.arm }}
+          path: |
+            d30/*.json
+            d90/*.json
+          if-no-files-found: error
+          retention-days: 7

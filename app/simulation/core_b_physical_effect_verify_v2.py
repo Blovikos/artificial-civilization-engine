@@ -94,8 +94,9 @@ def _receipt_v1(c, world_id, boundary_id, actor_id, v2, before, passive, carry):
 def _terminal_actions(c, world_id, boundary_id, actor_id, record, endpoint):
     rows = c.execute("""SELECT action_id,kind,started_at,ends_at,status,
         terminal_receipt FROM core_activity_actions_v1
-        WHERE world_id=? AND actor_id=? AND terminal_id LIKE ? ORDER BY action_id""",
-        (world_id, actor_id, "boundary:" + boundary_id + ":%")).fetchall()
+        WHERE world_id=? AND actor_id=? AND terminal_id = (? || action_id)
+        ORDER BY action_id""",
+        (world_id, actor_id, "boundary:" + boundary_id + ":")).fetchall()
     actual = [
         {"action_id": r["action_id"], "kind": r["kind"],
          "started_at": r["started_at"], "ends_at": r["ends_at"],
@@ -373,7 +374,7 @@ def _completion(c, world_id, action, body, world_start, water_deltas, actor,
             core_activity_livelihood_receipts_v1 WHERE world_id=? AND action_id=?""",
             (world_id, aid), "Economist harvest settlement")["receipt_json"])
         actual = _row(c, """SELECT receipt_json FROM economy_b_harvest_receipts_v1
-            WHERE action_id=?""", (aid,), "harvest resource/payment receipt")
+            WHERE world_id=? AND action_id=?""", (world_id, aid), "harvest resource/payment receipt")
         intent = _row(c, """SELECT policy_json,authorization_json FROM
             core_activity_livelihood_intents_v1 WHERE world_id=? AND action_id=?""",
             (world_id, aid), "signed physical harvest policy")
@@ -481,11 +482,13 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None,
                  "Forged opening character ownership")
         from app.simulation.b_livelihood_horizon_v1 import B_HORIZON_90_V1, B_HORIZON_PROPERTY_V1
         if world.properties.get(B_HORIZON_PROPERTY_V1) == B_HORIZON_90_V1:
-            anchor = _row(c, """SELECT opening_bodies_sha256 FROM
+            anchor = _row(c, """SELECT opening_bodies_sha256,new_world_sha256 FROM
                 core_activity_b_horizon_enrollments_v1 WHERE world_id=?""",
                 (world_id,), "B90 signed opening")
             _require(_body_hash(list(persons.values())) == anchor["opening_bodies_sha256"],
                      "B90 opening bodies disagree with original horizon commitment")
+            _require(_hash(opening["world_json"]) == anchor["new_world_sha256"],
+                     "B90 opening world disagrees with original horizon commitment")
         records = c.execute("""SELECT boundary_id,receipt_json FROM
             core_activity_boundaries_v1 WHERE world_id=?""", (world_id,)).fetchall()
         ordered = sorted(((_obj(r["receipt_json"]), r["boundary_id"],
@@ -565,6 +568,7 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None,
                      and details.get("elapsed_seconds") == duration,
                      "Unauthenticated causal Core boundary event")
             _require(world_before.simulation_time == start
+                     and world_before.simulation_tick == boundary["old_tick"]
                      and world_after.simulation_time == end
                      and world_after.simulation_tick == boundary["new_tick"],
                      "World clock not carried by v2 boundary")
@@ -624,12 +628,19 @@ def certify_b_physical_effect_v2(store, world_id, *, required_days=None,
                      and sorted(boundary.get("ending_action_ids", ())) == sorted(all_terminals)
                      and _body_hash(list(persons.values())) == boundary.get("after_body_sha256"),
                      "Boundary does not link all twelve effects/completions")
+            # Only elapsed time, tick and signed water consumption mutate the
+            # B world itself. Check idle sources too, including after last use.
+            world_before.simulation_time = end
+            world_before.simulation_tick += 1
             for src, spent in water_deltas.items():
                 _require(src in world_after.objects
                          and type(world_before.objects[src].properties.get("water_quantity_ml")) is int
                          and world_before.objects[src].properties["water_quantity_ml"] -
                              world_after.objects[src].properties.get("water_quantity_ml", -1) == spent,
                          "Real water source stock did not debit signed volume")
+                world_before.objects[src].properties["water_quantity_ml"] -= spent
+            _require(world_before.model_dump_json() == world_after.model_dump_json(),
+                     "Unexpected world mutation outside verified physical effects")
             if end == midnight:
                 snapshots = c.execute("""SELECT actor_id,state_json FROM
                     core_activity_day_snapshots_v1 WHERE world_id=? AND day_end_utc=?""",
