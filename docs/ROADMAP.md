@@ -1,3 +1,5 @@
+> **Lead #263.** [Role-level paid access](experiments/B_FOOD_ACCESS_263.md) adds an optional 20/100 management fee comparison on renewing worlds. Existing settlement and snapshot formats retained. No survival claim.
+
 > **Lead #261, opt-in grain pair, pending review.** Repeated mill orders from finite paid field services, bounded recovery and a matched regeneration control. [Design and limits](experiments/B_GRAIN_CYCLE_261.md). No population result.
 
 > **Lead #259 – finite retail experiment (stacked on #258, unrun, HOLD).** Check paid retail access before recurring harvest, payroll circulation and recovery. No sustainability result. See [design](experiments/B_MILL_RETAIL_259.md).
