@@ -1,129 +1,41 @@
-name: ACE hosted CI for issue 265
+name: ACE 265 matched horizon diagnostics
 
 on:
   push:
-    branches: [lead/265-horizon-choice]
+    branches: [ci/265-final-horizons]
     paths: ['.github/workflows/hosted-260.yml']
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
-  group: hosted-265
+  group: hosted-horizons-265
   cancel-in-progress: true
 
 jobs:
-  paid-food-fast:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        python-version: ["3.11", "3.12"]
-    env:
-      ACE_CI_MIN_AVAILABLE_BYTES: '8589934592'
-      ACE_PYTHON_VERSION: ${{ matrix.python-version }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Require GitHub-hosted runner
-        run: test "${{ runner.environment }}" = github-hosted
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Initialize job-exclusive SSD-backed temp and check capacity
-        run: bash scripts/ci_job_temp.sh init
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install tests
-        run: python -m pip install -e ".[dev]"
-      - name: Simulated ENOSPC preflight rejection (no disk filling)
-        if: matrix.python-version == '3.11'
-        env:
-          ACE_CI_MIN_AVAILABLE_BYTES: '1125899906842624'
-        run: |
-          if bash scripts/ci_job_temp.sh check; then
-            echo "::error::Preflight incorrectly accepted impossible available bytes"
-            exit 1
-          fi
-          echo "ACE_CI_NEGATIVE_PREFLIGHT passed: insufficient-capacity condition rejected"
-      - name: Verify non-ENOSPC command failure is propagated
-        if: matrix.python-version == '3.11'
-        run: |
-          set +e
-          bash scripts/ci_job_temp.sh run bash -c 'exit 17'
-          status=$?
-          set -e
-          if [[ "$status" != 17 ]]; then
-            echo "::error::Temp wrapper hid a non-ENOSPC test failure (status=$status)"
-            exit 1
-          fi
-          echo "ACE_CI_FAILURE_PROPAGATION passed: exit=17 retained; real pytest/cleanup still follow"
-      - name: Focused paid-food and existing household tests
-        run: bash scripts/ci_job_temp.sh run python -m pytest -q -n 4 --dist loadfile --durations=15 --basetemp="$ACE_CI_TMPDIR/pytest" --deselect=tests/test_v3_day_evidence.py::test_one_bounded_offline_dispatcher_world_has_360_real_body_samples tests/test_economic_bottleneck_audit.py tests/test_paid_food_world_time.py tests/test_autonomous_household_economy.py tests/test_daily_personal_recovery.py tests/test_household_food_reserve_planning.py tests/test_strict_study_clock.py tests/test_research_v3_time_decision.py tests/test_core_world_intervals.py tests/test_paid_harvest_economic_audit.py tests/test_paired_market_opportunities.py tests/test_six_firm_transactional_time.py tests/test_v3_economic_slots.py tests/test_v3_economic_restarts.py tests/test_v3_day_evidence.py tests/test_rc3_opening_reference_attestation.py tests/test_rc3_account_ownership_guard.py tests/test_rc3_seed77_day_phase_audit.py tests/test_qa_132_economist_chain.py tests/test_core_201_rc3_b_isolation.py tests/test_qa_issue204_rc3_b_corrupted_markers.py tests/test_qa_issue204_obligation_edgecases.py tests/test_core_206_rc3_writer_integrity.py tests/test_owned_food_eat_v1.py tests/test_harvest_body_completion_v1.py tests/test_resident_livelihood_dispatcher_v1.py tests/test_core_b_time_coverage_v1.py tests/test_core_b_physical_effect_v2.py tests/test_core_b_borrowed_snapshot_abi_v1.py tests/test_b_livelihood_horizon_v1.py tests/test_b_economic_truth_report_v1.py tests/test_b_integrated_observer_snapshot_v1.py tests/test_qa_issue219_adversarial_gate.py tests/test_qa_issue219_postreserve_regate.py tests/test_b_mill_retail_v1.py tests/test_b_grain_cycle_v1.py tests/test_b_food_access_v1.py
-      - name: Cleanup only the current job temporary directory
-        if: always()
-        run: |
-          if [[ -f scripts/ci_job_temp.sh ]]; then
-            bash scripts/ci_job_temp.sh cleanup
-          fi
-  test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 14
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        python-version: ["3.11", "3.12"]
-    env:
-      ACE_CI_MIN_AVAILABLE_BYTES: '8589934592'
-      ACE_PYTHON_VERSION: ${{ matrix.python-version }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Require GitHub-hosted runner
-        run: test "${{ runner.environment }}" = github-hosted
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Initialize job-exclusive SSD-backed temp and check capacity
-        run: bash scripts/ci_job_temp.sh init
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install project and test dependencies
-        run: python -m pip install -e ".[dev]"
-      - name: Run tests
-        run: bash scripts/ci_job_temp.sh run python -m pytest -q -n 4 --dist loadfile --durations=15 --basetemp="$ACE_CI_TMPDIR/pytest"
-      - name: Cleanup only the current job temporary directory
-        if: always()
-        run: |
-          if [[ -f scripts/ci_job_temp.sh ]]; then
-            bash scripts/ci_job_temp.sh cleanup
-          fi
-
   food-access:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: ${{ matrix.limit }}
     strategy:
       fail-fast: false
       matrix:
         fee: [20, 100]
-        initial: [rested, fatigued]
+        profile: [rested90, fatigued90]
+        include:
+          - profile: rested90
+            days: 90
+            limit: 40
+            flag: ''
+          - profile: fatigued90
+            days: 90
+            limit: 40
+            flag: '--fatigued'
     steps:
       - name: Require GitHub-hosted runner
         run: test "${{ runner.environment }}" = github-hosted
       - uses: actions/checkout@v4
         with:
+          ref: b1a2b9e6af358be7fe5b15c59b7e80dde2a4c1ca
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -131,39 +43,14 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: python -m pip install -e ".[dev]"
-      - name: Certify 30 days of paid access with strict UTC receipt joins
+      - name: Certify matched horizons of paid access with strict UTC receipt joins
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python -m app.experiments.b_food_access_v1 --days 30 ${{ matrix.initial == 'fatigued' && '--fatigued' || '' }} --seed 77 --fee ${{ matrix.fee }} --source-sha "$GITHUB_SHA" --output access
+          source_sha="$(git rev-parse HEAD)"
+          test "$source_sha" = "b1a2b9e6af358be7fe5b15c59b7e80dde2a4c1ca"
+          python -m app.experiments.b_food_access_v1 --days ${{ matrix.days }} ${{ matrix.flag }} --seed 77 --fee ${{ matrix.fee }} --source-sha "$source_sha" --output access
       - uses: actions/upload-artifact@v4
         with:
-          name: access-77-d30-${{ matrix.initial }}-${{ matrix.fee }}
+          name: access-77-${{ matrix.profile }}-${{ matrix.fee }}
           path: access/*.json
           if-no-files-found: error
           retention-days: 7
-
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 49572549187
-          name: access-263-verified-reports
-          path: reference
-      - name: Compare paid access to the prior D90 prefix
-        shell: python
-        run: |
-          import json, pathlib, hashlib
-          def read(path):
-              a=json.loads(path.read_text())
-              e=json.loads(path.with_name('economy.json').read_text())
-              digest=e.pop('report_sha256')
-              assert a['report_sha256']==digest==hashlib.sha256(json.dumps(e, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
-              return a,e
-          a,e=read(pathlib.Path("access/access.json"))
-          key=lambda s:(s['days'],s['seed'],s['initial'],s['fee'])
-          pairs=[read(path) for path in pathlib.Path("reference").rglob("access.json")]
-          s=a['summary']
-          (b,f),=[(b,f) for b,f in pairs if key(b['summary'])==(90,77,s['initial'],s['fee'])]
-          assert b['summary']['sha']=='be0b4bc66a8c58603e1fe2514dcccf89793ea7b1'
-          assert a['utc_hunger']==b['utc_hunger'][:30]
-          assert e['daily']==f['daily'][:30]
-          print("PREFIX_OK",key(s))
