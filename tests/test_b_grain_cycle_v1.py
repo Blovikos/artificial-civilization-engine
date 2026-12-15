@@ -63,3 +63,18 @@ def test_paid_replenishment(tmp_path, arm, days):
     else:
         assert harvests >= 60 and batches >= 12
         assert repeated & consumed
+
+
+def test_deadline_must_not_substitute_buy_or_eat_for_sleep():
+    from types import SimpleNamespace
+    from app.experiments.b_grain_cycle_v1 import cycle_preferences
+
+    for kind, seconds in (("buy", 300), ("eat", 1800)):
+        view = SimpleNamespace(own_thirst=0.1, own_energy=0.2, own_hunger=1.0,
+                               opportunities=(SimpleNamespace(kind=kind, duration_seconds=seconds),
+                                              SimpleNamespace(kind="sleep", duration_seconds=7200)))
+        head = V3_START_UTC + timedelta(hours=23)
+        assert cycle_preferences(view, 3600, head, False, (kind,)) == ()
+        assert cycle_preferences(view, 7200, head, False, (kind,)) == ("sleep",)
+        view.own_energy = 0.9
+        assert cycle_preferences(view, seconds, head, False, (kind,)) == (kind,)
