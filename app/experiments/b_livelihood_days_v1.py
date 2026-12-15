@@ -55,12 +55,17 @@ def open_b_livelihood_world_v1(
     db_path: Path, *, days: int, seed: int = 77,
     fatigued: bool = False, fault=None,
     test_opening_physical_assets: bool = False,
+    retail_arm: str | None = None,
 ):
     """Build an audited six-firm/12-resident opening using owner APIs only."""
     if type(days) is not int or days not in (30, 90):
         raise ValueError("Only exactly 30 or 90 UTC-day B scenarios are supported")
     if type(seed) is not int or type(fatigued) is not bool:
         raise ValueError("Seed and fatigue must be explicit typed fixture inputs")
+    if retail_arm is not None and (
+        retail_arm not in ("withheld", "listed") or test_opening_physical_assets
+    ):
+        raise ValueError("Invalid paired retail arm or altered opening assets")
     if db_path.exists():
         raise ValueError("Refuse to overwrite persisted B scenario or replay history")
     store = SQLiteStore(db_path)
@@ -80,6 +85,9 @@ def open_b_livelihood_world_v1(
             },
         },
     )
+    if retail_arm is not None:
+        world.world_id += f"-retail-v1-{retail_arm}"
+        world.properties["core_b_offline_scenario_v1"]["retail_arm"] = retail_arm
     # Negative/integration tests may opt into finite, explicit opening assets.
     # False for all D30/D90 scenarios: neither scientific cohort receives
     # free water or beds after enrollment.
@@ -183,10 +191,10 @@ def open_b_livelihood_world_v1(
             True, V3_START_UTC,
         )
         recipe = ProductionRecipe(
-            recipe_id="flour", name="Flour",
+            recipe_id="flour" if retail_arm is None else "portion-mill-v1", name="Flour",
             inputs=[ResourceRequirement(resource_type="grain", quantity=10, unit="kg")],
             output_resource_type="flour", output_name="Flour",
-            output_quantity=8, output_unit="kg",
+            output_quantity=8, output_unit="kg" if retail_arm is None else "units",
             duration_seconds=100, required_facility_type="mill",
         )
         orgs.start_production(
