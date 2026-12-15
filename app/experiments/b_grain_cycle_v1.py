@@ -74,6 +74,10 @@ def mill_decisions(store, world, people, core):
     """Manager-side inventory and funding. No firm balances sent to workers."""
     terms = world.properties["core_b_offline_scenario_v1"]
     fee = terms.get("manager_fee_minor", 20)
+    lean = terms.get("lean_stock", False)
+    if lean:
+        from app.experiments.b_livelihood_days_v1 import OPENING_TREASURY_MINOR
+    harvest_floor = OPENING_TREASURY_MINOR if lean else 0
     if core.completion.manager_fee_minor != fee:
         raise ValueError("Changed manager terms on restart")
     orders = []
@@ -108,9 +112,9 @@ def mill_decisions(store, world, people, core):
             grain = sum(s.quantity for s in stocks if s.resource_type == "grain" and s.unit == "kg")
             flour = sum(s.quantity for s in stocks if s.resource_type == "flour" and s.unit == "units")
             if grain < 10:
-                if row["balance_minor"] >= 20:
+                if row["balance_minor"] >= harvest_floor + 20:
                     harvest_sites.add(row["location_id"])
-            elif flour <= 2 and row["balance_minor"] >= 100 + fee:
+            elif flour <= (0 if lean else 2) and row["balance_minor"] >= 100 + fee:
                 binding = verify_production_starter_in_transaction(
                     c, world_id=world.world_id, order_id=opening.order_id)
                 orders.append((opening, binding.starter_character_id, prior["order_id"]))
