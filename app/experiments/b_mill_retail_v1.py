@@ -107,15 +107,26 @@ def _preferences(view, remaining):
 
 
 def _step(store, world, people, core, target):
+    cycle = world.properties["core_b_offline_scenario_v1"].get("grain_cycle")
+    if cycle:
+        from app.experiments.b_grain_cycle_v1 import (
+            cycle_preferences, grow_at_midnight, mill_decisions,
+        )
+        grow_at_midnight(store, world, people, core)
+        sites = mill_decisions(store, world, people, core)
     _post_batches(store, world)
     dispatcher = ResidentLivelihoodDispatcherV1(core)
     remaining = int((target - world.simulation_time).total_seconds())
     for person in sorted(people, key=lambda p: p.character_id):
         view = dispatcher.observe(world, people, person.character_id)
         if not view.occupied:
+            preferences = _preferences(view, remaining)
+            if cycle:
+                preferences = cycle_preferences(
+                    view, remaining, world.simulation_time,
+                    view.own_location_id in sites, preferences)
             dispatcher.invite(world, people, person.character_id,
-                              ExplicitOfflineLivelihoodFixtureV1(
-                                  preference=_preferences(view, remaining)))
+                              ExplicitOfflineLivelihoodFixtureV1(preference=preferences))
     # Bound waiting for the next private meal decision even on an idle day.
     # Core still stops at earlier completions, due times and UTC midnight.
     head = world.simulation_time
@@ -127,8 +138,10 @@ def _step(store, world, people, core, target):
 
 
 def _run_arm(path, arm, *, days, seed, fatigued, source_sha):
+    cycle = arm if arm in ("finite", "renewing") else None
     state = open_b_livelihood_world_v1(
-        path, days=days, seed=seed, fatigued=fatigued, retail_arm=arm)
+        path, days=days, seed=seed, fatigued=fatigued,
+        retail_arm="listed" if cycle else arm, grain_cycle=cycle)
     store, world, people, core = state
     if days == 30:
         enroll_b_physical_effect_v2(core, world, people)
@@ -152,12 +165,14 @@ def _run_arm(path, arm, *, days, seed, fatigued, source_sha):
     return report, samples
 
 
-def run_pair(output: Path, *, days: int, seed: int, fatigued: bool, source_sha: str):
+def run_pair(output: Path, *, days: int, seed: int, fatigued: bool, source_sha: str,
+             grain_pair: bool = False):
     if not isinstance(source_sha, str) or not re.fullmatch("[0-9a-f]{40}", source_sha):
         raise ValueError("Exact source SHA required")
     output.mkdir(exist_ok=False)
     summary = {}
-    for arm in ("withheld", "listed"):
+    control, treatment = ("finite", "renewing") if grain_pair else ("withheld", "listed")
+    for arm in (control, treatment):
         report, samples = _run_arm(output / f"{arm}.sqlite", arm, days=days, seed=seed,
                           fatigued=fatigued, source_sha=source_sha)
         with (output / f"{arm}.json").open("x", encoding="utf-8") as f:
@@ -170,18 +185,22 @@ def run_pair(output: Path, *, days: int, seed: int, fatigued: bool, source_sha: 
             "paid_eaten": report["totals"]["genuine_eaten_flour_units"],
             "last_ten_eaten": sum(d["genuine_eaten_flour_units"] for d in daily[-10:]),
             "last_work_day": report["last_work_day"],
+            "harvest_kg": report["totals"]["harvest_units"],
+            "paid_harvest_minor": report["totals"]["harvest_wages_minor"],
+            "completed_batches": sum(d["completed_production_orders"] for d in daily),
+            "last_ten_harvest_kg": sum(d["harvest_units"] for d in daily[-10:]),
             "severe_days_by_resident": {
                 actor: sum(sample[actor] > 0.9 for sample in samples) for actor in samples[0]
             },
             "utc_day_end_hunger": samples,
         }
     result = {
-        "contract": "engineering.b_mill_retail.v1", "scientific_claim": False,
+        "contract": "engineering.b_grain_cycle.v1" if grain_pair else "engineering.b_mill_retail.v1", "scientific_claim": False,
         "source_sha": source_sha, "days": days, "seed": seed, "fatigued": fatigued,
         "threshold": "hunger > 0.9 at UTC day end", "continuous_hunger_seconds": None,
         "arms": summary,
-        "listed_minus_withheld_person_days": (
-            summary["listed"]["severe_person_days"] - summary["withheld"]["severe_person_days"]
+        f"{treatment}_minus_{control}_person_days": (
+            summary[treatment]["severe_person_days"] - summary[control]["severe_person_days"]
         ),
     }
     with (output / "pair.json").open("x", encoding="utf-8") as f:
@@ -196,4 +215,5 @@ if __name__ == "__main__":
     parser.add_argument("--days", type=int, choices=(30, 90), required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--fatigued", action="store_true")
+    parser.add_argument("--grain-pair", action="store_true")
     run_pair(**vars(parser.parse_args()))
