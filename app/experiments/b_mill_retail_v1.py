@@ -137,11 +137,11 @@ def _step(store, world, people, core, target):
     return core.advance_to_next_boundary(request, world, people)
 
 
-def _run_arm(path, arm, *, days, seed, fatigued, source_sha):
+def _run_arm(path, arm, *, days, seed, fatigued, source_sha, fee_arm=None):
     cycle = arm if arm in ("finite", "renewing") else None
     state = open_b_livelihood_world_v1(
         path, days=days, seed=seed, fatigued=fatigued,
-        retail_arm="listed" if cycle else arm, grain_cycle=cycle)
+        retail_arm="listed" if cycle else arm, grain_cycle=cycle, fee_arm=fee_arm)
     store, world, people, core = state
     if days == 30:
         enroll_b_physical_effect_v2(core, world, people)

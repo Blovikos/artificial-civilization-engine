@@ -72,6 +72,10 @@ def grow_at_midnight(store, world, people, core):
 
 def mill_decisions(store, world, people, core):
     """Manager-side inventory and funding. No firm balances sent to workers."""
+    terms = world.properties["core_b_offline_scenario_v1"]
+    fee = terms.get("manager_fee_minor", 20)
+    if core.completion.manager_fee_minor != fee:
+        raise ValueError("Changed manager terms on restart")
     orders = []
     harvest_sites = set()
     with store._connect() as c:
@@ -106,7 +110,7 @@ def mill_decisions(store, world, people, core):
             if grain < 10:
                 if row["balance_minor"] >= 20:
                     harvest_sites.add(row["location_id"])
-            elif flour <= 2 and row["balance_minor"] >= 120:
+            elif flour <= 2 and row["balance_minor"] >= 100 + fee:
                 binding = verify_production_starter_in_transaction(
                     c, world_id=world.world_id, order_id=opening.order_id)
                 orders.append((opening, binding.starter_character_id, prior["order_id"]))

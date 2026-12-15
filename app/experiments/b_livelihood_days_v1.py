@@ -57,6 +57,7 @@ def open_b_livelihood_world_v1(
     test_opening_physical_assets: bool = False,
     retail_arm: str | None = None,
     grain_cycle: str | None = None,
+    fee_arm: int | None = None,
 ):
     """Build an audited six-firm/12-resident opening using owner APIs only."""
     if type(days) is not int or days not in (30, 90):
@@ -71,6 +72,10 @@ def open_b_livelihood_world_v1(
         grain_cycle not in ("finite", "renewing") or retail_arm != "listed"
     ):
         raise ValueError("Grain pair requires listed retail and a known cycle")
+    if fee_arm is not None and (
+        type(fee_arm) is not int or fee_arm not in (20, 100) or grain_cycle != "renewing"
+    ):
+        raise ValueError("Access pair requires renewing fields and fee 20 or 100")
     if db_path.exists():
         raise ValueError("Refuse to overwrite persisted B scenario or replay history")
     store = SQLiteStore(db_path)
@@ -96,6 +101,9 @@ def open_b_livelihood_world_v1(
     if grain_cycle is not None:
         from app.experiments.b_grain_cycle_v1 import configure_opening
         configure_opening(world, grain_cycle)
+    if fee_arm is not None:
+        world.world_id += f"-access-v1-{fee_arm}"
+        world.properties["core_b_offline_scenario_v1"]["manager_fee_minor"] = fee_arm
     # Negative/integration tests may opt into finite, explicit opening assets.
     # False for all D30/D90 scenarios: neither scientific cohort receives
     # free water or beds after enrollment.
@@ -223,7 +231,7 @@ def open_b_livelihood_world_v1(
     physical = BiologyPhysicalTimeAdapterV1()
     resource = BiologyLivelihoodResourcesV1()
     due = EconomyDueV1(store)
-    completion = BiologyLivelihoodCompletionV1(store, manager_fee_minor=20)
+    completion = BiologyLivelihoodCompletionV1(store, manager_fee_minor=fee_arm or 20)
     world.properties.update({
         LIFECYCLE_PROPERTY: 1,
         PHYSICAL_PROPERTY: physical.contract_version,
