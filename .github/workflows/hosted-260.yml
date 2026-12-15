@@ -35,6 +35,7 @@ jobs:
         run: |
           import json, hashlib, pathlib, collections
           worlds = {}
+          daily = {}
           for path in pathlib.Path('evidence').glob('*/*/access.json'):
               a = json.loads(path.read_text())
               e = json.loads(path.with_name('economy.json').read_text())
@@ -65,15 +66,16 @@ jobs:
               assert sum(r['severe'] for r in a['residents'].values())==s['severe']
               assert sum(d['genuine_eaten_flour_units'] for d in e['daily'][-10:])==s['late_meals']
               worlds[key]=a['utc_hunger']
+              daily[key]=e['daily']
               print("VERIFIED",key,s['severe'],s['late_meals'],digest)
           assert len(worlds)==8
           for start in ('rested','fatigued'):
               for fee in (20,100):
                   diffs=[abs(x[k]-y[k]) for x,y in zip(worlds[30,start,fee],worlds[90,start,fee]) for k in x]
                   print("PREFIX",start,fee,max(diffs),sum(d>1e-8 for d in diffs))
-      - uses: actions/upload-artifact@v4
-        with:
-          name: access-263-verified-reports
-          path: evidence/*/*/*.json
-          retention-days: 30
-          if-no-files-found: error
+                  for i,(left,right) in enumerate(zip(worlds[30,start,fee],worlds[90,start,fee])):
+                      delta={k:(left[k],right[k]) for k in left if left[k]!=right[k]}
+                      d1,d2=daily[30,start,fee][i],daily[90,start,fee][i]
+                      dif={k:(d1[k],d2[k]) for k in d1 if d1[k]!=d2[k]}
+                      if delta or dif:
+                          print("DIFF",start,fee,i+1,delta,dif)
