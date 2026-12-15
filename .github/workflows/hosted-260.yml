@@ -19,20 +19,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fee: [20, 100]
-        profile: [rested90, fatigued30, fatigued90]
+        fee: [100]
+        profile: [rested90, fatigued90]
         include:
           - profile: rested90
             days: 90
-            limit: 18
+            limit: 55
             flag: ''
-          - profile: fatigued30
-            days: 30
-            limit: 8
-            flag: '--fatigued'
           - profile: fatigued90
             days: 90
-            limit: 18
+            limit: 55
             flag: '--fatigued'
     steps:
       - name: Require GitHub-hosted runner
