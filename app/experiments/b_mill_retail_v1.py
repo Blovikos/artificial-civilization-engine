@@ -88,7 +88,7 @@ def _post_batches(store, world):
             )
 
 
-def _preferences(view, remaining):
+def _preferences(view, remaining=None):
     """Keep at most one paid portion. Only the actor's public/local view."""
     choices = []
     if view.own_hunger >= 0.55:
@@ -102,7 +102,7 @@ def _preferences(view, remaining):
             if balance >= int(terms["price_minor"]):
                 choices.append("buy")
     return tuple(kind for kind in choices if any(
-        o.kind == kind and o.duration_seconds <= remaining for o in view.opportunities
+        o.kind == kind and (remaining is None or o.duration_seconds <= remaining) for o in view.opportunities
     ))
 
 
@@ -120,7 +120,7 @@ def _step(store, world, people, core, target):
     for person in sorted(people, key=lambda p: p.character_id):
         view = dispatcher.observe(world, people, person.character_id)
         if not view.occupied:
-            preferences = _preferences(view, remaining)
+            preferences = _preferences(view, None if cycle else remaining)
             if cycle:
                 preferences = cycle_preferences(
                     view, remaining, world.simulation_time,

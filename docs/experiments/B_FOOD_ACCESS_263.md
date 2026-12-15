@@ -23,3 +23,14 @@ are staged as short-lived artifacts. No SQLite or credentials. CLI
 app.experiments.b_food_access_v1 additionally accepts 90 days or --fatigued.
 Actual fees are tied to the accepted production service and treasury outflow.
 Review pending by Economy, Research and independent QA.
+
+## #265 Observation boundary
+
+The original fatigued 100 D30 counted 102/360 while the D90 prefix
+counted 108/360. Six managers differed at day 30. A short action could
+replace preferred sleep solely because the driver was ending. For the
+grain cycle, select first and defer if it cannot complete. No phantom
+sleep or partial action. CI compares the new D30 reports against archived
+#264 D90 days 1–30 across both fees and both openings, including each
+resident's hunger and daily economic measures. The D90 reference remains
+historical. It does not certify day 90 of a new source revision.

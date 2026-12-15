@@ -1,15 +1,16 @@
-name: ACE hosted CI for issue 263
+name: ACE hosted CI for issue 265
 
 on:
   push:
-    branches: [lead/263-food-access]
+    branches: [lead/265-horizon-choice]
     paths: ['.github/workflows/hosted-260.yml']
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: hosted-263
+  group: hosted-265
   cancel-in-progress: true
 
 jobs:
@@ -117,6 +118,7 @@ jobs:
       fail-fast: false
       matrix:
         fee: [20, 100]
+        initial: [rested, fatigued]
     steps:
       - name: Require GitHub-hosted runner
         run: test "${{ runner.environment }}" = github-hosted
@@ -132,10 +134,36 @@ jobs:
       - name: Certify 30 days of paid access with strict UTC receipt joins
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python -m app.experiments.b_food_access_v1 --days 30 --seed 77 --fee ${{ matrix.fee }} --source-sha "$GITHUB_SHA" --output access
+          python -m app.experiments.b_food_access_v1 --days 30 ${{ matrix.initial == 'fatigued' && '--fatigued' || '' }} --seed 77 --fee ${{ matrix.fee }} --source-sha "$GITHUB_SHA" --output access
       - uses: actions/upload-artifact@v4
         with:
-          name: access-77-d30-${{ matrix.fee }}
+          name: access-77-d30-${{ matrix.initial }}-${{ matrix.fee }}
           path: access/*.json
           if-no-files-found: error
           retention-days: 7
+
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49572549187
+          name: access-263-verified-reports
+          path: reference
+      - name: Compare paid access to the prior D90 prefix
+        shell: python
+        run: |
+          import json, pathlib, hashlib
+          def read(path):
+              a=json.loads(path.read_text())
+              e=json.loads(path.with_name('economy.json').read_text())
+              digest=e.pop('report_sha256')
+              assert a['report_sha256']==digest==hashlib.sha256(json.dumps(e, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+              return a,e
+          a,e=read(pathlib.Path("access/access.json"))
+          key=lambda s:(s['days'],s['seed'],s['initial'],s['fee'])
+          pairs=[read(path) for path in pathlib.Path("reference").rglob("access.json")]
+          s=a['summary']
+          (b,f),=[(b,f) for b,f in pairs if key(b['summary'])==(90,77,s['initial'],s['fee'])]
+          assert b['summary']['sha']=='be0b4bc66a8c58603e1fe2514dcccf89793ea7b1'
+          assert a['utc_hunger']==b['utc_hunger'][:30]
+          assert e['daily']==f['daily'][:30]
+          print("PREFIX_OK",key(s))

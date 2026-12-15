@@ -135,5 +135,9 @@ def cycle_preferences(view, remaining, head, invited, retail):
     if (invited and view.own_energy >= 0.35 and view.own_hunger < 0.8
             and view.own_thirst < 0.8 and head + timedelta(seconds=900) < midnight):
         choices.append("harvest")
-    return tuple(k for k in choices if any(
-        o.kind == k and o.duration_seconds <= remaining for o in view.opportunities))
+    # The observation deadline may prevent admission, never change the choice.
+    # Match the dispatcher's first visible handle in preference order.
+    selected = next((o for k in choices for o in view.opportunities if o.kind == k), None)
+    if selected is None or selected.duration_seconds > remaining:
+        return ()
+    return (selected.kind,)
